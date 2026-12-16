@@ -2,106 +2,113 @@ import SwiftUI
 import MantleCore
 import MantleSystem
 
-/// The window that drops down from the menu bar icon.
+/// The panel, from the menu bar icon or the notch. Three designs share one structure:
+/// a home screen with everything at a glance, and a page per feature you drill into.
 struct PanelView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
     /// Shown inside the notch panel, which draws its own glass and shape.
     var inNotch = false
 
+    @State private var page: PanelPage?
+    @State private var islandTab: PanelPage = .overview
+
+    private var style: PanelStyle { model.settings.panelStyle }
+
     var body: some View {
         VStack(spacing: 0) {
             header
-            tabBar
-            Divider().opacity(0.4)
-            ScrollView {
-                page(model.selectedFeature)
-                    .padding(theme.padding)
+            if PreviewRenderer.isRendering {
+                paddedContent // offscreen renders can't draw scroll views
+            } else {
+                ScrollView { paddedContent }
+                    .scrollIndicators(.never)
+                    .frame(maxHeight: inNotch ? .infinity : 560)
             }
-            .frame(maxHeight: 560)
         }
         .frame(width: theme.panelWidth)
         .font(theme.font())
         .tint(theme.accentColor)
-        .modifier(PanelChrome(theme: theme, enabled: !inNotch))
+        .environment(\.panelStyle, style)
+        .modifier(PanelChrome(theme: theme, style: style, enabled: !inNotch))
+        .environment(\.colorScheme, style == .island ? .dark : colorScheme)
         .overlay(alignment: .bottom) { toast }
     }
 
-    private var header: some View {
-        HStack {
-            Text(model.selectedFeature.isToolFeature ? "Tools" : model.selectedFeature.title).font(theme.font(1.15, weight: .bold))
-            Spacer()
-            Button {
-                SettingsWindowController.shared.show()
-            } label: {
-                Image(systemName: "gearshape")
-            }
-            .buttonStyle(.borderless)
-            .help("Settings")
-            Button {
-                NSApp.terminate(nil)
-            } label: {
-                Image(systemName: "power")
-            }
-            .buttonStyle(.borderless)
-            .help("Quit Mantle")
-        }
-        .padding(.horizontal, theme.padding)
-        .padding(.top, theme.padding)
-        .padding(.bottom, 6)
-    }
+    @Environment(\.colorScheme) private var colorScheme
 
-    private var tabBar: some View {
-        HStack(spacing: 2) {
-            ForEach(tabs) { feature in
-                Button {
-                    withAnimation(.snappy(duration: 0.2)) { model.selectedFeature = feature }
-                } label: {
-                    Image(systemName: feature.isToolFeature ? "wrench.and.screwdriver" : feature.symbol)
-                        .font(.system(size: theme.baseFontSize * 1.1))
-                        .frame(maxWidth: .infinity, minHeight: 28)
-                        .foregroundStyle(isSelected(feature) ? theme.accentColor : .secondary)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(isSelected(feature) ? theme.accentColor.opacity(0.15) : .clear)
-                        )
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(feature.isToolFeature ? "Tools" : feature.title)
-            }
-        }
-        .padding(.horizontal, theme.padding - 4)
-        .padding(.bottom, 8)
-    }
-
-    /// One tab per big feature, plus a single Tools tab for the small ones.
-    private var tabs: [FeatureID] {
-        var out: [FeatureID] = []
-        for f in model.settings.orderedEnabledFeatures where f != .alerts {
-            if f.isToolFeature {
-                if !out.contains(where: \.isToolFeature) { out.append(f) }
-            } else {
-                out.append(f)
-            }
-        }
-        return out
-    }
-
-    private func isSelected(_ f: FeatureID) -> Bool {
-        f == model.selectedFeature || (f.isToolFeature && model.selectedFeature.isToolFeature)
+    private var paddedContent: some View {
+        content
+            .padding(.horizontal, theme.padding)
+            .padding(.bottom, theme.padding)
+            .padding(.top, 4)
     }
 
     @ViewBuilder
-    private func page(_ feature: FeatureID) -> some View {
-        switch feature {
-        case .system: SystemPage()
-        case .fans: FansPage()
-        case .clipboard: ClipboardPage(compactRows: false)
-        case .windows: WindowsPage()
-        case .scratchpad: ScratchpadPage()
-        case .keepAwake, .toggles, .quitApps, .colorPicker, .cleanURL, .alerts: ToolsPage()
+    private var content: some View {
+        if style == .island {
+            IslandHome(tab: $islandTab)
+        } else if let page {
+            page.content
+                .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                        removal: .move(edge: .trailing).combined(with: .opacity)))
+        } else {
+            Group {
+                if style == .classic { ClassicHome(open: go) } else { ControlCenterHome(open: go) }
+            }
+            .transition(.asymmetric(insertion: .move(edge: .leading).combined(with: .opacity),
+                                    removal: .move(edge: .leading).combined(with: .opacity)))
         }
+    }
+
+    private func go(_ p: PanelPage?) {
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) { page = p }
+    }
+
+    /// Back on the left when you're inside a page (where you'd look for it), the panel's
+    /// controls on the right, the same in every style.
+    private var header: some View {
+        HStack(spacing: 8) {
+            if let page, style != .island {
+                Button { go(nil) } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .bold))
+                        .frame(width: 28, height: 28)
+                        .tileSurface(Circle())
+                }
+                .buttonStyle(PressStyle())
+                .help("Back")
+                .keyboardShortcut("[", modifiers: .command)
+                Text(page.title).font(theme.font(1.1, weight: .bold))
+            } else {
+                Text(style == .island ? islandTab.title : "Mantle").font(theme.font(1.1, weight: .bold))
+            }
+            Spacer()
+            Button { SettingsWindowController.shared.show() } label: {
+                Image(systemName: "gearshape.fill").font(.system(size: 12, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .tileSurface(Circle())
+            }
+            .buttonStyle(PressStyle())
+            .help("Settings")
+            Menu {
+                Button("Settings…") { SettingsWindowController.shared.show() }
+                Divider()
+                Button("Quit Mantle") { NSApp.terminate(nil) }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .tileSurface(Circle())
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help("More")
+        }
+        .padding(.horizontal, theme.padding)
+        .padding(.top, inNotch ? 6 : theme.padding)
+        .padding(.bottom, 8)
+        .animation(.smooth(duration: 0.2), value: page)
     }
 
     @ViewBuilder
@@ -131,8 +138,16 @@ extension FeatureID {
 
 private struct PanelChrome: ViewModifier {
     let theme: Theme
+    let style: PanelStyle
     let enabled: Bool
     func body(content: Content) -> some View {
-        if enabled { content.panelSurface(theme) } else { content }
+        if !enabled {
+            content
+        } else if style == .island {
+            let shape = RoundedRectangle(cornerRadius: theme.panelCornerRadius, style: .continuous)
+            content.background(shape.fill(.black)).clipShape(shape)
+        } else {
+            content.panelSurface(theme)
+        }
     }
 }

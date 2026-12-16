@@ -143,6 +143,16 @@ private struct AppearanceSettings: View {
 
     var body: some View {
         Form {
+            Section {
+                Picker("Layout", selection: $model.settings.panelStyle) {
+                    ForEach(PanelStyle.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text(model.settings.panelStyle.summary)
+                    .font(.callout).foregroundStyle(.secondary)
+            } header: {
+                Text("Panel Style")
+            }
             Section("Theme") {
                 Picker("Preset", selection: Binding(
                     get: { model.settings.themeName },

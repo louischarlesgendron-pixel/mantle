@@ -13,7 +13,12 @@ extension View {
     @ViewBuilder
     func mantleGlass<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
         #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
+        if PreviewRenderer.isRendering {
+            // Offscreen renders can't sample the desktop, so paint an approximation.
+            self.background(shape.fill(.white.opacity(0.13)))
+                .background(shape.fill(LinearGradient(colors: [.white.opacity(0.16), .clear], startPoint: .top, endPoint: .center)))
+                .overlay(shape.stroke(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+        } else if #available(macOS 26.0, *) {
             self.glassEffect(tint.map { Glass.regular.tint($0) } ?? .regular, in: shape)
         } else {
             self.modifier(GlassFallback(shape: shape, tint: tint))

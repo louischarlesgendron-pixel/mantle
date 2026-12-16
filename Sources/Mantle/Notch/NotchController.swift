@@ -75,9 +75,10 @@ final class NotchController: ObservableObject {
         tracker = NotchHoverTracker(openDelay: settings.notchOpenDelay, closeDelay: 0.35)
 
         guard geometry != nil else { return }
-        // Closed, the window is just the notch and lets every click through. It grows to
-        // the open size (plus room for the shadow) when the panel opens.
-        let frame = windowFrame(open: false)
+        // The window is always the open size and lets every click through while closed.
+        // Resizing it at the moment it opens forced a full layout in the first frame of the
+        // animation, which made the opening stutter.
+        let frame = windowFrame(open: true)
 
         let w = NotchWindow(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
@@ -97,9 +98,10 @@ final class NotchController: ObservableObject {
         w.orderFrontRegardless()
         window = w
 
-        // Polling the pointer 20 times a second is cheaper than it sounds and needs no
-        // permission (global mouse monitors would).
-        let t = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+        // Mouse-moved monitors react the instant the pointer moves (they need no permission:
+        // only key monitors do). The timer is a safety net for moments without events, such
+        // as the pointer resting still while the open delay runs out.
+        let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { () -> Void in self?.poll() }
         }
         RunLoop.main.add(t, forMode: .common)
@@ -111,6 +113,14 @@ final class NotchController: ObservableObject {
 
     /// Clicking anywhere outside the panel, or pressing Esc, closes it.
     private func installMonitors() {
+        let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: moves, handler: { [weak self] _ in
+            MainActor.assumeIsolated { () -> Void in self?.poll() }
+        }) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: moves, handler: { [weak self] event in
+            MainActor.assumeIsolated { () -> Void in self?.poll() }
+            return event
+        }) { monitors.append(m) }
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
         if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] _ in
             MainActor.assumeIsolated { () -> Void in
@@ -165,21 +175,9 @@ final class NotchController: ObservableObject {
     private func setOpen(_ open: Bool) {
         guard open != isOpen else { return }
         shrinkTask?.cancel()
-        guard let window else { isOpen = open; return }
-        if open {
-            window.setFrame(windowFrame(open: true), display: true)
-            isOpen = true
-            window.ignoresMouseEvents = false
-        } else {
-            isOpen = false
-            window.ignoresMouseEvents = true
-            if window.isKeyWindow { window.resignKey() }
-            // Shrink back to the notch once the closing spring has played.
-            shrinkTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(450))
-                guard let self, !Task.isCancelled, !self.isOpen else { return }
-                self.window?.setFrame(self.windowFrame(open: false), display: true)
-            }
-        }
+        isOpen = open
+        guard let window else { return }
+        window.ignoresMouseEvents = !open
+        if !open, window.isKeyWindow { window.resignKey() }
     }
 }
