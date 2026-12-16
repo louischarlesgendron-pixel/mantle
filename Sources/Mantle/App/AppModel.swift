@@ -113,7 +113,7 @@ final class AppModel: ObservableObject {
         refreshFanHelper()
         sample()
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() }
+            MainActor.assumeIsolated { () -> Void in self?.tick() }
         }
         t.tolerance = 0.2
         RunLoop.main.add(t, forMode: .common)
@@ -203,7 +203,7 @@ final class AppModel: ObservableObject {
             let temps = client?.temperatures() ?? []
             let fans = client?.fans() ?? []
             DispatchQueue.main.async {
-                MainActor.assumeIsolated {
+                MainActor.assumeIsolated { () -> Void in
                     self.smcAvailable = client != nil
                     self.temperatures = temps
                     self.fans = fans
@@ -282,7 +282,7 @@ final class AppModel: ObservableObject {
         }
         pasteboard.onCopy = { [weak self] item in
             guard let self else { return }
-            MainActor.assumeIsolated {
+            MainActor.assumeIsolated { () -> Void in
                 self.lastCopyDate = Date()
                 guard self.settings.enabledFeatures.contains(.clipboard) else { return }
                 if self.clipboard.add(item) { self.scheduleClipboardSave() }
@@ -410,7 +410,7 @@ final class AppModel: ObservableObject {
             let message: String?
             do { try work(); message = nil } catch { message = String(describing: error) }
             DispatchQueue.main.async {
-                MainActor.assumeIsolated {
+                MainActor.assumeIsolated { () -> Void in
                     if let message { self.showToast(message) }
                     self.objectWillChange.send()
                 }
@@ -442,7 +442,7 @@ final class AppModel: ObservableObject {
     func pickColor() {
         NSColorSampler().show { [weak self] color in
             guard let self, let c = color?.usingColorSpace(.sRGB) else { return }
-            MainActor.assumeIsolated {
+            MainActor.assumeIsolated { () -> Void in
                 let text = self.settings.colorFormat.string(red: Double(c.redComponent), green: Double(c.greenComponent),
                                                             blue: Double(c.blueComponent))
                 self.pasteboard.write(text: text)
@@ -455,7 +455,7 @@ final class AppModel: ObservableObject {
 
     func refreshFanHelper() {
         fanClient.checkVersion { [weak self] version in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.fanHelperVersion = version } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { () -> Void in self?.fanHelperVersion = version } }
         }
     }
 
@@ -475,7 +475,7 @@ final class AppModel: ObservableObject {
         }
         lastFanTargets = targets
         fanClient.apply(targets: targets) { [weak self] error in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.fanError = error } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { () -> Void in self?.fanError = error } }
         }
     }
 
@@ -530,18 +530,18 @@ final class AppModel: ObservableObject {
         observers.append(ws.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   app.processIdentifier != ownPID else { return }
-            MainActor.assumeIsolated { self?.lastExternalPID = app.processIdentifier }
+            MainActor.assumeIsolated { () -> Void in self?.lastExternalPID = app.processIdentifier }
         })
         observers.append(ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.clearClipboardOnLockIfNeeded() }
+            MainActor.assumeIsolated { () -> Void in self?.clearClipboardOnLockIfNeeded() }
         })
         observers.append(DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.clearClipboardOnLockIfNeeded() }
+            MainActor.assumeIsolated { () -> Void in self?.clearClipboardOnLockIfNeeded() }
         })
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.shutdown() }
+            MainActor.assumeIsolated { () -> Void in self?.shutdown() }
         })
         if let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != ownPID {
             lastExternalPID = front.processIdentifier

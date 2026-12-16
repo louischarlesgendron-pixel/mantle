@@ -25,7 +25,7 @@ public final class PasteboardMonitor {
         stop()
         lastChangeCount = pasteboard.changeCount
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.poll() }
+            MainActor.assumeIsolated { () -> Void in _ = self?.poll() }
         }
         t.tolerance = interval / 2
         RunLoop.main.add(t, forMode: .common)

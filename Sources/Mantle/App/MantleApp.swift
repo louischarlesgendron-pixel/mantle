@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Menu bar only: no Dock icon even when run straight from `swift run`.
         NSApp.setActivationPolicy(.accessory)
-        MainActor.assumeIsolated { AppModel.shared.start() }
+        MainActor.assumeIsolated { () -> Void in AppModel.shared.start() }
     }
 }
 

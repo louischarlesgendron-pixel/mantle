@@ -58,7 +58,7 @@ public final class HotKeyCenter {
             guard status == noErr else { return status }
             let id = hotKeyID.id
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { HotKeyCenter.shared.fire(id) }
+                MainActor.assumeIsolated { () -> Void in HotKeyCenter.shared.fire(id) }
             }
             return noErr
         }, 1, &spec, nil, &eventHandler)
