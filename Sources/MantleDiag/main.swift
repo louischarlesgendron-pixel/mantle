@@ -28,7 +28,7 @@ print("SMC keys: \(keys.count)")
 let temps = smc.temperatures()
 print("Temperature sensors: \(temps.count)")
 for s in TemperatureSensors.summarize(temps) {
-    print(String(format: "  %-8@ avg %5.1f °C  max %5.1f °C  (%d sensors)", s.group.rawValue, s.average, s.maximum, s.count))
+    print(String(format: "  %-8@ avg %5.1f °C  max %5.1f °C  (%ld sensors)", s.group.rawValue, s.average, s.maximum, s.count))
 }
 print("Hottest CPU: \(smc.hottestCelsius().map { String(format: "%.1f °C", $0) } ?? "unknown")")
 print("Fans (FNum): \(smc.fanCount)")
