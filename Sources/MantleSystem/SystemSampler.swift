@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import IOKit
 import IOKit.ps
 import MantleCore
 

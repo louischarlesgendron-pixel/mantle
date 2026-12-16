@@ -298,7 +298,10 @@ final class AppModel: ObservableObject {
         scheduleClipboardSave()
         if paste && accessibilityGranted {
             activateLastExternalApp()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { KeySender.pasteCommand() }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                KeySender.pasteCommand()
+            }
         } else {
             showToast("Copied")
         }
@@ -422,7 +425,10 @@ final class AppModel: ObservableObject {
     func quit(_ apps: [RunningAppInfo]) {
         let n = RunningApps.quit(apps)
         showToast(n == 1 ? "Asked 1 app to quit" : "Asked \(n) apps to quit")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.refreshRunningApps() }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            self?.refreshRunningApps()
+        }
     }
 
     func quitAll(butFrontmost: Bool) {
@@ -460,7 +466,7 @@ final class AppModel: ObservableObject {
         }
         let targets = FanPlanner.targets(mode: settings.fanMode, fans: fans, hottestCelsius: hottestCPU)
         // Skip tiny changes so the helper isn't hammered every two seconds.
-        if let targets, let last = lastFanTargets, targets.keys == last.keys,
+        if let targets, let last = lastFanTargets, Set(targets.keys) == Set(last.keys),
            targets.allSatisfy({ abs($0.value - (last[$0.key] ?? 0)) < 100 }) { return }
         if targets == nil && lastFanTargets == nil && settings.fanMode == .automatic { return }
         guard fanHelperVersion != nil || targets == nil else {

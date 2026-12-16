@@ -123,6 +123,11 @@ private struct ClipRow: View {
     }
 }
 
+/// Borderless panels can't take keyboard focus unless they say so.
+final class KeyablePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
 /// A floating clipboard picker opened with a shortcut (⌃⌥V by default), near the pointer.
 @MainActor
 final class ClipboardPanelController: NSObject, NSWindowDelegate {
@@ -148,7 +153,7 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
             .font(theme.font())
             .tint(theme.accentColor)
 
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: theme.panelWidth, height: 460),
+        let panel = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: theme.panelWidth, height: 460),
                             styleMask: [.nonactivatingPanel, .fullSizeContentView, .borderless],
                             backing: .buffered, defer: false)
         panel.isFloatingPanel = true

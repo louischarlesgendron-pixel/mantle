@@ -9,7 +9,7 @@ public final class HotKeyCenter {
     public static let shared = HotKeyCenter()
 
     private var refs: [UInt32: EventHotKeyRef] = [:]
-    private var handlers: [UInt32: () -> Void] = [:]
+    private var handlers: [UInt32: @MainActor () -> Void] = [:]
     private var nextID: UInt32 = 1
     private var eventHandler: EventHandlerRef?
     /// Shortcuts macOS refused, usually because another app already owns them.
@@ -26,7 +26,7 @@ public final class HotKeyCenter {
 
     /// Returns false if macOS refused the combination.
     @discardableResult
-    public func register(_ combo: KeyCombo, handler: @escaping () -> Void) -> Bool {
+    public func register(_ combo: KeyCombo, handler: @escaping @MainActor () -> Void) -> Bool {
         installHandlerIfNeeded()
         guard combo.isValid else { failed.append(combo); return false }
         let id = nextID

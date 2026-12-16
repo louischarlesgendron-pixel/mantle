@@ -94,7 +94,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = AppSettings()
         func v<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
-            (try? c.decodeIfPresent(T.self, forKey: key)) ?? nil ?? fallback
+            if let value = try? c.decodeIfPresent(T.self, forKey: key) { return value }
+            return fallback
         }
         enabledFeatures = v(.enabledFeatures, d.enabledFeatures)
         // New features added in later versions get appended so they show up.

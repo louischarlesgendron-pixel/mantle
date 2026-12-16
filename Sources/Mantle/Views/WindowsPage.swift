@@ -26,10 +26,10 @@ struct WindowsPage: View {
                     }
                 }
             }
-            ForEach(groups, id: \.0) { title, actions in
-                Card(title) {
+            ForEach(groups, id: \.0) { group in
+                Card(group.0) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
-                        ForEach(actions) { action in
+                        ForEach(group.1) { action in
                             TileButton(title: action.title, symbol: action.symbol) { model.snap(action) }
                                 .help(shortcutHelp(action))
                         }
