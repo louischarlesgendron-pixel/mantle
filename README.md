@@ -1,1 +1,195 @@
-# mantle
+# Mantle
+
+My own menu bar toolkit for macOS. Native SwiftUI, Apple materials and SF Symbols, and every
+visual detail comes from one theme you can change.
+
+Requires macOS 14 Sonoma or newer. Built and tested on Apple Silicon.
+
+## What it does
+
+| Feature | What you get | Permission |
+| --- | --- | --- |
+| System monitor | CPU (with history graph), memory like Activity Monitor, startup disk, network speed, local IP, battery health and cycles. Optional readouts in the menu bar. | None |
+| Fans and temperatures | Every SMC temperature sensor grouped into CPU, GPU, memory, storage and battery. Live fan RPM. Fan control: Automatic, Fixed %, or Quiet, Balanced and Cool curves. | Reading: none. Changing fans: the fan helper (see below) |
+| Clipboard history | Text, links and files. Search (ignores case and accents), pin, delete, click to paste back. Floating picker on ⌃⌥V. Paste as plain text. Auto-clear after a delay or on sleep and lock. Never records password-manager copies. | Accessibility, only for paste-into-app |
+| Clean links | Strips `utm_*`, `fbclid`, `gclid`, YouTube `si` and other trackers, on demand (⇧⌃⌥L) or automatically on copy. | None |
+| Window snapping | Halves, quarters, thirds, two-thirds, maximize, almost maximize, center, move to next or previous display, restore. Optional gap between windows. | Accessibility |
+| Keep awake | 15 min to 4 h, or until you stop it. Optionally keeps the display on. ⇧⌃⌥A toggles it. | None |
+| Quick toggles | Dark mode, desktop icons, hidden files, lock screen, sleep display, empty Trash (asks first). | Automation (System Events, Finder) the first time |
+| Quit apps | See open apps, quit one, all, or all but the front app. Finder and Mantle are never quit. | None |
+| Scratchpad | Up to 20 tabs of notes, saved as you type. | None |
+| Color picker | Pick any pixel on screen and copy it as HEX, RGB, HSL or SwiftUI code (⇧⌃⌥P). | None |
+| Alerts | Notifications for sustained CPU load, memory, low disk, low battery (not while plugged in) and high temperature. Each has a threshold, a "for at least" duration and a cooldown. | Notifications |
+
+Every feature can be switched off and reordered in **Settings > General**. Switched-off features
+stop running and disappear from the panel.
+
+### Default shortcuts
+
+All of them can be changed or cleared in **Settings > Shortcuts** (click, then press the new keys).
+
+| | |
+| --- | --- |
+| ⌃⌥ ← → ↑ ↓ | Left, right, top, bottom half |
+| ⌃⌥ U I J K | Top left, top right, bottom left, bottom right |
+| ⌃⌥ D F G | Left, center, right third |
+| ⌃⌥ E T | Left, right two thirds |
+| ⌃⌥ ↩ / ⇧⌃⌥ ↩ | Maximize / almost maximize |
+| ⌃⌥ C | Center |
+| ⌃⌥⌘ ← → | Previous / next display |
+| ⌃⌥ ⌫ | Restore the window's previous size |
+| ⌃⌥ V | Clipboard picker |
+| ⇧⌃⌥ A, P, L | Keep awake, pick color, clean link |
+
+## Install
+
+You need Xcode (or just the Command Line Tools: `xcode-select --install`).
+
+```sh
+git clone https://github.com/louischarlesgendron-pixel/mantle.git
+cd mantle
+./scripts/install.sh
+```
+
+That builds `build/Mantle.app`, copies it to `/Applications` and opens it. Look for the
+grid icon in the menu bar. To start it at login: **Settings > General > Open Mantle at login**.
+
+### Signing, and why Accessibility keeps asking
+
+macOS ties the Accessibility permission to the app's code signature. An unsigned (ad-hoc) build
+gets a new signature on every rebuild, so macOS forgets the permission each time.
+
+Fix it once with a free Apple ID:
+
+1. Open Xcode > Settings > Accounts, add your Apple ID.
+2. Select it, click **Manage Certificates**, click **+**, choose **Apple Development**.
+3. Run `./scripts/install.sh` again. The script finds that certificate automatically
+   (`security find-identity -v -p codesigning` lists it). Grant Accessibility one last time.
+
+### Gatekeeper
+
+An app you build yourself on your own Mac is not quarantined, so Gatekeeper doesn't block it.
+If you instead download the zipped app from a GitHub Actions run, macOS will say it "can't be
+opened". Then either right-click the app > **Open** > **Open**, or run:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Mantle.app
+```
+
+### Fan control helper (optional)
+
+Reading temperatures and fan speeds needs nothing extra. Writing fan speeds needs root, so it
+lives in a tiny separate helper that runs as a LaunchDaemon:
+
+```sh
+./scripts/build-app.sh                 # as yourself, not sudo
+sudo ./scripts/install-fan-helper.sh   # asks for your admin password once
+```
+
+Then **Settings > Fans > Check Again**. What the helper will and won't do:
+
+- It only accepts a speed inside each fan's own min and max, and only for fans the SMC reports.
+- If Mantle stops sending its heartbeat for 15 seconds (quit, crash, hang), fans go back to automatic.
+- If any CPU sensor reaches 98 °C, or temperatures can't be read, fans go back to automatic.
+- When the helper itself stops (uninstall, shutdown, `launchctl bootout`), fans go back to automatic.
+- On unknown hardware where the fan target key doesn't exist, it refuses instead of guessing.
+
+Remove it any time with `sudo ./scripts/uninstall-fan-helper.sh`.
+
+**M5 and newer chips:** Apple doesn't document the SMC. The keys used here (`F0Ac`, `F0Mn`, `F0Mx`,
+`F0Tg`, `F0Md`, `Ftst`) are the community-known ones for M1 to M4. They may work on newer chips
+or may be refused. The first time you try a fixed speed, watch the RPM in the Fans tab.
+
+### Uninstall
+
+```sh
+./scripts/uninstall.sh                       # app, settings, clipboard history, notes
+sudo ./scripts/uninstall-fan-helper.sh       # if you installed it
+```
+
+## Make it look like yours
+
+Open **Settings > Appearance**. Pick a preset (Standard, Glass, Graphite, Midnight, Paper,
+Terminal) and change anything: accent, tint and its strength, light or dark, background material,
+font (system, rounded, serif, monospaced), text size, panel and card corner radius, spacing,
+padding, panel width, card borders, compact mode. The preview updates live.
+
+Themes are plain JSON. **Export Theme…**, edit it in any text editor, **Import Theme…**:
+
+```json
+{
+  "name": "Louis",
+  "accent": { "red": 0.36, "green": 0.36, "blue": 0.9, "alpha": 1 },
+  "tint": { "red": 0.04, "green": 0.06, "blue": 0.15, "alpha": 1 },
+  "tintOpacity": 0.35,
+  "material": "thin",
+  "appearance": "dark",
+  "font": "rounded",
+  "baseFontSize": 13,
+  "panelCornerRadius": 20,
+  "cardCornerRadius": 14,
+  "spacing": 10,
+  "padding": 14,
+  "panelWidth": 400,
+  "showCardBorders": false,
+  "compact": false
+}
+```
+
+Any key you leave out keeps its default, and out-of-range numbers are clamped, so a typo can't
+break the panel. `material` is one of `ultraThin`, `thin`, `regular`, `thick`, `ultraThick`, `solid`.
+
+For deeper changes the code is laid out so the look is in one place:
+
+- `Sources/MantleCore/Theme/Theme.swift`: the theme tokens and the presets.
+- `Sources/Mantle/Components/ThemeSupport.swift`: the building blocks every screen uses
+  (`Card`, `UsageBar`, `Ring`, `Sparkline`, `TileButton`, `PanelBackground`).
+- `Sources/Mantle/Views/`: one file per page.
+
+## How it's built
+
+```
+Sources/
+  MantleCore/      Pure Swift feature logic. No AppKit. Fully unit tested.
+  MantleSystem/    Thin adapters to macOS: Mach and sysctl stats, IOKit power and battery,
+                   NSPasteboard, Accessibility, Carbon hot keys, AppleScript, the SMC.
+  CSMC/            ~150 lines of C that talk to the AppleSMC driver.
+  Mantle/          The SwiftUI menu bar app.
+  MantleFanHelper/ The optional root helper (XPC).
+Tests/
+  MantleCoreTests/    Logic tests: every feature's rules and edge cases.
+  MantleSystemTests/  Integration tests that call the real macOS APIs.
+```
+
+Only public Apple APIs are used, except the SMC, which has no public API (every fan and
+temperature app on the Mac uses the same driver interface).
+
+### Run the tests
+
+```sh
+swift test
+```
+
+### What CI checks, and what it can't
+
+Every push and pull request runs `.github/workflows/ci.yml` on a GitHub macOS runner:
+
+- Builds everything, runs all unit tests and the macOS integration tests (real CPU, memory,
+  disk and network sampling, real IOKit keep-awake assertions created and released, real
+  pasteboard reads and writes including password-manager filtering and link cleaning, every
+  AppleScript compiled, every shell command checked to exist).
+- Builds the signed `.app`, launches it and checks it stays running, launches the fan helper
+  and checks it doesn't crash.
+- Uploads the zipped app as a build artifact.
+
+CI can't check these, because a CI machine has no screen session you can click in, no
+Accessibility or Automation permission, no battery, and no fans:
+
+- Moving real windows, pasting into another app, Lock Screen.
+- Dark mode and Empty Trash (need Automation approval).
+- Battery readings, temperatures and fans (SMC tests skip when there is no SMC).
+- Changing fan speeds (needs root and real fans).
+- How it looks. That one is up to you.
+
+The geometry, decisions and safety rules behind all of those are unit tested. The last step
+of talking to the hardware is checked on your Mac.

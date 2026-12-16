@@ -10,6 +10,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    # pipefail so `swift test | tee` still fails the job when a test fails.
+    shell: bash --noprofile --norc -eo pipefail {0}
+
 jobs:
   build-and-test:
     runs-on: macos-15
