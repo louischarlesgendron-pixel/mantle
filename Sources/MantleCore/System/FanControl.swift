@@ -150,6 +150,9 @@ public enum FanPlanner {
         case .curve(let curve):
             guard let hot = hottestCelsius else { return nil }
             let percent = curve.percent(at: hot)
+            // Apple Silicon fans idle at 0 rpm. Forcing "minimum RPM" would spin up a fan
+            // macOS had switched off, so the bottom of the curve means automatic.
+            if percent <= 0 { return nil }
             return Dictionary(uniqueKeysWithValues: fans.map { ($0.index, $0.rpm(forPercent: percent)) })
         }
     }

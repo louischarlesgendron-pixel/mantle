@@ -124,8 +124,10 @@ public enum SystemSampler {
             guard let desc = IOPSGetPowerSourceDescription(blob, source)?.takeUnretainedValue() as? [String: Any],
                   var info = BatteryInfo.parse(desc) else { continue }
             info.cycleCount = batteryRegistryInt("CycleCount")
-            if let design = batteryRegistryInt("DesignCapacity"), design > 0,
-               let maxCap = batteryRegistryInt("AppleRawMaxCapacity") ?? batteryRegistryInt("NominalChargeCapacity") {
+            let design = batteryRegistryInt("DesignCapacity") ?? batteryDataInt("DesignCapacity")
+            let maxCap = batteryRegistryInt("AppleRawMaxCapacity") ?? batteryRegistryInt("NominalChargeCapacity")
+                ?? batteryDataInt("FccComp1") ?? batteryDataInt("MaximumFCC")
+            if let design, design > 0, let maxCap, maxCap > 0 {
                 info.healthPercent = min(100, Int((Double(maxCap) / Double(design) * 100).rounded()))
             }
             return info
@@ -139,6 +141,15 @@ public enum SystemSampler {
         defer { IOObjectRelease(service) }
         let value = IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
         return (value as? NSNumber)?.intValue
+    }
+
+    /// Newer Macs keep some battery numbers inside a "BatteryData" dictionary.
+    private static func batteryDataInt(_ key: String) -> Int? {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        let value = IORegistryEntryCreateCFProperty(service, "BatteryData" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+        return ((value as? [String: Any])?[key] as? NSNumber)?.intValue
     }
 
     // MARK: Uptime

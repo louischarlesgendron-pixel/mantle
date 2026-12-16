@@ -85,6 +85,8 @@ final class SystemStatsTests: XCTestCase {
         XCTAssertEqual(Format.bytes(250_000_000.0), "250 MB")
         XCTAssertEqual(Format.bytes(34_359_738_368 as UInt64), "34.4 GB")
         XCTAssertEqual(Format.rate(2_000_000), "2.0 MB/s")
+        XCTAssertEqual(Format.memory(34_359_738_368), "32.0 GB")
+        XCTAssertEqual(Format.memory(536_870_912), "512 MB")
         XCTAssertEqual(Format.percent(0.456), "46%")
         XCTAssertEqual(Format.percent(1.7), "100%")
         XCTAssertEqual(Format.percent(.nan), "0%")

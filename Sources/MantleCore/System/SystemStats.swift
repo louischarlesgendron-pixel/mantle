@@ -191,6 +191,13 @@ public enum Format {
     public static func bytes(_ value: UInt64) -> String { bytes(Double(value)) }
     public static func bytes(_ value: Int64) -> String { bytes(Double(value)) }
 
+    /// RAM is sold and shown by macOS in binary units: 32 GiB displays as "32 GB".
+    public static func memory(_ value: UInt64) -> String {
+        let gib = Double(value) / 1_073_741_824
+        if gib >= 1 { return gib >= 100 ? String(format: "%.0f GB", gib) : String(format: "%.1f GB", gib) }
+        return String(format: "%.0f MB", Double(value) / 1_048_576)
+    }
+
     public static func rate(_ bytesPerSecond: Double) -> String { bytes(bytesPerSecond) + "/s" }
 
     public static func percent(_ fraction: Double) -> String {

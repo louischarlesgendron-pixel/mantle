@@ -12,6 +12,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# SwiftUI's macros (@State and friends) ship with full Xcode, not the Command Line Tools.
+# If the active developer dir is the CLT but Xcode is installed, use Xcode for this build only.
+if [[ -z "${DEVELOPER_DIR:-}" && "$(xcode-select -p 2>/dev/null)" == *CommandLineTools* ]]; then
+  XCODE_APP="$(ls -d /Applications/Xcode*.app 2>/dev/null | head -1 || true)"
+  if [[ -n "$XCODE_APP" ]]; then
+    export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+    echo "==> Using $XCODE_APP for this build (Command Line Tools lack SwiftUI macros)"
+  else
+    echo "Mantle needs full Xcode (free on the Mac App Store); the Command Line Tools alone can't build SwiftUI apps." >&2
+    exit 1
+  fi
+fi
+
 CONFIG="${CONFIG:-release}"
 APP="build/Mantle.app"
 

@@ -12,7 +12,7 @@ sysctlbyname("machdep.cpu.brand_string", &brand, &size, nil, 0)
 print("Chip: \(String(cString: brand))")
 print("macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)")
 
-if let m = SystemSampler.memory() { print("Memory: \(Format.bytes(m.used)) used of \(Format.bytes(m.total))") }
+if let m = SystemSampler.memory() { print("Memory: \(Format.memory(m.used)) used of \(Format.memory(m.total))") }
 if let d = SystemSampler.disk() { print("Disk: \(Format.bytes(d.available)) free of \(Format.bytes(d.total))") }
 if let b = SystemSampler.battery() {
     print("Battery: \(b.percent)%, charging \(b.isCharging), cycles \(b.cycleCount.map(String.init) ?? "?"), health \(b.healthPercent.map { "\($0)%" } ?? "?")")

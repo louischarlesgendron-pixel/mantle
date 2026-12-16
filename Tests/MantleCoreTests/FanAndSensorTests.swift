@@ -117,6 +117,8 @@ final class FanAndSensorTests: XCTestCase {
         XCTAssertNil(FanPlanner.targets(mode: .curve(.balanced), fans: fans, hottestCelsius: nil),
                      "no temperature: give control back to macOS")
         XCTAssertEqual(FanPlanner.targets(mode: .curve(.balanced), fans: fans, hottestCelsius: 90), [0: 5000, 1: 5200])
+        XCTAssertNil(FanPlanner.targets(mode: .curve(.balanced), fans: fans, hottestCelsius: 40),
+                     "a cool Mac stays on automatic so an idle fan can stay off")
     }
 }
 

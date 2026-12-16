@@ -43,7 +43,10 @@ All of them can be changed or cleared in **Settings > Shortcuts** (click, then p
 
 ## Install
 
-You need Xcode (or just the Command Line Tools: `xcode-select --install`).
+You need full Xcode (free on the Mac App Store). The Command Line Tools alone can't build it,
+because SwiftUI's `@State` macros ship only with Xcode. The build script uses Xcode automatically
+even if `xcode-select` points at the Command Line Tools. For plain `swift build` / `swift test`
+in a terminal, run once: `sudo xcode-select -s /Applications/Xcode.app`.
 
 ```sh
 git clone https://github.com/louischarlesgendron-pixel/mantle.git
@@ -97,8 +100,15 @@ Then **Settings > Fans > Check Again**. What the helper will and won't do:
 Remove it any time with `sudo ./scripts/uninstall-fan-helper.sh`.
 
 **M5 and newer chips:** Apple doesn't document the SMC. The keys used here (`F0Ac`, `F0Mn`, `F0Mx`,
-`F0Tg`, `F0Md`, `Ftst`) are the community-known ones for M1 to M4. They may work on newer chips
-or may be refused. The first time you try a fixed speed, watch the RPM in the Fans tab.
+`F0Tg`, `F0Md`/`F0md`, `Ftst`) are the community-known ones. On an M6 MacBook Pro, `swift run MantleDiag`
+found one fan with `F0Ac`, `F0Mn`, `F0Mx`, `F0Tg` and a lowercase `F0md` mode key, and no `Ftst`.
+Reading works; whether the SMC accepts writes on M6 is only known once the helper is installed.
+The first time you try a fixed speed, watch the RPM in the Fans tab.
+
+Apple Silicon fans stop completely when the Mac is cool. A curve point at 0% therefore means
+"let macOS decide" (fan can stay off), not "minimum RPM".
+
+`swift run MantleDiag` prints a read-only report of every sensor and fan key on your Mac.
 
 ### Uninstall
 

@@ -24,7 +24,7 @@ struct SystemPage: View {
             if let mem = model.memory {
                 Card("Memory", symbol: "memorychip") {
                     HStack {
-                        Text("\(Format.bytes(mem.used)) of \(Format.bytes(mem.total))")
+                        Text("\(Format.memory(mem.used)) of \(Format.memory(mem.total))")
                         Spacer()
                         Text(Format.percent(mem.usedFraction)).monospacedDigit().foregroundStyle(.secondary)
                     }
@@ -87,7 +87,7 @@ struct SystemPage: View {
     private func legend(_ name: String, _ bytes: UInt64) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(name).font(theme.font(0.78)).foregroundStyle(.secondary)
-            Text(Format.bytes(bytes)).font(theme.font(0.85)).monospacedDigit()
+            Text(Format.memory(bytes)).font(theme.font(0.85)).monospacedDigit()
         }
     }
 
