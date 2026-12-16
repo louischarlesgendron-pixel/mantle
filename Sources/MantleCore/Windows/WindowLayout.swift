@@ -71,33 +71,36 @@ public enum WindowLayout {
         func r(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect {
             CGRect(x: v.minX + x, y: v.minY + y, width: width, height: height)
         }
+        // Split points are whole pixels so neighbouring frames tile without overlap.
+        let w2 = (w / 2).rounded(.down), h2 = (h / 2).rounded(.down)
+        let t1 = (w / 3).rounded(.down), t2 = (2 * w / 3).rounded(.down)
         let rect: CGRect
         switch action {
-        case .leftHalf: rect = r(0, 0, w / 2, h)
-        case .rightHalf: rect = r(w / 2, 0, w / 2, h)
-        case .topHalf: rect = r(0, h / 2, w, h / 2)
-        case .bottomHalf: rect = r(0, 0, w, h / 2)
-        case .topLeft: rect = r(0, h / 2, w / 2, h / 2)
-        case .topRight: rect = r(w / 2, h / 2, w / 2, h / 2)
-        case .bottomLeft: rect = r(0, 0, w / 2, h / 2)
-        case .bottomRight: rect = r(w / 2, 0, w / 2, h / 2)
-        case .leftThird: rect = r(0, 0, w / 3, h)
-        case .centerThird: rect = r(w / 3, 0, w / 3, h)
-        case .rightThird: rect = r(2 * w / 3, 0, w / 3, h)
-        case .leftTwoThirds: rect = r(0, 0, 2 * w / 3, h)
-        case .rightTwoThirds: rect = r(w / 3, 0, 2 * w / 3, h)
+        case .leftHalf: rect = r(0, 0, w2, h)
+        case .rightHalf: rect = r(w2, 0, w - w2, h)
+        case .topHalf: rect = r(0, h2, w, h - h2)
+        case .bottomHalf: rect = r(0, 0, w, h2)
+        case .topLeft: rect = r(0, h2, w2, h - h2)
+        case .topRight: rect = r(w2, h2, w - w2, h - h2)
+        case .bottomLeft: rect = r(0, 0, w2, h2)
+        case .bottomRight: rect = r(w2, 0, w - w2, h2)
+        case .leftThird: rect = r(0, 0, t1, h)
+        case .centerThird: rect = r(t1, 0, t2 - t1, h)
+        case .rightThird: rect = r(t2, 0, w - t2, h)
+        case .leftTwoThirds: rect = r(0, 0, t2, h)
+        case .rightTwoThirds: rect = r(t1, 0, w - t1, h)
         case .maximize: rect = v
         case .almostMaximize:
-            let aw = w * 0.9, ah = h * 0.9
-            rect = r((w - aw) / 2, (h - ah) / 2, aw, ah)
+            let aw = (w * 0.9).rounded(.down), ah = (h * 0.9).rounded(.down)
+            rect = r(((w - aw) / 2).rounded(.down), ((h - ah) / 2).rounded(.down), aw, ah)
         case .center:
             let cw = min(current.width, w), ch = min(current.height, h)
-            rect = r((w - cw) / 2, (h - ch) / 2, cw, ch)
+            rect = r(((w - cw) / 2).rounded(.down), ((h - ch) / 2).rounded(.down), cw.rounded(.down), ch.rounded(.down))
         case .nextDisplay, .previousDisplay, .restore:
             return nil
         }
-        let inset = (action == .center || action == .almostMaximize) ? 0 : max(0, gap / 2)
-        return rect.insetBy(dx: inset, dy: inset).integral
+        let inset = (action == .center || action == .almostMaximize) ? 0 : max(0, (gap / 2).rounded(.down))
+        return rect.insetBy(dx: inset, dy: inset)
     }
 
     /// Index of the screen that holds most of the window, or the one nearest its center.

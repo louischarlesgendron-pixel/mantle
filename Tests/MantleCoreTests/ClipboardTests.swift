@@ -1,0 +1,131 @@
+import XCTest
+@testable import MantleCore
+
+final class ClipboardTests: XCTestCase {
+    func testNewestFirstAndDedupe() {
+        var h = ClipboardHistory()
+        h.add(.fromText("one"))
+        h.add(.fromText("two"))
+        h.add(.fromText("one"))
+        XCTAssertEqual(h.items.map(\.content), ["one", "two"])
+    }
+
+    func testDedupeKeepsPinAndID() {
+        var h = ClipboardHistory()
+        h.add(.fromText("keep"))
+        let id = h.items[0].id
+        h.togglePin(id)
+        h.add(.fromText("other"))
+        h.add(.fromText("keep"))
+        XCTAssertEqual(h.items[0].id, id)
+        XCTAssertTrue(h.items[0].pinned)
+        XCTAssertEqual(h.items.count, 2)
+    }
+
+    func testIgnoresEmptyAndHuge() {
+        var h = ClipboardHistory()
+        XCTAssertFalse(h.add(.fromText("   \n ")))
+        XCTAssertFalse(h.add(.fromText(String(repeating: "x", count: ClipboardHistory.maxContentLength + 1))))
+        XCTAssertTrue(h.items.isEmpty)
+    }
+
+    func testTrimNeverDropsPinned() {
+        var h = ClipboardHistory(maxItems: 3)
+        h.add(.fromText("pinned"))
+        h.togglePin(h.items[0].id)
+        for i in 0..<10 { h.add(.fromText("item \(i)")) }
+        XCTAssertEqual(h.items.count, 3)
+        XCTAssertTrue(h.items.contains { $0.content == "pinned" && $0.pinned })
+        XCTAssertEqual(h.items.filter { !$0.pinned }.map(\.content), ["item 9", "item 8"])
+    }
+
+    func testLoweringMaxItemsTrims() {
+        var h = ClipboardHistory(maxItems: 50)
+        for i in 0..<20 { h.add(.fromText("\(i)")) }
+        h.maxItems = 5
+        XCTAssertEqual(h.items.count, 5)
+        XCTAssertEqual(h.items.first?.content, "19")
+    }
+
+    func testSearchIgnoresCaseAndAccentsAndNeedsAllWords() {
+        var h = ClipboardHistory()
+        h.add(.fromText("Café au lait recipe"))
+        h.add(.fromText("Meeting notes"))
+        XCTAssertEqual(h.filtered("cafe RECIPE").map(\.content), ["Café au lait recipe"])
+        XCTAssertTrue(h.filtered("cafe meeting").isEmpty)
+        XCTAssertEqual(h.filtered("").count, 2)
+    }
+
+    func testPinnedSortFirstInResults() {
+        var h = ClipboardHistory()
+        h.add(.fromText("old pinned"))
+        h.togglePin(h.items[0].id)
+        h.add(.fromText("new"))
+        XCTAssertEqual(h.filtered("").map(\.content), ["old pinned", "new"])
+    }
+
+    func testClearUnpinned() {
+        var h = ClipboardHistory()
+        h.add(.fromText("a")); h.add(.fromText("b"))
+        h.togglePin(h.items[1].id)
+        h.clearUnpinned()
+        XCTAssertEqual(h.items.map(\.content), ["a"])
+    }
+
+    func testLinkDetection() {
+        XCTAssertEqual(ClipItem.fromText(" https://apple.com/mac ").kind, .link)
+        XCTAssertEqual(ClipItem.fromText("https://apple.com and more").kind, .text)
+        XCTAssertEqual(ClipItem.fromText("apple.com").kind, .text)
+    }
+
+    func testPreview() {
+        let item = ClipItem.fromText("  line one\n\n   line two  ")
+        XCTAssertEqual(item.preview, "line one line two")
+        let files = ClipItem(kind: .files, content: "/a/b/one.txt\n/a/two.png")
+        XCTAssertEqual(files.preview, "2 files: one.txt, two.png")
+    }
+
+    func testPolicySkipsPasswordManagers() {
+        XCTAssertFalse(ClipboardPolicy.shouldRecord(types: ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"],
+                                                    sourceBundleID: nil, excludedApps: [], ownBundleID: nil))
+        XCTAssertFalse(ClipboardPolicy.shouldRecord(types: ["public.utf8-plain-text"], sourceBundleID: "com.bitwarden.desktop",
+                                                    excludedApps: ClipboardPolicy.defaultExcludedApps, ownBundleID: nil))
+        XCTAssertFalse(ClipboardPolicy.shouldRecord(types: ["public.utf8-plain-text"], sourceBundleID: "me",
+                                                    excludedApps: [], ownBundleID: "me"))
+        XCTAssertFalse(ClipboardPolicy.shouldRecord(types: [], sourceBundleID: nil, excludedApps: [], ownBundleID: nil))
+        XCTAssertTrue(ClipboardPolicy.shouldRecord(types: ["public.utf8-plain-text"], sourceBundleID: "com.apple.Safari",
+                                                   excludedApps: ClipboardPolicy.defaultExcludedApps, ownBundleID: "me"))
+    }
+
+    func testAutoClear() {
+        let t0 = Date(timeIntervalSince1970: 1000)
+        let p = AutoClearPolicy(enabled: true, delay: 60)
+        XCTAssertFalse(p.shouldClear(lastCopy: t0, now: t0.addingTimeInterval(59)))
+        XCTAssertTrue(p.shouldClear(lastCopy: t0, now: t0.addingTimeInterval(60)))
+        XCTAssertFalse(p.shouldClear(lastCopy: nil, now: t0))
+        XCTAssertFalse(AutoClearPolicy(enabled: false, delay: 1).shouldClear(lastCopy: t0, now: t0.addingTimeInterval(100)))
+        XCTAssertFalse(AutoClearPolicy(enabled: true, delay: 0).shouldClear(lastCopy: t0, now: t0.addingTimeInterval(100)))
+    }
+
+    func testPersistenceRoundTrip() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = JSONFileStore<ClipboardHistory>(url: dir.appendingPathComponent("sub/clip.json"))
+        var h = ClipboardHistory(maxItems: 10)
+        h.add(.fromText("hello"))
+        h.add(ClipItem(kind: .files, content: "/tmp/x"))
+        h.togglePin(h.items[1].id)
+        try store.save(h)
+        let loaded = try XCTUnwrap(store.load())
+        XCTAssertEqual(loaded.items.map(\.content), h.items.map(\.content))
+        XCTAssertEqual(loaded.items.map(\.pinned), [false, true])
+        XCTAssertEqual(loaded.maxItems, 10)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    func testCorruptFileLoadsAsNil() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        try Data("not json".utf8).write(to: url)
+        XCTAssertNil(JSONFileStore<ClipboardHistory>(url: url).load())
+        try? FileManager.default.removeItem(at: url)
+    }
+}
