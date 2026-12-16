@@ -22,6 +22,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Pick the newest Xcode (so the Liquid Glass code is compiled too)
+        run: |
+          NEWEST=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1 || true)
+          if [ -n "$NEWEST" ]; then sudo xcode-select -s "$NEWEST/Contents/Developer"; fi
+          xcode-select -p
+
       - name: Toolchain
         run: |
           sw_vers
@@ -53,6 +59,22 @@ jobs:
           else
             echo "Mantle exited early"; cat launch.log; exit 1
           fi
+
+      - name: Settings window really opens
+        run: |
+          ./build/Mantle.app/Contents/MacOS/Mantle --open-settings > settings.log 2>&1 &
+          PID=$!
+          sleep 8
+          swift scripts/check-windows.swift $PID 450 400 || { cat settings.log; kill $PID; exit 1; }
+          kill $PID
+
+      - name: Notch panel really opens (forced stand-in notch, the runner has none)
+        run: |
+          ./build/Mantle.app/Contents/MacOS/Mantle --notch-anywhere --open-notch > notch.log 2>&1 &
+          PID=$!
+          sleep 8
+          swift scripts/check-windows.swift $PID 380 500 top || { cat notch.log; kill $PID; exit 1; }
+          kill $PID
 
       - name: Fan helper starts and stays up without root (it must not crash)
         run: |

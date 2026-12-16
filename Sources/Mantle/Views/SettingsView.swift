@@ -69,6 +69,17 @@ private struct GeneralSettings: View {
                     Text("5 seconds").tag(5.0)
                 }
             }
+            Section("Notch") {
+                Toggle("Open Mantle by resting the pointer on the notch", isOn: $model.settings.notchPanelEnabled)
+                LabeledContent("Open after") {
+                    Slider(value: $model.settings.notchOpenDelay, in: 0...1, step: 0.05)
+                    Text("\(Int(model.settings.notchOpenDelay * 1000)) ms").monospacedDigit().frame(width: 60, alignment: .trailing)
+                }
+                .disabled(!model.settings.notchPanelEnabled)
+                if NSScreen.screens.allSatisfy({ $0.safeAreaInsets.top == 0 }) {
+                    Text("No screen with a notch is connected right now.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("Startup") {
                 Toggle("Open Mantle at login", isOn: Binding(
                     get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
@@ -156,7 +167,7 @@ private struct AppearanceSettings: View {
                     ForEach(AppearancePreference.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }
                 Picker("Background", selection: binding(\.material)) {
-                    ForEach(MaterialStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    ForEach(MaterialStyle.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
             }
             Section("Shape and Type") {
