@@ -49,6 +49,20 @@ public struct RGBA: Codable, Hashable, Sendable {
 
 public enum MaterialStyle: String, Codable, CaseIterable, Sendable {
     case ultraThin, thin, regular, thick, ultraThick, solid
+    /// macOS 26 Liquid Glass. Falls back to a thin material with a glass rim on older macOS.
+    case liquidGlass
+
+    public var title: String {
+        switch self {
+        case .ultraThin: return "Ultra thin"
+        case .thin: return "Thin"
+        case .regular: return "Regular"
+        case .thick: return "Thick"
+        case .ultraThick: return "Ultra thick"
+        case .solid: return "Solid"
+        case .liquidGlass: return "Liquid Glass"
+        }
+    }
 }
 
 public enum FontStyle: String, Codable, CaseIterable, Sendable {
@@ -167,7 +181,7 @@ public struct Theme: Codable, Hashable, Sendable, Identifiable {
 }
 
 public extension Theme {
-    static let standard = Theme(name: "Standard")
+    static let standard = Theme(name: "Standard", material: .liquidGlass, panelCornerRadius: 26, cardCornerRadius: 12)
 
     static let presets: [Theme] = [
         .standard,

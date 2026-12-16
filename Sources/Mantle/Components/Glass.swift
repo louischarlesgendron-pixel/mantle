@@ -1,0 +1,92 @@
+import SwiftUI
+import MantleCore
+
+extension Theme {
+    /// macOS keeps nested corners concentric: an inner radius is the outer radius
+    /// minus the gap between the two edges. Never below 4 so small things stay soft.
+    func concentric(_ outer: Double, inset: Double) -> Double { max(4, outer - inset) }
+}
+
+extension View {
+    /// The real macOS 26 Liquid Glass when the SDK and the system have it, otherwise a
+    /// close stand-in: thin material, a soft top highlight and a hairline rim.
+    @ViewBuilder
+    func mantleGlass<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            self.glassEffect(tint.map { Glass.regular.tint($0) } ?? .regular, in: shape)
+        } else {
+            self.modifier(GlassFallback(shape: shape, tint: tint))
+        }
+        #else
+        self.modifier(GlassFallback(shape: shape, tint: tint))
+        #endif
+    }
+
+    /// Panel surface for the current theme: Liquid Glass, or the theme's material.
+    @ViewBuilder
+    func panelSurface(_ theme: Theme) -> some View {
+        let shape = RoundedRectangle(cornerRadius: theme.panelCornerRadius, style: .continuous)
+        if theme.material == .liquidGlass {
+            self.mantleGlass(in: shape, tint: theme.tint.map { $0.color.opacity(max(theme.tintOpacity, 0.08)) })
+        } else {
+            self.background(PanelBackground()).clipShape(shape)
+        }
+    }
+}
+
+private struct GlassFallback<S: Shape>: ViewModifier {
+    let shape: S
+    let tint: Color?
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                ZStack {
+                    shape.fill(.ultraThinMaterial)
+                    if let tint { shape.fill(tint) }
+                    shape.fill(LinearGradient(colors: [.white.opacity(0.18), .white.opacity(0)],
+                                              startPoint: .top, endPoint: .center))
+                }
+            }
+            .clipShape(shape)
+            .overlay {
+                shape.stroke(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.08)],
+                                            startPoint: .top, endPoint: .bottom), lineWidth: 0.75)
+            }
+    }
+}
+
+/// The notch outline: concave "ears" where it meets the top of the screen, like the
+/// hardware notch, and big continuous-looking corners at the bottom. Both radii animate,
+/// so the shape can grow out of the real notch.
+struct NotchShape: Shape {
+    var earRadius: CGFloat
+    var bottomRadius: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(earRadius, bottomRadius) }
+        set { earRadius = newValue.first; bottomRadius = newValue.second }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let e = min(earRadius, rect.width / 4, rect.height / 2)
+        let b = min(bottomRadius, (rect.width - 2 * e) / 2, rect.height - e)
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addQuadCurve(to: CGPoint(x: rect.minX + e, y: rect.minY + e), control: CGPoint(x: rect.minX + e, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.minX + e, y: rect.maxY - b))
+        // Two cubic segments per corner read closer to Apple's squircle than one arc.
+        p.addCurve(to: CGPoint(x: rect.minX + e + b, y: rect.maxY),
+                   control1: CGPoint(x: rect.minX + e, y: rect.maxY - b * 0.35),
+                   control2: CGPoint(x: rect.minX + e + b * 0.35, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.maxX - e - b, y: rect.maxY))
+        p.addCurve(to: CGPoint(x: rect.maxX - e, y: rect.maxY - b),
+                   control1: CGPoint(x: rect.maxX - e - b * 0.35, y: rect.maxY),
+                   control2: CGPoint(x: rect.maxX - e, y: rect.maxY - b * 0.35))
+        p.addLine(to: CGPoint(x: rect.maxX - e, y: rect.minY + e))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY), control: CGPoint(x: rect.maxX - e, y: rect.minY))
+        p.closeSubpath()
+        return p
+    }
+}

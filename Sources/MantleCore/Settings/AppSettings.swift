@@ -87,6 +87,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var colorFormat: ColorFormat = .hex
     public var alertRules: [AlertRule] = AlertRule.defaults
     public var fanMode: FanMode = .automatic
+    /// Hovering over the camera notch opens the panel under it.
+    public var notchPanelEnabled: Bool = true
+    /// Seconds the pointer must rest on the notch before the panel opens.
+    public var notchOpenDelay: Double = 0.15
 
     public init() {}
 
@@ -121,6 +125,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let rules: [AlertRule] = v(.alertRules, d.alertRules)
         alertRules = AlertRule.defaults.map { def in rules.first { $0.metric == def.metric } ?? def }
         fanMode = v(.fanMode, d.fanMode)
+        notchPanelEnabled = v(.notchPanelEnabled, d.notchPanelEnabled)
+        notchOpenDelay = min(max(v(.notchOpenDelay, d.notchOpenDelay), 0), 1)
     }
 
     public var theme: Theme {

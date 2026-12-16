@@ -17,12 +17,6 @@ struct MantleApp: App {
             MenuBarLabel().environmentObject(model)
         }
         .menuBarExtraStyle(.window)
-
-        Settings {
-            SettingsView()
-                .environmentObject(model)
-                .environment(\.theme, model.theme)
-        }
     }
 }
 
@@ -30,7 +24,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Menu bar only: no Dock icon even when run straight from `swift run`.
         NSApp.setActivationPolicy(.accessory)
-        MainActor.assumeIsolated { () -> Void in AppModel.shared.start() }
+        MainActor.assumeIsolated { () -> Void in
+            AppModel.shared.start()
+            let args = ProcessInfo.processInfo.arguments
+            NotchController.shared.allowWithoutNotch = args.contains("--notch-anywhere")
+            NotchController.shared.start()
+            // Used by CI and on-Mac checks to prove these windows really open.
+            if args.contains("--open-settings") { SettingsWindowController.shared.show() }
+            if args.contains("--open-notch") {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(500))
+                    NotchController.shared.open()
+                }
+            }
+        }
     }
 }
 

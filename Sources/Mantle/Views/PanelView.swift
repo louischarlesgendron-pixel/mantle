@@ -6,6 +6,8 @@ import MantleSystem
 struct PanelView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
+    /// Shown inside the notch panel, which draws its own glass and shape.
+    var inNotch = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,8 +23,7 @@ struct PanelView: View {
         .frame(width: theme.panelWidth)
         .font(theme.font())
         .tint(theme.accentColor)
-        .background(PanelBackground())
-        .clipShape(RoundedRectangle(cornerRadius: theme.panelCornerRadius, style: .continuous))
+        .modifier(PanelChrome(theme: theme, enabled: !inNotch))
         .overlay(alignment: .bottom) { toast }
     }
 
@@ -30,7 +31,9 @@ struct PanelView: View {
         HStack {
             Text(model.selectedFeature.isToolFeature ? "Tools" : model.selectedFeature.title).font(theme.font(1.15, weight: .bold))
             Spacer()
-            SettingsLink {
+            Button {
+                SettingsWindowController.shared.show()
+            } label: {
                 Image(systemName: "gearshape")
             }
             .buttonStyle(.borderless)
@@ -123,5 +126,13 @@ extension FeatureID {
         case .keepAwake, .toggles, .quitApps, .colorPicker, .cleanURL: return true
         default: return false
         }
+    }
+}
+
+private struct PanelChrome: ViewModifier {
+    let theme: Theme
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled { content.panelSurface(theme) } else { content }
     }
 }
