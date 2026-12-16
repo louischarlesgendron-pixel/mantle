@@ -104,9 +104,30 @@ final class NotchController: ObservableObject {
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+        installMonitors()
+    }
+
+    private var monitors: [Any] = []
+
+    /// Clicking anywhere outside the panel, or pressing Esc, closes it.
+    private func installMonitors() {
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] _ in
+            MainActor.assumeIsolated { () -> Void in
+                // A global event never lands in our own windows, so it is always outside.
+                if self?.isOpen == true { self?.close() }
+            }
+        }) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: [.keyDown], handler: { [weak self] event in
+            guard event.keyCode == 53, event.window is NotchWindow else { return event }
+            MainActor.assumeIsolated { () -> Void in self?.close() }
+            return nil
+        }) { monitors.append(m) }
     }
 
     private func teardown() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
         shrinkTask?.cancel()
         timer?.invalidate()
         timer = nil
@@ -133,8 +154,10 @@ final class NotchController: ObservableObject {
         guard let geometry, !pinned else { return }
         let p = NSEvent.mouseLocation
         let panel = geometry.expandedFrame(size: openSize)
+        // While a button is held (dragging a slider, selecting text) the panel stays open.
+        let holding = isOpen && NSEvent.pressedMouseButtons != 0
         let state = tracker.update(inHoverZone: geometry.hoverZone().contains(p),
-                                   inPanel: panel.contains(p),
+                                   inPanel: holding || panel.contains(p),
                                    now: ProcessInfo.processInfo.systemUptime)
         setOpen(state == .open)
     }
