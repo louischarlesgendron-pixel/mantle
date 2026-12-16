@@ -430,3 +430,149 @@ private struct RowStyle: ButtonStyle {
                 .fill(Color.primary.opacity(configuration.isPressed ? 0.1 : 0)).padding(.horizontal, 3))
     }
 }
+
+// MARK: - Glass list (Control Center's look, the list's clarity)
+
+/// Reads top to bottom like the Classic list, so everything has an obvious place:
+/// how the Mac is doing, what you can open, what you can switch, one-tap actions.
+/// Each group is a Control Center glass tile; icons are Control Center's round glyphs,
+/// and a switch row's glyph turns white when it's on.
+struct GlassListHome: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.theme) private var theme
+    var open: (PanelPage) -> Void
+
+    var body: some View {
+        let f = HomeFacts(model: model)
+        VStack(spacing: 12) {
+            if f.on(.system) { statusTile(f) }
+
+            section {
+                if f.on(.clipboard) { row("doc.on.clipboard", "Clipboard", f.lastClip) { open(.clipboard) } }
+                if f.on(.windows) { row("rectangle.split.2x1", "Windows", f.windowsSubtitle) { open(.windows) } }
+                if f.on(.scratchpad) { row("note.text", "Notes", f.noteSubtitle) { open(.notes) } }
+                if f.on(.fans) { row("fan", "Fans", f.fanRPM.map { "\(Int($0)) rpm" } ?? "–") { open(.fans) } }
+                row("square.grid.3x3", "More Tools", f.appsSubtitle, divider: false) { open(.tools) }
+            }
+
+            if f.on(.keepAwake) || f.on(.toggles) {
+                section {
+                    if f.on(.keepAwake) {
+                        switchRow(model.keepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer", "Keep Awake",
+                                  detail: model.keepAwakeActive ? f.keepAwakeSubtitle : nil,
+                                  isOn: model.keepAwakeActive, divider: f.on(.toggles)) { f.toggleKeepAwake() }
+                    }
+                    if f.on(.toggles) {
+                        let toggles: [QuickAction] = [.toggleDarkMode, .toggleDesktopIcons, .toggleHiddenFiles]
+                        ForEach(toggles) { a in
+                            switchRow(a.symbol, a.title, isOn: model.isOn(a), divider: a != toggles.last) { model.run(a) }
+                        }
+                    }
+                }
+            }
+
+            actionsRow(f)
+        }
+    }
+
+    // How the Mac is doing, at a glance. Tap for the details.
+    private func statusTile(_ f: HomeFacts) -> some View {
+        Button { open(.system) } label: {
+            HStack(spacing: 0) {
+                MiniGauge(fraction: model.cpu.total, value: Format.percent(model.cpu.total), label: "CPU")
+                MiniGauge(fraction: model.memory?.usedFraction ?? 0,
+                          value: model.memory.map { Format.percent($0.usedFraction) } ?? "–", label: "Memory",
+                          tint: (model.memory?.usedFraction ?? 0) > 0.85 ? .orange : nil)
+                MiniGauge(fraction: (f.temperature ?? 0) / 100, value: f.temperature.map(Format.celsius) ?? "–",
+                          label: "Temp", tint: (f.temperature ?? 0) >= 85 ? .red : nil)
+                if let b = model.battery {
+                    MiniGauge(fraction: Double(b.percent) / 100, value: "\(b.percent)%",
+                              label: b.isCharging ? "Charging" : "Battery",
+                              tint: b.percent <= 15 && !b.isPluggedIn ? .red : .green)
+                }
+            }
+            .padding(.vertical, 12).padding(.horizontal, 6)
+            .tileSurface(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .help("System details")
+    }
+
+    private func section<C: View>(@ViewBuilder _ rows: () -> C) -> some View {
+        VStack(spacing: 0) { rows() }
+            .padding(.vertical, 4)
+            .tileSurface(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func rowLayout<T: View>(_ symbol: String, _ title: String, isOn: Bool = false, divider: Bool,
+                                    @ViewBuilder trailing: () -> T) -> some View {
+        HStack(spacing: 11) {
+            ToggleGlyph(symbol: symbol, isOn: isOn, size: 30)
+            Text(title).font(theme.font(0.95, weight: .semibold))
+            Spacer(minLength: 8)
+            trailing()
+        }
+        .padding(.horizontal, 10).frame(height: 42)
+        .overlay(alignment: .bottom) {
+            if divider { Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 0.5).padding(.leading, 51).padding(.trailing, 12) }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func row(_ symbol: String, _ title: String, _ value: String, divider: Bool = true,
+                     action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            rowLayout(symbol, title, divider: divider) {
+                Text(value).font(theme.font(0.88)).foregroundStyle(.secondary).lineLimit(1).monospacedDigit()
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
+            }
+        }
+        .buttonStyle(PressStyle())
+    }
+
+    /// The whole row flips the switch; the glyph lights up like Control Center's.
+    private func switchRow(_ symbol: String, _ title: String, detail: String? = nil, isOn: Bool, divider: Bool,
+                           toggle: @escaping () -> Void) -> some View {
+        Button(action: toggle) {
+            rowLayout(symbol, title, isOn: isOn, divider: divider) {
+                if let detail { Text(detail).font(theme.font(0.8)).foregroundStyle(.secondary).lineLimit(1) }
+                Capsule().fill(isOn ? theme.accentColor : Color.primary.opacity(0.18))
+                    .frame(width: 34, height: 20)
+                    .overlay(alignment: isOn ? .trailing : .leading) {
+                        Circle().fill(.white).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5).padding(2)
+                    }
+                    .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isOn)
+            }
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    // One-tap actions that aren't on/off, last because they're used least.
+    @ViewBuilder
+    private func actionsRow(_ f: HomeFacts) -> some View {
+        let actions: [(String, String, () -> Void)] =
+            (f.on(.toggles) ? [("lock.fill", "Lock Screen", { model.run(.lockScreen) }),
+                               ("moon.fill", "Sleep Display", { model.run(.sleepDisplay) })] : [])
+            + (f.on(.colorPicker) ? [("eyedropper", "Pick a Color", { model.pickColor() })] : [])
+            + (f.on(.cleanURL) ? [("link", "Clean Link", { model.cleanClipboardLink() })] : [])
+        if !actions.isEmpty {
+            HStack(spacing: 10) {
+                ForEach(actions, id: \.1) { a in
+                    Button(action: a.2) {
+                        VStack(spacing: 5) {
+                            Image(systemName: a.0).font(.system(size: 15, weight: .semibold))
+                            Text(a.1).font(theme.font(0.7)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                        }
+                        .frame(maxWidth: .infinity).frame(height: 58)
+                        .tileSurface(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressStyle())
+                    .help(a.1)
+                }
+            }
+        }
+    }
+}

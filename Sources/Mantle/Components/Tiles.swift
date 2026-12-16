@@ -20,7 +20,7 @@ struct TileSurface<S: Shape>: ViewModifier {
             content.background(shape.fill(highlighted ? theme.accentColor.opacity(0.9) : Color.white.opacity(0.09)))
         case .classic:
             content.background(shape.fill(Color.primary.opacity(0.05)))
-        case .controlCenter:
+        case .controlCenter, .glassList:
             if theme.material == .liquidGlass {
                 content.mantleGlass(in: shape)
             } else {

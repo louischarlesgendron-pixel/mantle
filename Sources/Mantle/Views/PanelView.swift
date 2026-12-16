@@ -54,7 +54,11 @@ struct PanelView: View {
                                         removal: .move(edge: .trailing).combined(with: .opacity)))
         } else {
             Group {
-                if style == .classic { ClassicHome(open: go) } else { ControlCenterHome(open: go) }
+                switch style {
+                case .classic: ClassicHome(open: go)
+                case .glassList: GlassListHome(open: go)
+                default: ControlCenterHome(open: go)
+                }
             }
             .transition(.asymmetric(insertion: .move(edge: .leading).combined(with: .opacity),
                                     removal: .move(edge: .leading).combined(with: .opacity)))

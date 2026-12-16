@@ -64,6 +64,9 @@ public enum MenuBarReadout: String, Codable, CaseIterable, Sendable, Identifiabl
 
 /// The panel's overall design. Each one has its own layout, not just different colors.
 public enum PanelStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// Control Center's glass with the clarity of a list: gauges up top, then grouped glass
+    /// rows with a value and a chevron, and switches that light up.
+    case glassList
     /// Glass tiles like macOS Control Center: an overview of everything, tap a tile for details.
     case controlCenter
     /// Black, compact and dense, like a Dynamic Island growing out of the notch, with tabs.
@@ -75,6 +78,7 @@ public enum PanelStyle: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
+        case .glassList: return "Glass List"
         case .controlCenter: return "Control Center"
         case .island: return "Island"
         case .classic: return "Classic List"
@@ -83,6 +87,7 @@ public enum PanelStyle: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var summary: String {
         switch self {
+        case .glassList: return "Glass like Control Center, laid out as an easy list."
         case .controlCenter: return "Glass tiles, like Control Center. Tap a tile for details."
         case .island: return "Black and compact, grows out of the notch. Tabs along the top."
         case .classic: return "A tidy list like System Settings, with switches and values."
@@ -120,7 +125,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// Seconds the pointer must rest on the notch before the panel opens.
     public var notchOpenDelay: Double = 0.06
     /// The overall look and layout of the panel.
-    public var panelStyle: PanelStyle = .controlCenter
+    public var panelStyle: PanelStyle = .glassList
 
     public init() {}
 

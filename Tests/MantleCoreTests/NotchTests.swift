@@ -97,9 +97,10 @@ final class NotchTests: XCTestCase {
         XCTAssertEqual(AppSettings.decode(Data(#"{"notchOpenDelay": 0.15}"#.utf8)).notchOpenDelay, 0.06,
                        "the old sluggish default is upgraded")
         XCTAssertEqual(AppSettings.decode(Data(#"{"notchOpenDelay": 0.4}"#.utf8)).notchOpenDelay, 0.4)
-        XCTAssertEqual(old.panelStyle, .controlCenter)
+        XCTAssertEqual(old.panelStyle, .glassList)
         XCTAssertEqual(AppSettings.decode(Data(#"{"panelStyle": "island"}"#.utf8)).panelStyle, .island)
-        XCTAssertEqual(AppSettings.decode(Data(#"{"panelStyle": "bogus"}"#.utf8)).panelStyle, .controlCenter)
+        XCTAssertEqual(AppSettings.decode(Data(#"{"panelStyle": "bogus"}"#.utf8)).panelStyle, .glassList)
+        XCTAssertEqual(AppSettings.decode(Data(#"{"panelStyle": "controlCenter"}"#.utf8)).panelStyle, .controlCenter)
         let wild = AppSettings.decode(Data(#"{"notchOpenDelay": 9, "notchPanelEnabled": false}"#.utf8))
         XCTAssertFalse(wild.notchPanelEnabled)
         XCTAssertEqual(wild.notchOpenDelay, 1)
