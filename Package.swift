@@ -20,6 +20,8 @@ let package = Package(
         .executableTarget(name: "Mantle", dependencies: ["MantleCore", "MantleSystem"]),
         // Root LaunchDaemon that writes fan speeds. Optional, installed separately.
         .executableTarget(name: "MantleFanHelper", dependencies: ["MantleCore", "MantleSystem"]),
+        // Read-only hardware report: `swift run MantleDiag`.
+        .executableTarget(name: "MantleDiag", dependencies: ["MantleCore", "MantleSystem"]),
         .testTarget(name: "MantleCoreTests", dependencies: ["MantleCore"]),
         .testTarget(name: "MantleSystemTests", dependencies: ["MantleSystem", "MantleCore"]),
     ]
