@@ -66,9 +66,9 @@ public struct MemoryStats: Equatable, Sendable {
 
     /// Builds stats from vm_statistics64 page counts.
     public static func fromPages(pageSize: UInt64, total: UInt64, free: UInt64, wired: UInt64,
-                                 compressed: UInt64, internal: UInt64, purgeable: UInt64,
+                                 compressed: UInt64, internal anonymous: UInt64, purgeable: UInt64,
                                  external: UInt64) -> MemoryStats {
-        let app = internal > purgeable ? internal - purgeable : 0
+        let app = anonymous > purgeable ? anonymous - purgeable : 0
         return MemoryStats(
             total: total,
             wired: wired &* pageSize,
