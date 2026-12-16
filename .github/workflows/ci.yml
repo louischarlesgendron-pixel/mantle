@@ -68,6 +68,16 @@ jobs:
           swift scripts/check-windows.swift $PID 450 400 || { cat settings.log; kill $PID; exit 1; }
           kill $PID
 
+      - name: Notch panel stays closed until asked (forced stand-in notch, the runner has none)
+        run: |
+          ./build/Mantle.app/Contents/MacOS/Mantle --notch-anywhere > notch-closed.log 2>&1 &
+          PID=$!
+          sleep 8
+          if swift scripts/check-windows.swift $PID 380 500 top; then
+            echo "The notch panel is open without being asked"; kill $PID; exit 1
+          fi
+          kill $PID
+
       - name: Notch panel really opens (forced stand-in notch, the runner has none)
         run: |
           ./build/Mantle.app/Contents/MacOS/Mantle --notch-anywhere --open-notch > notch.log 2>&1 &

@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if args.contains("--open-notch") {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(500))
-                    NotchController.shared.open()
+                    NotchController.shared.open(pinned: true)
                 }
             }
         }
