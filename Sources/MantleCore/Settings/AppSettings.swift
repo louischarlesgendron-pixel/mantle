@@ -1,0 +1,148 @@
+import Foundation
+
+public enum FeatureID: String, Codable, CaseIterable, Sendable, Identifiable {
+    case system, clipboard, windows, keepAwake, toggles, quitApps, scratchpad, colorPicker, cleanURL, alerts, fans
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .system: return "System Monitor"
+        case .clipboard: return "Clipboard History"
+        case .windows: return "Window Snapping"
+        case .keepAwake: return "Keep Awake"
+        case .toggles: return "Quick Toggles"
+        case .quitApps: return "Quit Apps"
+        case .scratchpad: return "Scratchpad"
+        case .colorPicker: return "Color Picker"
+        case .cleanURL: return "Clean Links"
+        case .alerts: return "Alerts"
+        case .fans: return "Fans & Temperatures"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .system: return "cpu"
+        case .clipboard: return "doc.on.clipboard"
+        case .windows: return "rectangle.split.2x1"
+        case .keepAwake: return "cup.and.saucer"
+        case .toggles: return "switch.2"
+        case .quitApps: return "xmark.app"
+        case .scratchpad: return "note.text"
+        case .colorPicker: return "eyedropper"
+        case .cleanURL: return "link"
+        case .alerts: return "bell.badge"
+        case .fans: return "fan"
+        }
+    }
+
+    public var permissionNote: String? {
+        switch self {
+        case .windows: return "Needs Accessibility permission."
+        case .toggles: return "Dark mode and Empty Trash ask for Automation permission the first time."
+        case .fans: return "Reading works as is. Changing fan speed needs the fan helper (installed once with admin rights)."
+        case .alerts: return "Needs Notifications permission."
+        default: return nil
+        }
+    }
+}
+
+public enum MenuBarReadout: String, Codable, CaseIterable, Sendable, Identifiable {
+    case cpu, memory, network, battery, temperature
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .cpu: return "CPU"
+        case .memory: return "Memory"
+        case .network: return "Network"
+        case .battery: return "Battery"
+        case .temperature: return "CPU temperature"
+        }
+    }
+}
+
+/// All user settings. Stored as one JSON blob; any key missing from older saves
+/// falls back to its default, so updates never wipe settings.
+public struct AppSettings: Codable, Equatable, Sendable {
+    public var enabledFeatures: Set<FeatureID> = Set(FeatureID.allCases)
+    public var featureOrder: [FeatureID] = FeatureID.allCases
+    public var themeName: String = Theme.standard.name
+    public var customTheme: Theme? = nil
+    public var menuBarReadouts: [MenuBarReadout] = []
+    public var menuBarSymbol: String = "square.grid.2x2"
+    public var refreshInterval: Double = 2
+
+    public var clipboardMaxItems: Int = 200
+    public var clipboardExcludedApps: Set<String> = ClipboardPolicy.defaultExcludedApps
+    public var autoClear: AutoClearPolicy = AutoClearPolicy()
+    public var autoCleanCopiedLinks: Bool = false
+
+    public var windowGap: Double = 0
+    public var shortcuts: [String: KeyCombo] = DefaultShortcuts.map
+    public var shortcutsEnabled: Bool = true
+
+    public var keepAwakePreventDisplaySleep: Bool = true
+    public var protectedApps: Set<String> = []
+    public var colorFormat: ColorFormat = .hex
+    public var alertRules: [AlertRule] = AlertRule.defaults
+    public var fanMode: FanMode = .automatic
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AppSettings()
+        func v<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
+            (try? c.decodeIfPresent(T.self, forKey: key)) ?? nil ?? fallback
+        }
+        enabledFeatures = v(.enabledFeatures, d.enabledFeatures)
+        // New features added in later versions get appended so they show up.
+        let order: [FeatureID] = v(.featureOrder, d.featureOrder)
+        featureOrder = order + FeatureID.allCases.filter { !order.contains($0) }
+        themeName = v(.themeName, d.themeName)
+        customTheme = (try? c.decodeIfPresent(Theme.self, forKey: .customTheme)) ?? nil
+        menuBarReadouts = v(.menuBarReadouts, d.menuBarReadouts)
+        menuBarSymbol = v(.menuBarSymbol, d.menuBarSymbol)
+        refreshInterval = min(max(v(.refreshInterval, d.refreshInterval), 1), 10)
+        clipboardMaxItems = min(max(v(.clipboardMaxItems, d.clipboardMaxItems), 10), 5000)
+        clipboardExcludedApps = v(.clipboardExcludedApps, d.clipboardExcludedApps)
+        autoClear = v(.autoClear, d.autoClear)
+        autoCleanCopiedLinks = v(.autoCleanCopiedLinks, d.autoCleanCopiedLinks)
+        windowGap = min(max(v(.windowGap, d.windowGap), 0), 40)
+        // Keep user overrides, and add defaults for any action that is new.
+        let saved: [String: KeyCombo] = v(.shortcuts, [:])
+        shortcuts = d.shortcuts.merging(saved) { _, user in user }
+        shortcutsEnabled = v(.shortcutsEnabled, d.shortcutsEnabled)
+        keepAwakePreventDisplaySleep = v(.keepAwakePreventDisplaySleep, d.keepAwakePreventDisplaySleep)
+        protectedApps = v(.protectedApps, d.protectedApps)
+        colorFormat = v(.colorFormat, d.colorFormat)
+        let rules: [AlertRule] = v(.alertRules, d.alertRules)
+        alertRules = AlertRule.defaults.map { def in rules.first { $0.metric == def.metric } ?? def }
+        fanMode = v(.fanMode, d.fanMode)
+    }
+
+    public var theme: Theme {
+        if let customTheme, customTheme.name == themeName { return customTheme.sanitized() }
+        return Theme.preset(named: themeName) ?? customTheme?.sanitized() ?? .standard
+    }
+
+    public var orderedEnabledFeatures: [FeatureID] {
+        featureOrder.filter { enabledFeatures.contains($0) }
+    }
+
+    /// Two actions bound to the same keys would make one of them silently fail.
+    public var conflictingShortcuts: [KeyCombo: [String]] {
+        Dictionary(grouping: shortcuts.keys.sorted(), by: { shortcuts[$0]! }).filter { $0.value.count > 1 }
+    }
+
+    public static func decode(_ data: Data) -> AppSettings {
+        (try? JSONDecoder().decode(AppSettings.self, from: data)) ?? AppSettings()
+    }
+
+    public func encoded() -> Data {
+        let e = JSONEncoder()
+        e.outputFormatting = [.sortedKeys, .prettyPrinted]
+        return (try? e.encode(self)) ?? Data()
+    }
+}
