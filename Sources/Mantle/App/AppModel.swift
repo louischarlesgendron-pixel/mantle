@@ -152,14 +152,16 @@ final class AppModel: ObservableObject {
             clipboard.maxItems = settings.clipboardMaxItems
             scheduleClipboardSave()
         }
-        if settings.enabledFeatures.contains(.clipboard) != old.enabledFeatures.contains(.clipboard) {
+        if settings.enabledFeatures.contains(.clipboard) != old.enabledFeatures.contains(.clipboard)
+            || settings.enabledFeatures.contains(.cleanURL) != old.enabledFeatures.contains(.cleanURL)
+            || settings.autoCleanCopiedLinks != old.autoCleanCopiedLinks
+            || settings.autoClear.enabled != old.autoClear.enabled {
             configurePasteboard()
         }
         windows.gap = settings.windowGap
         keepAwake.preventDisplaySleep = settings.keepAwakePreventDisplaySleep
         if settings.fanMode != old.fanMode || settings.enabledFeatures.contains(.fans) != old.enabledFeatures.contains(.fans) {
-            lastFanTargets = settings.fanMode == .automatic ? lastFanTargets : nil
-            applyFanMode()
+            applyFanMode(force: true)
         }
         if settings.enabledFeatures.contains(.alerts) && !old.enabledFeatures.contains(.alerts) {
             Notifier.requestPermission()
@@ -264,7 +266,9 @@ final class AppModel: ObservableObject {
 
     private func configurePasteboard() {
         pasteboard.stop()
-        guard settings.enabledFeatures.contains(.clipboard) || settings.autoCleanCopiedLinks else { return }
+        // The monitor also feeds link cleaning and auto-clear, so it runs if any of them is on.
+        guard settings.enabledFeatures.contains(.clipboard) || settings.autoCleanCopiedLinks
+            || settings.autoClear.enabled else { return }
         let ownID = Bundle.main.bundleIdentifier
         pasteboard.shouldRecord = { [weak self] types, source in
             guard let self else { return false }
@@ -459,14 +463,15 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func applyFanMode() {
+    /// `force` skips the "nothing changed much" shortcut, for when the mode itself changed.
+    private func applyFanMode(force: Bool = false) {
         guard settings.enabledFeatures.contains(.fans) else {
             if lastFanTargets != nil { fanClient.apply(targets: nil) { _ in } ; lastFanTargets = nil }
             return
         }
         let targets = FanPlanner.targets(mode: settings.fanMode, fans: fans, hottestCelsius: hottestCPU)
         // Skip tiny changes so the helper isn't hammered every two seconds.
-        if let targets, let last = lastFanTargets, Set(targets.keys) == Set(last.keys),
+        if !force, let targets, let last = lastFanTargets, Set(targets.keys) == Set(last.keys),
            targets.allSatisfy({ abs($0.value - (last[$0.key] ?? 0)) < 100 }) { return }
         if targets == nil && lastFanTargets == nil && settings.fanMode == .automatic { return }
         guard fanHelperVersion != nil || targets == nil else {
