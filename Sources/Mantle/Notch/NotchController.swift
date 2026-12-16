@@ -38,7 +38,8 @@ final class NotchController: ObservableObject {
 
     func start() {
         AppModel.shared.$settings
-            .map { [$0.notchPanelEnabled ? 1 : 0, $0.notchOpenDelay] }
+            // Panel width is part of the key: a new width needs a window of the new size.
+            .map { [$0.notchPanelEnabled ? 1 : 0, $0.notchOpenDelay, $0.theme.panelWidth] }
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.rebuild() }
@@ -70,12 +71,10 @@ final class NotchController: ObservableObject {
                                       rightAreaWidth: screen.auxiliaryTopRightArea?.width)
         tracker = NotchHoverTracker(openDelay: settings.notchOpenDelay, closeDelay: 0.35)
 
-        guard let geometry else { return }
-        // The window is always the open size (plus room for the shadow); while closed it
-        // only draws the notch shape and lets every click through.
-        let margin: CGFloat = 40
-        let size = CGSize(width: openSize.width + margin * 2, height: openSize.height + margin)
-        let frame = geometry.expandedFrame(size: size)
+        guard geometry != nil else { return }
+        // Closed, the window is just the notch and lets every click through. It grows to
+        // the open size (plus room for the shadow) when the panel opens.
+        let frame = windowFrame(open: false)
 
         let w = NotchWindow(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
@@ -105,6 +104,7 @@ final class NotchController: ObservableObject {
     }
 
     private func teardown() {
+        shrinkTask?.cancel()
         timer?.invalidate()
         timer = nil
         window?.orderOut(nil)
@@ -112,6 +112,19 @@ final class NotchController: ObservableObject {
         isOpen = false
         geometry = nil
     }
+
+    private func windowFrame(open: Bool) -> CGRect {
+        guard let geometry else { return .zero }
+        if open {
+            let margin: CGFloat = 40
+            return geometry.expandedFrame(size: CGSize(width: openSize.width + margin * 2,
+                                                       height: openSize.height + margin))
+        }
+        return geometry.expandedFrame(size: CGSize(width: geometry.notch.width + 2 * Self.earRadius,
+                                                   height: geometry.notch.height))
+    }
+
+    private var shrinkTask: Task<Void, Never>?
 
     private func poll() {
         guard let geometry else { return }
@@ -125,8 +138,22 @@ final class NotchController: ObservableObject {
 
     private func setOpen(_ open: Bool) {
         guard open != isOpen else { return }
-        isOpen = open
-        window?.ignoresMouseEvents = !open
-        if !open, let window, window.isKeyWindow { window.resignKey() }
+        shrinkTask?.cancel()
+        guard let window else { isOpen = open; return }
+        if open {
+            window.setFrame(windowFrame(open: true), display: true)
+            isOpen = true
+            window.ignoresMouseEvents = false
+        } else {
+            isOpen = false
+            window.ignoresMouseEvents = true
+            if window.isKeyWindow { window.resignKey() }
+            // Shrink back to the notch once the closing spring has played.
+            shrinkTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(450))
+                guard let self, !Task.isCancelled, !self.isOpen else { return }
+                self.window?.setFrame(self.windowFrame(open: false), display: true)
+            }
+        }
     }
 }
