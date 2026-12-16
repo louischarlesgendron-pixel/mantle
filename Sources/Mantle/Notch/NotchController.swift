@@ -51,8 +51,11 @@ final class NotchController: ObservableObject {
         }
     }
 
-    func open() { tracker.force(.open); setOpen(true) }
-    func close() { tracker.force(.closed); setOpen(false) }
+    /// Pinned stays open whatever the pointer does, until `close()`.
+    private var pinned = false
+
+    func open(pinned: Bool = false) { self.pinned = pinned; tracker.force(.open); setOpen(true) }
+    func close() { pinned = false; tracker.force(.closed); setOpen(false) }
 
     // MARK: Building
 
@@ -127,7 +130,7 @@ final class NotchController: ObservableObject {
     private var shrinkTask: Task<Void, Never>?
 
     private func poll() {
-        guard let geometry else { return }
+        guard let geometry, !pinned else { return }
         let p = NSEvent.mouseLocation
         let panel = geometry.expandedFrame(size: openSize)
         let state = tracker.update(inHoverZone: geometry.hoverZone().contains(p),
