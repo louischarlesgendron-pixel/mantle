@@ -1,0 +1,170 @@
+import XCTest
+@testable import MantleCore
+
+final class FanAndSensorTests: XCTestCase {
+    func testFourCC() {
+        XCTAssertEqual(FourCC("F0Ac").description, "F0Ac")
+        XCTAssertEqual(FourCC("FS! ").rawValue, 0x4653_2120)
+        XCTAssertEqual(FourCC("ab").description, "ab  ")  // padded with spaces
+        XCTAssertEqual(FourCC(rawValue: 0x2342_4559 + 0x0008_0000).description.count, 4)
+    }
+
+    func testDecodeFloatLittleEndian() {
+        let bytes = SMCDecoder.encode(type: "flt ", value: 2345.5)!
+        XCTAssertEqual(bytes.count, 4)
+        XCTAssertEqual(SMCDecoder.decode(type: "flt ", bytes: bytes)!, 2345.5, accuracy: 0.01)
+        // 1.0f little-endian
+        XCTAssertEqual(SMCDecoder.decode(type: "flt ", bytes: [0x00, 0x00, 0x80, 0x3F]), 1.0)
+    }
+
+    func testDecodeIntelFixedPoint() {
+        // fpe2: 0x1F40 / 4 = 2000 rpm
+        XCTAssertEqual(SMCDecoder.decode(type: "fpe2", bytes: [0x1F, 0x40]), 2000)
+        XCTAssertEqual(SMCDecoder.encode(type: "fpe2", value: 2000), [0x1F, 0x40])
+        // sp78: 0x3A80 / 256 = 58.5 °C
+        XCTAssertEqual(SMCDecoder.decode(type: "sp78", bytes: [0x3A, 0x80]), 58.5)
+        // negative sp78
+        XCTAssertEqual(SMCDecoder.decode(type: "sp78", bytes: [0xFF, 0x00]), -1)
+    }
+
+    func testDecodeIntegersAndUnknown() {
+        XCTAssertEqual(SMCDecoder.decode(type: "ui8 ", bytes: [2]), 2)
+        XCTAssertEqual(SMCDecoder.decode(type: "ui16", bytes: [0x01, 0x00]), 256)
+        XCTAssertEqual(SMCDecoder.decode(type: "ui32", bytes: [0, 0, 0x04, 0xD2]), 1234)
+        XCTAssertEqual(SMCDecoder.decode(type: "si8 ", bytes: [0xFF]), -1)
+        XCTAssertNil(SMCDecoder.decode(type: "ch8*", bytes: [0x41]))
+        XCTAssertNil(SMCDecoder.decode(type: "flt ", bytes: [0, 0]))
+        XCTAssertNil(SMCDecoder.decode(type: "flt ", bytes: [0, 0, 0xC0, 0x7F]))  // NaN rejected
+    }
+
+    func testSensorGroups() {
+        XCTAssertEqual(TemperatureSensors.group(forKey: "Tp09"), .cpu)
+        XCTAssertEqual(TemperatureSensors.group(forKey: "Te05"), .cpu)
+        XCTAssertEqual(TemperatureSensors.group(forKey: "TC0P"), .cpu)
+        XCTAssertEqual(TemperatureSensors.group(forKey: "Tg0f"), .gpu)
+        XCTAssertEqual(TemperatureSensors.group(forKey: "TB0T"), .battery)
+        XCTAssertEqual(TemperatureSensors.group(forKey: "TH0x"), .storage)
+        XCTAssertEqual(TemperatureSensors.group(forKey: "Tz99"), .other)
+        XCTAssertEqual(TemperatureSensors.group(forKey: "F0Ac"), .other)
+    }
+
+    func testSummarizeDropsImplausible() {
+        let r = [TemperatureReading(key: "Tp01", celsius: 50), TemperatureReading(key: "Tp05", celsius: 70),
+                 TemperatureReading(key: "Tp09", celsius: 0), TemperatureReading(key: "Tg0f", celsius: 200),
+                 TemperatureReading(key: "TB0T", celsius: 31)]
+        let s = TemperatureSensors.summarize(r)
+        XCTAssertEqual(s.map(\.group), [.cpu, .battery])
+        XCTAssertEqual(s[0].average, 60)
+        XCTAssertEqual(s[0].maximum, 70)
+        XCTAssertEqual(s[0].count, 2)
+    }
+
+    func testFanPercentAndClamp() {
+        let fan = FanInfo(index: 0, currentRPM: 3000, minRPM: 1200, maxRPM: 6000)
+        XCTAssertEqual(fan.rpm(forPercent: 0), 1200)
+        XCTAssertEqual(fan.rpm(forPercent: 50), 3600)
+        XCTAssertEqual(fan.rpm(forPercent: 150), 6000)
+        XCTAssertEqual(fan.rpm(forPercent: .nan), 1200)
+        XCTAssertEqual(fan.clampedRPM(99_999), 6000)
+        XCTAssertEqual(fan.clampedRPM(-5), 1200)
+        XCTAssertEqual(fan.clampedRPM(.infinity), 1200)
+        XCTAssertEqual(fan.fraction, 0.375, accuracy: 1e-9)
+    }
+
+    func testCurveInterpolatesAndClamps() {
+        let c = FanCurve.balanced
+        XCTAssertEqual(c.percent(at: 20), 0)
+        XCTAssertEqual(c.percent(at: 45), 0)
+        XCTAssertEqual(c.percent(at: 55), 15, accuracy: 1e-9)
+        XCTAssertEqual(c.percent(at: 90), 100)
+        XCTAssertEqual(c.percent(at: 120), 100)
+        XCTAssertEqual(c.percent(at: .nan), 100, "unknown temperature must mean full speed")
+    }
+
+    func testCurveIsMadeMonotonicAndSorted() {
+        let c = FanCurve(points: [.init(celsius: 80, percent: 20), .init(celsius: 50, percent: 60),
+                                  .init(celsius: 90, percent: 500)])
+        XCTAssertEqual(c.points.map(\.celsius), [50, 80, 90])
+        XCTAssertEqual(c.points.map(\.percent), [60, 60, 100])
+        // Never decreasing as temperature rises.
+        var last = -1.0
+        for t in stride(from: 0.0, through: 110.0, by: 0.5) {
+            let p = c.percent(at: t)
+            XCTAssertGreaterThanOrEqual(p, last)
+            last = p
+        }
+    }
+
+    func testEmptyCurveFallsBack() {
+        XCTAssertEqual(FanCurve(points: []).points, FanCurve.balanced.points)
+    }
+
+    func testSafetyPolicy() {
+        let p = FanSafetyPolicy(heartbeatTimeout: 15, emergencyCelsius: 98)
+        let now = Date(timeIntervalSince1970: 5000)
+        XCTAssertEqual(p.evaluate(lastHeartbeat: now.addingTimeInterval(-5), now: now, hottestCelsius: 70), .keep)
+        XCTAssertNotEqual(p.evaluate(lastHeartbeat: now.addingTimeInterval(-16), now: now, hottestCelsius: 70), .keep)
+        XCTAssertNotEqual(p.evaluate(lastHeartbeat: nil, now: now, hottestCelsius: 70), .keep)
+        XCTAssertNotEqual(p.evaluate(lastHeartbeat: now, now: now, hottestCelsius: 98), .keep)
+        XCTAssertNotEqual(p.evaluate(lastHeartbeat: now, now: now, hottestCelsius: nil), .keep)
+    }
+
+    func testPlanner() {
+        let fans = [FanInfo(index: 0, currentRPM: 0, minRPM: 1000, maxRPM: 5000),
+                    FanInfo(index: 1, currentRPM: 0, minRPM: 1200, maxRPM: 5200)]
+        XCTAssertNil(FanPlanner.targets(mode: .automatic, fans: fans, hottestCelsius: 60))
+        XCTAssertEqual(FanPlanner.targets(mode: .fixed(percent: 50), fans: fans, hottestCelsius: nil), [0: 3000, 1: 3200])
+        XCTAssertNil(FanPlanner.targets(mode: .curve(.balanced), fans: fans, hottestCelsius: nil),
+                     "no temperature: give control back to macOS")
+        XCTAssertEqual(FanPlanner.targets(mode: .curve(.balanced), fans: fans, hottestCelsius: 90), [0: 5000, 1: 5200])
+        XCTAssertNil(FanPlanner.targets(mode: .curve(.balanced), fans: fans, hottestCelsius: 40),
+                     "a cool Mac stays on automatic so an idle fan can stay off")
+    }
+}
+
+final class AlertTests: XCTestCase {
+    let t0 = Date(timeIntervalSince1970: 0)
+
+    func testSustainThenFireOnceThenCooldown() {
+        var e = AlertEvaluator()
+        let rule = AlertRule(metric: .cpu, enabled: true, threshold: 90, sustain: 60, cooldown: 600)
+        XCTAssertFalse(e.feed(rule, value: 95, at: t0))
+        XCTAssertFalse(e.feed(rule, value: 95, at: t0.addingTimeInterval(30)))
+        XCTAssertTrue(e.feed(rule, value: 95, at: t0.addingTimeInterval(60)))
+        XCTAssertFalse(e.feed(rule, value: 95, at: t0.addingTimeInterval(120)), "must not repeat while still breached")
+    }
+
+    func testDipResetsSustainTimer() {
+        var e = AlertEvaluator()
+        let rule = AlertRule(metric: .cpu, enabled: true, threshold: 90, sustain: 60, cooldown: 0)
+        _ = e.feed(rule, value: 95, at: t0)
+        _ = e.feed(rule, value: 50, at: t0.addingTimeInterval(30))
+        XCTAssertFalse(e.feed(rule, value: 95, at: t0.addingTimeInterval(70)))
+        XCTAssertTrue(e.feed(rule, value: 95, at: t0.addingTimeInterval(130)))
+    }
+
+    func testHysteresisRearm() {
+        var e = AlertEvaluator()
+        let rule = AlertRule(metric: .cpu, enabled: true, threshold: 90, sustain: 0, cooldown: 0)
+        XCTAssertTrue(e.feed(rule, value: 91, at: t0))
+        _ = e.feed(rule, value: 88, at: t0.addingTimeInterval(1))   // not far enough below to re-arm
+        XCTAssertFalse(e.feed(rule, value: 91, at: t0.addingTimeInterval(2)))
+        _ = e.feed(rule, value: 80, at: t0.addingTimeInterval(3))   // recovered
+        XCTAssertTrue(e.feed(rule, value: 91, at: t0.addingTimeInterval(4)))
+    }
+
+    func testBatteryFiresBelowAndSuppressedWhilePlugged() {
+        var e = AlertEvaluator()
+        let rule = AlertRule(metric: .battery, enabled: true, threshold: 15, sustain: 0, cooldown: 0)
+        XCTAssertFalse(e.feed(rule, value: 40, at: t0))
+        XCTAssertFalse(e.feed(rule, value: 10, at: t0, suppressed: true))
+        XCTAssertTrue(e.feed(rule, value: 10, at: t0.addingTimeInterval(1)))
+    }
+
+    func testDisabledNeverFires() {
+        var e = AlertEvaluator()
+        let rule = AlertRule(metric: .disk, enabled: false, threshold: 90, sustain: 0, cooldown: 0)
+        XCTAssertFalse(e.feed(rule, value: 99, at: t0))
+        XCTAssertFalse(e.feed(rule, value: .nan, at: t0))
+    }
+}

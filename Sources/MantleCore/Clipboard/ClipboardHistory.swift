@@ -1,0 +1,213 @@
+import Foundation
+
+public enum ClipKind: String, Codable, Sendable {
+    case text, link, files
+}
+
+public struct ClipItem: Codable, Identifiable, Hashable, Sendable {
+    public var id: UUID
+    public var kind: ClipKind
+    /// The text, the link, or the file paths joined by newlines.
+    public var content: String
+    public var date: Date
+    public var pinned: Bool
+    public var sourceApp: String?
+
+    public init(id: UUID = UUID(), kind: ClipKind, content: String, date: Date = Date(),
+                pinned: Bool = false, sourceApp: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.content = content
+        self.date = date
+        self.pinned = pinned
+        self.sourceApp = sourceApp
+    }
+
+    /// Classifies plain copied text: a single http(s) link becomes `.link`.
+    public static func fromText(_ text: String, date: Date = Date(), sourceApp: String? = nil) -> ClipItem {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isLink = !trimmed.contains(where: \.isWhitespace)
+            && (trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://"))
+            && URL(string: trimmed)?.host != nil
+        return ClipItem(kind: isLink ? .link : .text, content: isLink ? trimmed : text,
+                        date: date, sourceApp: sourceApp)
+    }
+
+    public var filePaths: [String] {
+        kind == .files ? content.split(separator: "\n").map(String.init) : []
+    }
+
+    /// One line for list rows.
+    public var preview: String {
+        switch kind {
+        case .files:
+            let names = filePaths.map { ($0 as NSString).lastPathComponent }
+            return names.count == 1 ? names[0] : "\(names.count) files: " + names.prefix(3).joined(separator: ", ")
+        case .text, .link:
+            let collapsed = content
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            return collapsed.count > 200 ? String(collapsed.prefix(200)) + "…" : collapsed
+        }
+    }
+
+    func sameContent(as other: ClipItem) -> Bool {
+        kind == other.kind && content == other.content
+    }
+}
+
+/// The clipboard history list. Newest first, pinned items are never trimmed.
+public struct ClipboardHistory: Codable, Equatable, Sendable {
+    public private(set) var items: [ClipItem]
+    public var maxItems: Int {
+        didSet { maxItems = max(1, min(maxItems, 5000)); trim() }
+    }
+    /// Text longer than this is not stored, so one giant copy can't bloat the file.
+    public static let maxContentLength = 200_000
+
+    public init(items: [ClipItem] = [], maxItems: Int = 200) {
+        self.items = items
+        self.maxItems = max(1, min(maxItems, 5000))
+        trim()
+    }
+
+    /// Adds an item at the top. A copy of something already in the list moves that
+    /// entry to the top instead of duplicating it, and keeps its pin.
+    /// Returns false when the item was ignored (empty or too large).
+    @discardableResult
+    public mutating func add(_ item: ClipItem) -> Bool {
+        guard !item.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              item.content.count <= Self.maxContentLength else { return false }
+        var new = item
+        if let index = items.firstIndex(where: { $0.sameContent(as: item) }) {
+            new.pinned = items[index].pinned
+            new.id = items[index].id
+            items.remove(at: index)
+        }
+        items.insert(new, at: 0)
+        trim()
+        return true
+    }
+
+    public mutating func togglePin(_ id: UUID) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        items[i].pinned.toggle()
+    }
+
+    public mutating func remove(_ id: UUID) {
+        items.removeAll { $0.id == id }
+    }
+
+    /// Clears everything except pinned items.
+    public mutating func clearUnpinned() {
+        items.removeAll { !$0.pinned }
+    }
+
+    public mutating func clearAll() {
+        items.removeAll()
+    }
+
+    /// Pinned first, then newest. Search ignores case and accents, and every word must match.
+    public func filtered(_ query: String) -> [ClipItem] {
+        let words = query
+            .split(whereSeparator: \.isWhitespace)
+            .map { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+        let matches = words.isEmpty ? items : items.filter { item in
+            let hay = (item.content + " " + (item.sourceApp ?? ""))
+                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            return words.allSatisfy { hay.contains($0) }
+        }
+        return matches.filter(\.pinned) + matches.filter { !$0.pinned }
+    }
+
+    private mutating func trim() {
+        guard items.count > maxItems else { return }
+        var unpinnedSeen = 0
+        let unpinnedAllowed = max(0, maxItems - items.filter(\.pinned).count)
+        items = items.filter { item in
+            if item.pinned { return true }
+            unpinnedSeen += 1
+            return unpinnedSeen <= unpinnedAllowed
+        }
+    }
+}
+
+/// Decides whether a pasteboard change should be recorded.
+public enum ClipboardPolicy {
+    /// Types that password managers and other apps set to say "don't keep this".
+    /// See nspasteboard.org.
+    public static let privateMarkerTypes: Set<String> = [
+        "org.nspasteboard.ConcealedType",
+        "org.nspasteboard.TransientType",
+        "org.nspasteboard.AutoGeneratedType",
+        "com.agilebits.onepassword",
+        "com.typeit4me.clipping",
+        "de.petermaurer.TransientPasteboardType",
+        "Pasteboard generator type",
+        "com.apple.is-remote-clipboard.no", // placeholder never set by Apple; harmless
+    ]
+
+    public static let defaultExcludedApps: Set<String> = [
+        "com.apple.keychainaccess",
+        "com.apple.Passwords",
+        "com.1password.1password",
+        "com.agilebits.onepassword7",
+        "com.bitwarden.desktop",
+        "org.keepassxc.keepassxc",
+    ]
+
+    public static func shouldRecord(types: [String], sourceBundleID: String?,
+                                    excludedApps: Set<String>, ownBundleID: String?) -> Bool {
+        if types.isEmpty { return false }
+        if types.contains(where: privateMarkerTypes.contains) { return false }
+        if let source = sourceBundleID {
+            if excludedApps.contains(source) { return false }
+            if let own = ownBundleID, source == own { return false }
+        }
+        return true
+    }
+}
+
+/// Auto-clear: when should the system clipboard be wiped?
+public struct AutoClearPolicy: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    /// Seconds after the last copy. 0 means "only on sleep or lock".
+    public var delay: TimeInterval
+    public var onSleepOrLock: Bool
+
+    public init(enabled: Bool = false, delay: TimeInterval = 120, onSleepOrLock: Bool = true) {
+        self.enabled = enabled
+        self.delay = max(0, delay)
+        self.onSleepOrLock = onSleepOrLock
+    }
+
+    public func shouldClear(lastCopy: Date?, now: Date) -> Bool {
+        guard enabled, delay > 0, let lastCopy else { return false }
+        return now.timeIntervalSince(lastCopy) >= delay
+    }
+}
+
+/// Saves and loads history as JSON with atomic writes.
+public struct JSONFileStore<Value: Codable> {
+    public let url: URL
+
+    public init(url: URL) { self.url = url }
+
+    public func load() -> Value? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(Value.self, from: data)
+    }
+
+    public func save(_ value: Value) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(value)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try data.write(to: url, options: [.atomic])
+    }
+}

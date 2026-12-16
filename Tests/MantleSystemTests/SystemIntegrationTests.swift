@@ -1,0 +1,238 @@
+import AppKit
+import XCTest
+@testable import MantleCore
+@testable import MantleSystem
+
+/// These run against the real macOS APIs on the CI runner (a real Mac VM).
+final class SamplerIntegrationTests: XCTestCase {
+    func testCPUTicksAdvanceAndUsageIsSane() throws {
+        let a = try XCTUnwrap(SystemSampler.cpuTicks())
+        // Burn a little CPU so the counters move.
+        var x = 0.0
+        for i in 0..<3_000_000 { x += sin(Double(i)) }
+        XCTAssertNotEqual(x, 1)
+        Thread.sleep(forTimeInterval: 0.3)
+        let b = try XCTUnwrap(SystemSampler.cpuTicks())
+        XCTAssertGreaterThan(b.total, a.total)
+        let u = CPUUsage.between(a, b)
+        XCTAssertGreaterThan(u.total, 0)
+        XCTAssertLessThanOrEqual(u.total, 1)
+    }
+
+    func testMemoryMatchesPhysicalRAM() throws {
+        let m = try XCTUnwrap(SystemSampler.memory())
+        XCTAssertEqual(m.total, ProcessInfo.processInfo.physicalMemory)
+        XCTAssertGreaterThan(m.used, 0)
+        XCTAssertLessThanOrEqual(m.used, m.total)
+        XCTAssertGreaterThan(m.wired, 0)
+    }
+
+    func testDisk() throws {
+        let d = try XCTUnwrap(SystemSampler.disk())
+        XCTAssertGreaterThan(d.total, 1_000_000_000)
+        XCTAssertGreaterThan(d.available, 0)
+        XCTAssertLessThanOrEqual(d.available, d.total)
+    }
+
+    func testNetworkCountersAreMonotonic() throws {
+        let a = try XCTUnwrap(SystemSampler.networkCounters())
+        // Generate a little traffic on the loopback-excluded path is not guaranteed in CI,
+        // so only check that counters never go backwards and parsing produced numbers.
+        Thread.sleep(forTimeInterval: 0.2)
+        let b = try XCTUnwrap(SystemSampler.networkCounters())
+        XCTAssertGreaterThanOrEqual(b.bytesIn, a.bytesIn)
+        XCTAssertGreaterThanOrEqual(b.bytesOut, a.bytesOut)
+        XCTAssertGreaterThan(a.bytesIn + a.bytesOut, 0, "a CI runner that checked out code has received bytes")
+        let rate = NetworkRate.between(a, b)
+        XCTAssertGreaterThanOrEqual(rate.inPerSecond, 0)
+    }
+
+    func testLocalIPLooksLikeIPv4WhenPresent() {
+        guard let ip = SystemSampler.localIPv4() else { return }
+        let parts = ip.split(separator: ".")
+        XCTAssertEqual(parts.count, 4)
+        XCTAssertTrue(parts.allSatisfy { Int($0).map { (0...255).contains($0) } ?? false })
+        XCTAssertFalse(ip.hasPrefix("127."))
+    }
+
+    func testBatteryDoesNotCrash() {
+        // CI machines have no battery; on a MacBook this returns real data.
+        if let b = SystemSampler.battery() {
+            XCTAssertTrue((0...100).contains(b.percent))
+        }
+    }
+}
+
+final class PowerIntegrationTests: XCTestCase {
+    func testAssertionIsReallyCreatedAndReleased() throws {
+        let power = IOKitPowerAssertions()
+        let before = IOKitPowerAssertions.ownAssertionCount()
+        let token = try power.acquire(preventDisplaySleep: false, reason: "Mantle test")
+        XCTAssertEqual(IOKitPowerAssertions.ownAssertionCount(), before + 1)
+        power.release(token)
+        XCTAssertEqual(IOKitPowerAssertions.ownAssertionCount(), before)
+    }
+
+    func testKeepAwakeControllerWithRealIOKit() {
+        let power = IOKitPowerAssertions()
+        let before = IOKitPowerAssertions.ownAssertionCount()
+        let k = KeepAwakeController(provider: power)
+        XCTAssertTrue(k.start(.minutes(1), now: Date()))
+        XCTAssertEqual(IOKitPowerAssertions.ownAssertionCount(), before + 1)
+        XCTAssertTrue(k.tick(now: Date().addingTimeInterval(61)))
+        XCTAssertEqual(IOKitPowerAssertions.ownAssertionCount(), before)
+    }
+}
+
+@MainActor
+final class PasteboardIntegrationTests: XCTestCase {
+    var pb: NSPasteboard!
+
+    override func setUp() async throws {
+        pb = NSPasteboard(name: NSPasteboard.Name("app.mantle.tests.\(UUID().uuidString)"))
+    }
+
+    override func tearDown() async throws {
+        pb.releaseGlobally()
+    }
+
+    func testRecordsNewTextCopy() {
+        let monitor = PasteboardMonitor(pasteboard: pb)
+        var received: [ClipItem] = []
+        monitor.onCopy = { received.append($0) }
+        XCTAssertNil(monitor.poll(), "nothing changed yet")
+        pb.clearContents()
+        pb.setString("hello from a test", forType: .string)
+        XCTAssertEqual(monitor.poll()?.content, "hello from a test")
+        XCTAssertNil(monitor.poll(), "same change must not be recorded twice")
+        XCTAssertEqual(received.count, 1)
+    }
+
+    func testSkipsConcealedCopies() {
+        let monitor = PasteboardMonitor(pasteboard: pb)
+        monitor.shouldRecord = { types, source in
+            ClipboardPolicy.shouldRecord(types: types, sourceBundleID: source, excludedApps: [], ownBundleID: nil)
+        }
+        pb.clearContents()
+        pb.declareTypes([.string, NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")], owner: nil)
+        pb.setString("hunter2", forType: .string)
+        XCTAssertNil(monitor.poll())
+    }
+
+    func testOwnWritesAreNotRecorded() {
+        let monitor = PasteboardMonitor(pasteboard: pb)
+        monitor.write(text: "written by Mantle")
+        XCTAssertNil(monitor.poll())
+        XCTAssertEqual(pb.string(forType: .string), "written by Mantle")
+    }
+
+    func testFileCopies() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("mantle-test-\(UUID().uuidString).txt")
+        try Data("x".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let monitor = PasteboardMonitor(pasteboard: pb)
+        pb.clearContents()
+        pb.writeObjects([url as NSURL])
+        let item = try XCTUnwrap(monitor.poll())
+        XCTAssertEqual(item.kind, .files)
+        XCTAssertEqual(item.filePaths.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path },
+                       [url.resolvingSymlinksInPath().path])
+        // Copying it back puts a file URL on the pasteboard.
+        monitor.copy(item)
+        let back = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        XCTAssertEqual(back?.count, 1)
+    }
+
+    func testAutoCleanLinkTransform() {
+        let monitor = PasteboardMonitor(pasteboard: pb)
+        let cleaner = URLCleaner()
+        monitor.transformText = { cleaner.cleanedClipboardText($0) }
+        pb.clearContents()
+        pb.setString("https://example.com/a?utm_source=news&id=7", forType: .string)
+        XCTAssertEqual(monitor.poll()?.content, "https://example.com/a?id=7")
+        XCTAssertEqual(pb.string(forType: .string), "https://example.com/a?id=7")
+        XCTAssertNil(monitor.poll(), "the cleaned write must not loop back as a new copy")
+    }
+
+    func testConvertToPlainTextDropsFormatting() throws {
+        let monitor = PasteboardMonitor(pasteboard: pb)
+        let rich = NSAttributedString(string: "Bold text", attributes: [.font: NSFont.boldSystemFont(ofSize: 20)])
+        let rtf = try rich.data(from: NSRange(location: 0, length: rich.length),
+                                documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
+        pb.clearContents()
+        pb.setData(rtf, forType: .rtf)
+        pb.setString("Bold text", forType: .string)
+        XCTAssertTrue(monitor.convertToPlainText())
+        XCTAssertNil(pb.data(forType: .rtf))
+        XCTAssertEqual(pb.string(forType: .string), "Bold text")
+    }
+
+    func testClear() {
+        let monitor = PasteboardMonitor(pasteboard: pb)
+        monitor.write(text: "secret")
+        monitor.clear()
+        XCTAssertNil(pb.string(forType: .string))
+        XCTAssertNil(monitor.poll())
+    }
+}
+
+final class ActionIntegrationTests: XCTestCase {
+    func testAllQuickActionScriptsCompile() {
+        for action in QuickAction.allCases {
+            for state in [true, false] {
+                guard case .appleScript(let source) = action.command(currentlyOn: state) else { continue }
+                let script = NSAppleScript(source: source)
+                var error: NSDictionary?
+                XCTAssertTrue(script?.compileAndReturnError(&error) ?? false, "\(action): \(String(describing: error))")
+            }
+        }
+    }
+
+    func testProcessCommandsPointAtRealExecutables() {
+        for action in QuickAction.allCases {
+            let paths: [String]
+            switch action.command(currentlyOn: false) {
+            case .process(let p, _): paths = [p]
+            case .processChain(let steps): paths = steps.map(\.path)
+            case .appleScript: paths = []
+            }
+            for p in paths { XCTAssertTrue(FileManager.default.isExecutableFile(atPath: p), p) }
+        }
+    }
+
+    func testRunProcess() throws {
+        XCTAssertEqual(try ActionRunner.runProcess("/bin/echo", ["hi"]), "hi\n")
+        XCTAssertThrowsError(try ActionRunner.runProcess("/usr/bin/false", []))
+        XCTAssertThrowsError(try ActionRunner.runProcess("/bin/sleep", ["5"], timeout: 0.3))
+    }
+
+    func testReadingToggleStateDoesNotCrash() {
+        for a in QuickAction.allCases where a.isToggle { _ = ActionRunner.isOn(a) }
+    }
+}
+
+final class SMCIntegrationTests: XCTestCase {
+    func testReadOnlySMCAccess() throws {
+        guard let smc = try? SMCClient() else {
+            throw XCTSkip("No AppleSMC on this machine (common on CI virtual machines).")
+        }
+        let keys = smc.allKeys()
+        XCTAssertFalse(keys.isEmpty)
+        XCTAssertTrue(keys.allSatisfy { $0.count == 4 })
+        for t in smc.temperatures() {
+            XCTAssertTrue(TemperatureSensors.isPlausible(t.celsius), "\(t.key) = \(t.celsius)")
+        }
+        for f in smc.fans() {
+            XCTAssertGreaterThanOrEqual(f.maxRPM, f.minRPM)
+            XCTAssertGreaterThanOrEqual(f.currentRPM, 0)
+        }
+    }
+
+    func testWritesAreRefusedWithoutRoot() throws {
+        guard getuid() != 0 else { throw XCTSkip("running as root") }
+        guard let smc = try? SMCClient(), smc.fanCount > 0 else {
+            throw XCTSkip("No fans to test against on this machine.")
+        }
+        XCTAssertThrowsError(try smc.setFan(0, rpm: 2000), "a normal user must not be able to change fans")
+    }
+}

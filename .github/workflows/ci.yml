@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # pipefail so `swift test | tee` still fails the job when a test fails.
+    shell: bash --noprofile --norc -eo pipefail {0}
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Build (debug, warnings visible)
+        run: swift build
+
+      - name: Unit and integration tests
+        run: swift test 2>&1 | tee test-output.txt
+
+      - name: Test summary
+        if: always()
+        run: |
+          grep -E "Executed [0-9]+ tests|skipped|error:|failed" test-output.txt | tail -40 || true
+
+      - name: Build the app bundle
+        run: BUILD_NUMBER=${{ github.run_number }} ./scripts/build-app.sh
+
+      - name: Smoke test (launch the app and make sure it stays up)
+        run: |
+          ./build/Mantle.app/Contents/MacOS/Mantle > launch.log 2>&1 &
+          PID=$!
+          sleep 12
+          if kill -0 $PID 2>/dev/null; then
+            echo "Mantle is still running after 12 s"
+            kill $PID
+          else
+            echo "Mantle exited early"; cat launch.log; exit 1
+          fi
+
+      - name: Fan helper starts and stays up without root (it must not crash)
+        run: |
+          ./build/Mantle.app/Contents/Helpers/app.mantle.fanhelper > helper.log 2>&1 &
+          PID=$!
+          sleep 5
+          kill -0 $PID && kill $PID || { cat helper.log; exit 1; }
+
+      - name: Zip the app (keeps permissions and signature)
+        run: ditto -c -k --keepParent build/Mantle.app build/Mantle.zip
+
+      - name: Upload app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mantle-app-${{ github.run_number }}
+          path: build/Mantle.zip
+          retention-days: 14

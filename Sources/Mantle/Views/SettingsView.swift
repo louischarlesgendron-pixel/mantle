@@ -1,0 +1,482 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import MantleCore
+import MantleSystem
+
+struct SettingsView: View {
+    var body: some View {
+        TabView {
+            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
+            AppearanceSettings().tabItem { Label("Appearance", systemImage: "paintbrush") }
+            ClipboardSettings().tabItem { Label("Clipboard", systemImage: "doc.on.clipboard") }
+            ShortcutSettings().tabItem { Label("Shortcuts", systemImage: "keyboard") }
+            AlertSettings().tabItem { Label("Alerts", systemImage: "bell") }
+            FanSettings().tabItem { Label("Fans", systemImage: "fan") }
+            PermissionSettings().tabItem { Label("Permissions", systemImage: "lock.shield") }
+        }
+        .frame(width: 560, height: 520)
+    }
+}
+
+// MARK: General
+
+private struct GeneralSettings: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Form {
+            Section("Features") {
+                ForEach(model.settings.featureOrder) { feature in
+                    HStack {
+                        Toggle(isOn: Binding(
+                            get: { model.settings.enabledFeatures.contains(feature) },
+                            set: { on in
+                                if on { model.settings.enabledFeatures.insert(feature) }
+                                else { model.settings.enabledFeatures.remove(feature) }
+                            })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Label(feature.title, systemImage: feature.symbol)
+                                if let note = feature.permissionNote {
+                                    Text(note).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        Spacer()
+                        Button { move(feature, -1) } label: { Image(systemName: "chevron.up") }
+                            .buttonStyle(.borderless)
+                        Button { move(feature, 1) } label: { Image(systemName: "chevron.down") }
+                            .buttonStyle(.borderless)
+                    }
+                }
+            }
+            Section("Menu Bar") {
+                ForEach(MenuBarReadout.allCases) { r in
+                    Toggle("Show \(r.title)", isOn: Binding(
+                        get: { model.settings.menuBarReadouts.contains(r) },
+                        set: { on in
+                            model.settings.menuBarReadouts.removeAll { $0 == r }
+                            if on {
+                                model.settings.menuBarReadouts = MenuBarReadout.allCases.filter {
+                                    $0 == r || model.settings.menuBarReadouts.contains($0)
+                                }
+                            }
+                        }))
+                }
+                TextField("Icon (SF Symbol name)", text: $model.settings.menuBarSymbol)
+                Picker("Refresh every", selection: $model.settings.refreshInterval) {
+                    Text("1 second").tag(1.0)
+                    Text("2 seconds").tag(2.0)
+                    Text("5 seconds").tag(5.0)
+                }
+            }
+            Section("Startup") {
+                Toggle("Open Mantle at login", isOn: Binding(
+                    get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+            }
+            Section("Backup") {
+                HStack {
+                    Button("Export Settings…") { exportSettings() }
+                    Button("Import Settings…") { importSettings() }
+                    Spacer()
+                    Button("Reset to Defaults", role: .destructive) { model.settings = AppSettings() }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func move(_ f: FeatureID, _ delta: Int) {
+        var order = model.settings.featureOrder
+        guard let i = order.firstIndex(of: f) else { return }
+        let j = i + delta
+        guard order.indices.contains(j) else { return }
+        order.swapAt(i, j)
+        model.settings.featureOrder = order
+    }
+
+    private func exportSettings() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Mantle Settings.json"
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try model.settings.encoded().write(to: url, options: .atomic) }
+        catch { model.showToast("Export failed: \(error.localizedDescription)") }
+    }
+
+    private func importSettings() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url) else { return }
+        model.settings = AppSettings.decode(data)
+    }
+}
+
+// MARK: Appearance
+
+private struct AppearanceSettings: View {
+    @EnvironmentObject private var model: AppModel
+
+    /// Editing any value turns the current theme into the custom theme.
+    private func edit(_ change: (inout Theme) -> Void) {
+        var t = model.settings.theme
+        if Theme.preset(named: t.name) != nil { t.name = "Custom" }
+        change(&t)
+        t = t.sanitized()
+        model.settings.customTheme = t
+        model.settings.themeName = t.name
+    }
+
+    private func binding<V>(_ kp: WritableKeyPath<Theme, V>) -> Binding<V> {
+        Binding(get: { model.settings.theme[keyPath: kp] }, set: { v in edit { $0[keyPath: kp] = v } })
+    }
+
+    var body: some View {
+        Form {
+            Section("Theme") {
+                Picker("Preset", selection: Binding(
+                    get: { model.settings.themeName },
+                    set: { model.settings.themeName = $0 })) {
+                    ForEach(Theme.presets) { Text($0.name).tag($0.name) }
+                    if let custom = model.settings.customTheme, Theme.preset(named: custom.name) == nil {
+                        Text(custom.name).tag(custom.name)
+                    }
+                }
+                ThemePreview().environment(\.theme, model.settings.theme)
+            }
+            Section("Colors") {
+                ColorPicker("Accent", selection: Binding(
+                    get: { model.settings.theme.accentColor },
+                    set: { c in edit { $0.accent = RGBA(c) } }))
+                Button("Use macOS accent color") { edit { $0.accent = nil } }
+                ColorPicker("Tint", selection: Binding(
+                    get: { model.settings.theme.tint?.color ?? .clear },
+                    set: { c in edit { $0.tint = RGBA(c) } }))
+                Slider(value: binding(\.tintOpacity), in: 0...0.9) { Text("Tint strength") }
+                Picker("Appearance", selection: binding(\.appearance)) {
+                    ForEach(AppearancePreference.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }
+                Picker("Background", selection: binding(\.material)) {
+                    ForEach(MaterialStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+            }
+            Section("Shape and Type") {
+                Picker("Font", selection: binding(\.font)) {
+                    ForEach(FontStyle.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                }
+                Slider(value: binding(\.baseFontSize), in: 10...20, step: 1) { Text("Text size") }
+                Slider(value: binding(\.panelCornerRadius), in: 0...40, step: 1) { Text("Panel corners") }
+                Slider(value: binding(\.cardCornerRadius), in: 0...32, step: 1) { Text("Card corners") }
+                Slider(value: binding(\.spacing), in: 2...32, step: 1) { Text("Spacing") }
+                Slider(value: binding(\.padding), in: 4...40, step: 1) { Text("Padding") }
+                Slider(value: binding(\.panelWidth), in: 300...640, step: 10) { Text("Panel width") }
+                Toggle("Card borders", isOn: binding(\.showCardBorders))
+                Toggle("Compact", isOn: binding(\.compact))
+            }
+            Section("Theme File") {
+                HStack {
+                    Button("Export Theme…") { exportTheme() }
+                    Button("Import Theme…") { importTheme() }
+                }
+                Text("Themes are plain JSON. Edit one in any text editor and import it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func exportTheme() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(model.settings.theme.name).mantle-theme.json"
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try ThemeFile.save(model.settings.theme, to: url) }
+        catch { model.showToast("Export failed: \(error.localizedDescription)") }
+    }
+
+    private func importTheme() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            var t = try ThemeFile.load(from: url)
+            if Theme.preset(named: t.name) != nil { t.name += " (imported)" }
+            model.settings.customTheme = t
+            model.settings.themeName = t.name
+        } catch {
+            model.showToast("That file isn't a valid theme: \(error.localizedDescription)")
+        }
+    }
+}
+
+private struct ThemePreview: View {
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(spacing: theme.cardSpacing) {
+            Card("Preview", symbol: "sparkles") {
+                UsageBar(fraction: 0.62)
+                StatRow(label: "Example", value: "62%")
+            }
+            HStack(spacing: 6) {
+                TileButton(title: "On", symbol: "sun.max", isOn: true) {}
+                TileButton(title: "Off", symbol: "moon", isOn: false) {}
+            }
+        }
+        .padding(theme.padding)
+        .frame(width: min(theme.panelWidth, 360))
+        .font(theme.font())
+        .background(PanelBackground())
+        .clipShape(RoundedRectangle(cornerRadius: theme.panelCornerRadius, style: .continuous))
+        .preferredColorScheme(theme.colorScheme)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: Clipboard
+
+private struct ClipboardSettings: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var newApp = ""
+
+    var body: some View {
+        Form {
+            Section("History") {
+                Stepper("Keep \(model.settings.clipboardMaxItems) items", value: $model.settings.clipboardMaxItems,
+                        in: 10...5000, step: 50)
+                Text("Pinned items are always kept. Copies from password managers are never recorded.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Auto Clear") {
+                Toggle("Clear the clipboard automatically", isOn: $model.settings.autoClear.enabled)
+                Picker("After", selection: $model.settings.autoClear.delay) {
+                    Text("Only on sleep or lock").tag(0.0)
+                    Text("30 seconds").tag(30.0)
+                    Text("2 minutes").tag(120.0)
+                    Text("10 minutes").tag(600.0)
+                }
+                .disabled(!model.settings.autoClear.enabled)
+                Toggle("Also clear when the Mac sleeps or locks", isOn: $model.settings.autoClear.onSleepOrLock)
+                    .disabled(!model.settings.autoClear.enabled)
+                Text("History inside Mantle is kept; only the system clipboard is cleared.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Ignored Apps (bundle IDs)") {
+                ForEach(model.settings.clipboardExcludedApps.sorted(), id: \.self) { id in
+                    HStack {
+                        Text(id).font(.system(.body, design: .monospaced))
+                        Spacer()
+                        Button { model.settings.clipboardExcludedApps.remove(id) } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless)
+                    }
+                }
+                HStack {
+                    TextField("com.example.app", text: $newApp)
+                    Button("Add") {
+                        let id = newApp.trimmingCharacters(in: .whitespaces)
+                        if !id.isEmpty { model.settings.clipboardExcludedApps.insert(id) }
+                        newApp = ""
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: Shortcuts
+
+private struct ShortcutSettings: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Enable global shortcuts", isOn: $model.settings.shortcutsEnabled)
+                let conflicts = model.settings.conflictingShortcuts
+                if !conflicts.isEmpty {
+                    Text("Some actions share the same keys: \(conflicts.keys.map(\.displayString).joined(separator: ", ")). Only one of each will work.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                if !HotKeyCenter.shared.failed.isEmpty {
+                    Text("macOS refused: \(HotKeyCenter.shared.failed.map(\.displayString).joined(separator: ", ")). Another app probably uses them.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+            }
+            Section("Actions") {
+                ForEach(ShortcutAction.all, id: \.storageKey) { action in
+                    HStack {
+                        Text(action.title)
+                        Spacer()
+                        ShortcutRecorder(combo: Binding(
+                            get: { model.settings.shortcuts[action.storageKey] },
+                            set: { model.settings.shortcuts[action.storageKey] = $0 }))
+                    }
+                }
+            }
+            Section {
+                Button("Restore Default Shortcuts") { model.settings.shortcuts = DefaultShortcuts.map }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// Click, then press the new key combination. Escape cancels, Delete clears.
+private struct ShortcutRecorder: View {
+    @Binding var combo: KeyCombo?
+    @State private var recording = false
+    @State private var monitor: Any?
+
+    var body: some View {
+        Button {
+            recording ? stop() : start()
+        } label: {
+            Text(recording ? "Press keys…" : (combo?.displayString ?? "None"))
+                .monospaced()
+                .frame(minWidth: 90)
+        }
+        .buttonStyle(.bordered)
+        .tint(recording ? .accentColor : nil)
+        .onDisappear { stop() }
+    }
+
+    private func start() {
+        recording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let code = UInt32(event.keyCode)
+            if code == KeyCombo.Key.escape { stop(); return nil }
+            if code == KeyCombo.Key.delete && event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+                combo = nil; stop(); return nil
+            }
+            var mods: KeyCombo.Modifiers = []
+            let f = event.modifierFlags
+            if f.contains(.control) { mods.insert(.control) }
+            if f.contains(.option) { mods.insert(.option) }
+            if f.contains(.shift) { mods.insert(.shift) }
+            if f.contains(.command) { mods.insert(.command) }
+            let new = KeyCombo(keyCode: code, modifiers: mods)
+            if new.isValid { combo = new; stop() } else { NSSound.beep() }
+            return nil
+        }
+    }
+
+    private func stop() {
+        recording = false
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+}
+
+// MARK: Alerts
+
+private struct AlertSettings: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Alerts", isOn: Binding(
+                    get: { model.settings.enabledFeatures.contains(.alerts) },
+                    set: { on in
+                        if on { model.settings.enabledFeatures.insert(.alerts) }
+                        else { model.settings.enabledFeatures.remove(.alerts) }
+                    }))
+                if !Notifier.isAvailable {
+                    Text("Notifications only work when Mantle runs as an installed app (not from `swift run`).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            ForEach(model.settings.alertRules.indices, id: \.self) { i in
+                Section(model.settings.alertRules[i].metric.title) {
+                    Toggle("Notify me", isOn: $model.settings.alertRules[i].enabled)
+                    let isTemp = model.settings.alertRules[i].metric == .temperature
+                    Stepper(value: $model.settings.alertRules[i].threshold, in: isTemp ? 60...105 : 1...99, step: isTemp ? 1 : 5) {
+                        Text(model.settings.alertRules[i].metric.firesBelow
+                             ? "When at or below \(Int(model.settings.alertRules[i].threshold))%"
+                             : "When at or above \(Int(model.settings.alertRules[i].threshold))\(isTemp ? "°C" : "%")")
+                    }
+                    Picker("For at least", selection: $model.settings.alertRules[i].sustain) {
+                        Text("Immediately").tag(0.0)
+                        Text("1 minute").tag(60.0)
+                        Text("2 minutes").tag(120.0)
+                        Text("5 minutes").tag(300.0)
+                    }
+                }
+                .disabled(!model.settings.enabledFeatures.contains(.alerts))
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: Fans
+
+private struct FanSettings: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Form {
+            Section("Fan Helper") {
+                HStack {
+                    Image(systemName: model.fanHelperVersion == nil ? "xmark.circle" : "checkmark.circle.fill")
+                        .foregroundStyle(model.fanHelperVersion == nil ? .red : .green)
+                    Text(model.fanHelperVersion == nil ? "Not installed or not running" : "Installed and running")
+                    Spacer()
+                    Button("Check Again") { model.refreshFanHelper() }
+                }
+                Text("""
+                Reading temperatures and fan speeds needs nothing extra. Changing fan speed needs a small \
+                helper that runs as root. Install it once from Terminal, inside the Mantle folder:
+
+                    sudo ./scripts/install-fan-helper.sh
+
+                The helper only accepts speeds inside each fan's own limits. It hands control back to macOS \
+                if Mantle quits or stops responding, if a sensor reaches 98 °C, or if temperatures can't be read.
+                """)
+                .font(.callout)
+                .textSelection(.enabled)
+            }
+            Section("Safety") {
+                Text("Fan control on M5 and newer chips is untested. If fans ever behave oddly, choose Automatic or run `sudo ./scripts/uninstall-fan-helper.sh`.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: Permissions
+
+private struct PermissionSettings: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Form {
+            Section("Accessibility") {
+                HStack {
+                    Image(systemName: model.accessibilityGranted ? "checkmark.circle.fill" : "xmark.circle")
+                        .foregroundStyle(model.accessibilityGranted ? .green : .red)
+                    Text(model.accessibilityGranted ? "Granted" : "Not granted")
+                    Spacer()
+                    Button("Request") { AccessibilityPermission.request() }
+                    Button("Open Settings") { AccessibilityPermission.openSettings() }
+                }
+                Text("Used for window snapping, pasting from clipboard history and Lock Screen.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Automation") {
+                Text("Dark Mode asks to control System Events, Empty Trash asks to control Finder. macOS shows the prompt the first time you use them.")
+                    .font(.callout)
+                Button("Open Automation Settings") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+            Section("Notifications") {
+                Button("Ask for Notification Permission") { Notifier.requestPermission() }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
