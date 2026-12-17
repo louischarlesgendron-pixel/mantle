@@ -17,7 +17,12 @@ struct PanelView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            // Glass List keeps its controls in a footer, so its home has no header.
+            if style == .glassList && page == nil {
+                Color.clear.frame(height: inNotch ? 8 : theme.padding)
+            } else {
+                header
+            }
             if PreviewRenderer.isRendering {
                 paddedContent // offscreen renders can't draw scroll views
             } else {
@@ -31,11 +36,9 @@ struct PanelView: View {
         .tint(theme.accentColor)
         .environment(\.panelStyle, style)
         .modifier(PanelChrome(theme: theme, style: style, enabled: !inNotch))
-        .environment(\.colorScheme, style == .island ? .dark : colorScheme)
+        .modifier(ForcedScheme(scheme: style == .island ? .dark : nil))
         .overlay(alignment: .bottom) { toast }
     }
-
-    @Environment(\.colorScheme) private var colorScheme
 
     private var paddedContent: some View {
         content

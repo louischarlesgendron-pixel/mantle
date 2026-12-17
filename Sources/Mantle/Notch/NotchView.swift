@@ -40,7 +40,9 @@ struct NotchRootView: View {
                 .clipShape(shape)
         }
         .environment(\.theme, theme)
-        .environment(\.colorScheme, style == .island ? .dark : (theme.colorScheme ?? .dark))
+        // Island is always black. Otherwise follow the theme, and with no theme preference,
+        // the Mac's own light or dark mode (forcing dark here made it look grey on a light Mac).
+        .modifier(ForcedScheme(scheme: style == .island ? .dark : theme.colorScheme))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(open ? Self.openSpring : Self.closeSpring, value: open)
     }
@@ -61,5 +63,13 @@ struct NotchRootView: View {
                         startPoint: .top, endPoint: .bottom))
                 }
         }
+    }
+}
+
+/// Applies a color scheme only when there is one; nil leaves the system's.
+struct ForcedScheme: ViewModifier {
+    var scheme: ColorScheme?
+    func body(content: Content) -> some View {
+        if let scheme { content.environment(\.colorScheme, scheme) } else { content }
     }
 }

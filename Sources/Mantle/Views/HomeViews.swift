@@ -433,146 +433,290 @@ private struct RowStyle: ButtonStyle {
 
 // MARK: - Glass list (Control Center's look, the list's clarity)
 
-/// Reads top to bottom like the Classic list, so everything has an obvious place:
-/// how the Mac is doing, what you can open, what you can switch, one-tap actions.
-/// Each group is a Control Center glass tile; icons are Control Center's round glyphs,
-/// and a switch row's glyph turns white when it's on.
+/// The everyday layout, read top to bottom by how often you reach for things:
+///  1. the two features you toggle or reach for most, next to the Mac's vitals;
+///  2. window snapping (the three you use most, the rest one tap away);
+///  3. one-tap tools, then system switches;
+///  4. the fan, then battery and the panel's own controls at the very bottom.
+/// White tiles on light glass in light mode, smoked tiles in dark mode, following the Mac.
 struct GlassListHome: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
+    @Environment(\.colorScheme) private var scheme
     var open: (PanelPage) -> Void
+    private let gap: CGFloat = 10
 
     var body: some View {
         let f = HomeFacts(model: model)
-        VStack(spacing: 12) {
-            if f.on(.system) { statusTile(f) }
-
-            section {
-                if f.on(.clipboard) { row("doc.on.clipboard", "Clipboard", f.lastClip) { open(.clipboard) } }
-                if f.on(.windows) { row("rectangle.split.2x1", "Windows", f.windowsSubtitle) { open(.windows) } }
-                if f.on(.scratchpad) { row("note.text", "Notes", f.noteSubtitle) { open(.notes) } }
-                if f.on(.fans) { row("fan", "Fans", f.fanRPM.map { "\(Int($0)) rpm" } ?? "–") { open(.fans) } }
-                row("square.grid.3x3", "More Tools", f.appsSubtitle, divider: false) { open(.tools) }
-            }
-
-            if f.on(.keepAwake) || f.on(.toggles) {
-                section {
+        VStack(spacing: gap) {
+            HStack(alignment: .top, spacing: gap) {
+                VStack(spacing: gap) {
                     if f.on(.keepAwake) {
-                        switchRow(model.keepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer", "Keep Awake",
-                                  detail: model.keepAwakeActive ? f.keepAwakeSubtitle : nil,
-                                  isOn: model.keepAwakeActive, divider: f.on(.toggles)) { f.toggleKeepAwake() }
+                        pill(model.keepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer", "Keep Awake",
+                             f.keepAwakeSubtitle, isOn: model.keepAwakeActive,
+                             act: f.toggleKeepAwake, open: { open(.tools) })
                     }
-                    if f.on(.toggles) {
-                        let toggles: [QuickAction] = [.toggleDarkMode, .toggleDesktopIcons, .toggleHiddenFiles]
-                        ForEach(toggles) { a in
-                            switchRow(a.symbol, a.title, isOn: model.isOn(a), divider: a != toggles.last) { model.run(a) }
-                        }
+                    if f.on(.clipboard) {
+                        pill("doc.on.clipboard", "Clipboard", f.lastClip, isOn: false, act: nil, open: { open(.clipboard) })
                     }
                 }
+                .frame(maxWidth: .infinity)
+                if f.on(.system) { systemCard(f).frame(maxWidth: .infinity) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+
+            if f.on(.windows) { windowsRow }
+
+            tileRow([
+                f.on(.colorPicker) ? Tool("eyedropper", "Color") { model.pickColor() } : nil,
+                f.on(.cleanURL) ? Tool("link", "Clean link") { model.cleanClipboardLink() } : nil,
+                f.on(.scratchpad) ? Tool("note.text", "Notes") { open(.notes) } : nil,
+                f.on(.quitApps) ? Tool("xmark.app", "Quit apps") { open(.tools) } : nil,
+            ])
+
+            if f.on(.toggles) {
+                tileRow([
+                    Tool(QuickAction.toggleDarkMode.symbol, "Dark mode", isOn: model.isOn(.toggleDarkMode)) { model.run(.toggleDarkMode) },
+                    Tool("menubar.dock.rectangle", "Desktop icons", isOn: model.isOn(.toggleDesktopIcons)) { model.run(.toggleDesktopIcons) },
+                    Tool("lock.fill", "Lock") { model.run(.lockScreen) },
+                    Tool("moon.fill", "Sleep display") { model.run(.sleepDisplay) },
+                ])
             }
 
-            actionsRow(f)
+            if f.on(.fans) { fanCard(f) }
+
+            footer
+        }
+        .onAppear { model.refreshRunningApps() }
+    }
+
+    // MARK: Pieces
+
+    private struct Tool: Identifiable {
+        let symbol: String, title: String
+        var isOn = false
+        let action: () -> Void
+        var id: String { title }
+        init(_ symbol: String, _ title: String, isOn: Bool = false, action: @escaping () -> Void) {
+            self.symbol = symbol; self.title = title; self.isOn = isOn; self.action = action
         }
     }
 
-    // How the Mac is doing, at a glance. Tap for the details.
-    private func statusTile(_ f: HomeFacts) -> some View {
+    private var accent: Color { theme.accentColor }
+
+    /// Round glyph: accent with a white symbol when on, otherwise a plain disc with an accent symbol.
+    private func glyph(_ symbol: String, isOn: Bool, size: CGFloat = 38) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.42, weight: .semibold))
+            .foregroundStyle(isOn ? Color.white : accent)
+            .frame(width: size, height: size)
+            .background(Circle().fill(isOn ? accent : (scheme == .dark ? Color.white.opacity(0.12) : Color.white)))
+            .overlay(Circle().stroke(Color.primary.opacity(isOn || scheme == .dark ? 0 : 0.06), lineWidth: 0.5))
+            .contentTransition(.symbolEffect(.replace))
+    }
+
+    private func pill(_ symbol: String, _ title: String, _ subtitle: String, isOn: Bool,
+                      act: (() -> Void)?, open: @escaping () -> Void) -> some View {
+        let shape = Capsule(style: .continuous)
+        return HStack(spacing: 10) {
+            if let act {
+                Button(action: act) { glyph(symbol, isOn: isOn) }.buttonStyle(PressStyle()).help(title)
+            } else {
+                glyph(symbol, isOn: isOn)
+            }
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(theme.font(1.0, weight: .semibold)).lineLimit(1)
+                    Text(subtitle).font(theme.font(0.85)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+        }
+        .padding(.leading, 10).padding(.trailing, 14)
+        .frame(height: 62)
+        .glassTile(shape)
+    }
+
+    private func systemCard(_ f: HomeFacts) -> some View {
         Button { open(.system) } label: {
-            HStack(spacing: 0) {
-                MiniGauge(fraction: model.cpu.total, value: Format.percent(model.cpu.total), label: "CPU")
-                MiniGauge(fraction: model.memory?.usedFraction ?? 0,
-                          value: model.memory.map { Format.percent($0.usedFraction) } ?? "–", label: "Memory",
-                          tint: (model.memory?.usedFraction ?? 0) > 0.85 ? .orange : nil)
-                MiniGauge(fraction: (f.temperature ?? 0) / 100, value: f.temperature.map(Format.celsius) ?? "–",
-                          label: "Temp", tint: (f.temperature ?? 0) >= 85 ? .red : nil)
-                if let b = model.battery {
-                    MiniGauge(fraction: Double(b.percent) / 100, value: "\(b.percent)%",
-                              label: b.isCharging ? "Charging" : "Battery",
-                              tint: b.percent <= 15 && !b.isPluggedIn ? .red : .green)
+            VStack(alignment: .leading, spacing: 7) {
+                Text("System").font(theme.font(1.0, weight: .semibold))
+                meter("CPU", Format.percent(model.cpu.total), model.cpu.total)
+                if let m = model.memory {
+                    meter("Memory", Format.memory(m.used), m.usedFraction)
+                }
+                if let t = f.temperature {
+                    meter("CPU temp", Format.celsius(t) + "C", t / 100, tint: t >= 85 ? .red : nil)
                 }
             }
-            .padding(.vertical, 12).padding(.horizontal, 6)
-            .tileSurface(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .glassTile(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
         .help("System details")
     }
 
-    private func section<C: View>(@ViewBuilder _ rows: () -> C) -> some View {
-        VStack(spacing: 0) { rows() }
-            .padding(.vertical, 4)
-            .tileSurface(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    private func meter(_ label: String, _ value: String, _ fraction: Double, tint: Color? = nil) -> some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text(label).font(theme.font(0.85))
+                Spacer()
+                Text(value).font(theme.font(0.85, weight: .semibold)).monospacedDigit()
+            }
+            bar(fraction, tint: tint)
+        }
     }
 
-    private func rowLayout<T: View>(_ symbol: String, _ title: String, isOn: Bool = false, divider: Bool,
-                                    @ViewBuilder trailing: () -> T) -> some View {
-        HStack(spacing: 11) {
-            ToggleGlyph(symbol: symbol, isOn: isOn, size: 30)
-            Text(title).font(theme.font(0.95, weight: .semibold))
-            Spacer(minLength: 8)
-            trailing()
-        }
-        .padding(.horizontal, 10).frame(height: 42)
-        .overlay(alignment: .bottom) {
-            if divider { Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 0.5).padding(.leading, 51).padding(.trailing, 12) }
-        }
-        .contentShape(Rectangle())
-    }
-
-    private func row(_ symbol: String, _ title: String, _ value: String, divider: Bool = true,
-                     action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            rowLayout(symbol, title, divider: divider) {
-                Text(value).font(theme.font(0.88)).foregroundStyle(.secondary).lineLimit(1).monospacedDigit()
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
+    private func bar(_ fraction: Double, tint: Color? = nil) -> some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.1))
+                Capsule().fill(tint ?? Color.primary.opacity(0.85))
+                    .frame(width: max(5, g.size.width * min(1, max(0, fraction.isFinite ? fraction : 0))))
             }
         }
-        .buttonStyle(PressStyle())
+        .frame(height: 5)
+        .animation(.smooth(duration: 0.5), value: fraction)
     }
 
-    /// The whole row flips the switch; the glyph lights up like Control Center's.
-    private func switchRow(_ symbol: String, _ title: String, detail: String? = nil, isOn: Bool, divider: Bool,
-                           toggle: @escaping () -> Void) -> some View {
-        Button(action: toggle) {
-            rowLayout(symbol, title, isOn: isOn, divider: divider) {
-                if let detail { Text(detail).font(theme.font(0.8)).foregroundStyle(.secondary).lineLimit(1) }
-                Capsule().fill(isOn ? theme.accentColor : Color.primary.opacity(0.18))
-                    .frame(width: 34, height: 20)
-                    .overlay(alignment: isOn ? .trailing : .leading) {
-                        Circle().fill(.white).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5).padding(2)
-                    }
-                    .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isOn)
-            }
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-
-    // One-tap actions that aren't on/off, last because they're used least.
-    @ViewBuilder
-    private func actionsRow(_ f: HomeFacts) -> some View {
-        let actions: [(String, String, () -> Void)] =
-            (f.on(.toggles) ? [("lock.fill", "Lock Screen", { model.run(.lockScreen) }),
-                               ("moon.fill", "Sleep Display", { model.run(.sleepDisplay) })] : [])
-            + (f.on(.colorPicker) ? [("eyedropper", "Pick a Color", { model.pickColor() })] : [])
-            + (f.on(.cleanURL) ? [("link", "Clean Link", { model.cleanClipboardLink() })] : [])
-        if !actions.isEmpty {
-            HStack(spacing: 10) {
-                ForEach(actions, id: \.1) { a in
-                    Button(action: a.2) {
-                        VStack(spacing: 5) {
-                            Image(systemName: a.0).font(.system(size: 15, weight: .semibold))
-                            Text(a.1).font(theme.font(0.7)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-                        }
-                        .frame(maxWidth: .infinity).frame(height: 58)
-                        .tileSurface(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressStyle())
-                    .help(a.1)
+    /// The three snaps people use most, plus the full set one tap away.
+    private var windowsRow: some View {
+        HStack(spacing: gap) {
+            ForEach([SnapAction.leftHalf, .rightHalf, .maximize]) { a in
+                Button { model.snap(a) } label: {
+                    Image(systemName: a.symbol).font(.system(size: 17, weight: .semibold))
+                        .frame(width: 58, height: 58)
+                        .glassTile(Circle())
+                        .contentShape(Circle())
                 }
+                .buttonStyle(PressStyle())
+                .help(a.title)
+            }
+            Button { open(.windows) } label: {
+                Text("More layouts").font(theme.font(1.0, weight: .semibold))
+                    .frame(maxWidth: .infinity).frame(height: 58)
+                    .glassTile(Capsule(style: .continuous))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(PressStyle())
+        }
+    }
+
+    private func tileRow(_ tools: [Tool?]) -> some View {
+        let list = tools.compactMap { $0 }
+        return HStack(spacing: gap) {
+            ForEach(list) { t in
+                Button(action: t.action) {
+                    VStack(spacing: 6) {
+                        Image(systemName: t.symbol).font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(t.isOn ? accent : Color.primary)
+                            .contentTransition(.symbolEffect(.replace))
+                        Text(t.title).font(theme.font(0.8)).lineLimit(1).minimumScaleFactor(0.75)
+                    }
+                    .frame(maxWidth: .infinity).frame(height: 64)
+                    .glassTile(RoundedRectangle(cornerRadius: 20, style: .continuous), highlighted: t.isOn)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .help(t.title)
             }
         }
+    }
+
+    private func fanCard(_ f: HomeFacts) -> some View {
+        let fan = model.fans.max { $0.currentRPM < $1.currentRPM }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Button { open(.fans) } label: {
+                    Text("Fan").font(theme.font(1.0, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Menu {
+                    Button("Automatic") { model.settings.fanMode = .automatic }
+                    Button("Quiet") { model.settings.fanMode = .curve(.quiet) }
+                    Button("Balanced") { model.settings.fanMode = .curve(.balanced) }
+                    Button("Cool") { model.settings.fanMode = .curve(.cool) }
+                    Divider()
+                    Button("Fan details…") { open(.fans) }
+                } label: {
+                    Text(fanModeName).font(theme.font(0.85, weight: .semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(Capsule().fill(Color.primary.opacity(0.08)))
+                }
+                .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).fixedSize()
+                .help(model.fanHelperVersion == nil ? "Changing fan speed needs the fan helper" : "Fan mode")
+            }
+            HStack(spacing: 10) {
+                Image(systemName: "fan").font(.system(size: 13)).foregroundStyle(.secondary)
+                bar(fan?.fraction ?? 0, tint: accent)
+                Text(fan.map { "\(Int($0.currentRPM)) rpm" } ?? "–").font(theme.font(0.85))
+                    .foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .glassTile(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private var fanModeName: String {
+        switch model.settings.fanMode {
+        case .automatic: return "Automatic"
+        case .fixed(let p): return "Fixed \(Int(p))%"
+        case .curve(let c): return String(describing: c).capitalized
+        }
+    }
+
+    /// Battery on the left; the panel's own controls bottom right, out of the way.
+    private var footer: some View {
+        HStack(spacing: 16) {
+            if let b = model.battery {
+                Text(batteryText(b)).font(theme.font(0.88)).foregroundStyle(.secondary).monospacedDigit()
+            }
+            Spacer()
+            Button { SettingsWindowController.shared.show() } label: {
+                Image(systemName: "gearshape").font(.system(size: 14, weight: .medium))
+            }
+            .buttonStyle(PressStyle()).help("Settings")
+            Button { NSApp.terminate(nil) } label: {
+                Image(systemName: "power").font(.system(size: 14, weight: .medium))
+            }
+            .buttonStyle(PressStyle()).help("Quit Mantle")
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 6).padding(.top, 2)
+    }
+
+    private func batteryText(_ b: BatteryInfo) -> String {
+        var s = "Battery \(b.percent)%"
+        if b.isCharging { s += " · Charging" }
+        else if !b.isPluggedIn, let m = b.minutesRemaining { s += " · \(Format.duration(minutes: m))" }
+        else if b.isPluggedIn { s += " · Plugged in" }
+        return s
+    }
+}
+
+extension View {
+    /// Control Center module: near-white on light glass, smoked on dark glass.
+    func glassTile<S: Shape>(_ shape: S, highlighted: Bool = false) -> some View {
+        modifier(GlassTile(shape: shape, highlighted: highlighted))
+    }
+}
+
+private struct GlassTile<S: Shape>: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.theme) private var theme
+    let shape: S
+    let highlighted: Bool
+
+    func body(content: Content) -> some View {
+        let dark = scheme == .dark
+        content
+            .background(shape.fill(dark ? Color.white.opacity(highlighted ? 0.2 : 0.1) : Color.white.opacity(highlighted ? 0.95 : 0.72)))
+            .overlay(shape.stroke(dark ? Color.white.opacity(0.1) : Color.white.opacity(0.9), lineWidth: 0.6))
+            .shadow(color: .black.opacity(dark ? 0 : 0.06), radius: 6, y: 2)
     }
 }
