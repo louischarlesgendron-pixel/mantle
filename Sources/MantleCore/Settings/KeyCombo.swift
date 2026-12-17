@@ -80,6 +80,7 @@ public enum ShortcutAction: Hashable, Codable, Sendable {
     case keepAwakeToggle
     case colorPicker
     case cleanClipboardURL
+    case commandBar
 
     public var title: String {
         switch self {
@@ -88,6 +89,7 @@ public enum ShortcutAction: Hashable, Codable, Sendable {
         case .keepAwakeToggle: return "Toggle Keep Awake"
         case .colorPicker: return "Pick Color"
         case .cleanClipboardURL: return "Clean Link on Clipboard"
+        case .commandBar: return "Open Command Bar"
         }
     }
 
@@ -99,6 +101,7 @@ public enum ShortcutAction: Hashable, Codable, Sendable {
         case .keepAwakeToggle: return "keepAwakeToggle"
         case .colorPicker: return "colorPicker"
         case .cleanClipboardURL: return "cleanClipboardURL"
+        case .commandBar: return "commandBar"
         }
     }
 
@@ -112,12 +115,13 @@ public enum ShortcutAction: Hashable, Codable, Sendable {
         case "keepAwakeToggle": self = .keepAwakeToggle
         case "colorPicker": self = .colorPicker
         case "cleanClipboardURL": self = .cleanClipboardURL
+        case "commandBar": self = .commandBar
         default: return nil
         }
     }
 
     public static var all: [ShortcutAction] {
-        SnapAction.allCases.map { .snap($0) } + [.clipboardPanel, .keepAwakeToggle, .colorPicker, .cleanClipboardURL]
+        SnapAction.allCases.map { .snap($0) } + [.clipboardPanel, .keepAwakeToggle, .colorPicker, .cleanClipboardURL, .commandBar]
     }
 }
 
@@ -153,6 +157,8 @@ public enum DefaultShortcuts {
             .keepAwakeToggle: KeyCombo(keyCode: K.a, modifiers: cos),
             .colorPicker: KeyCombo(keyCode: K.p, modifiers: cos),
             .cleanClipboardURL: KeyCombo(keyCode: K.l, modifiers: cos),
+            // ⌃⌥Space alone switches input sources on many Macs, so Shift is added.
+            .commandBar: KeyCombo(keyCode: K.space, modifiers: cos),
         ]
         return Dictionary(uniqueKeysWithValues: m.map { ($0.key.storageKey, $0.value) })
     }()
