@@ -69,3 +69,26 @@ extension FanHelperAccess {
         return false
     }
 }
+
+/// Builds AppleScript source safely from untrusted strings (file paths).
+public enum AppleScriptQuoting {
+    /// An AppleScript string literal for `s`, or nil if it holds control characters
+    /// (a newline would end the literal early). Backslashes and quotes are escaped.
+    public static func literal(_ s: String) -> String? {
+        guard !s.isEmpty, !s.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else { return nil }
+        let escaped = s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        return "\"" + escaped + "\""
+    }
+
+    /// `do shell script` source that runs `/bin/bash <script> <args...>` as administrator.
+    /// Every path goes through AppleScript's `quoted form of`, which makes it one safe shell word.
+    public static func adminShellScript(script: String, arguments: [String]) -> String? {
+        guard let s = literal(script) else { return nil }
+        var parts = ["\"/bin/bash \" & quoted form of \(s)"]
+        for a in arguments {
+            guard let l = literal(a) else { return nil }
+            parts.append("\" \" & quoted form of \(l)")
+        }
+        return "do shell script " + parts.joined(separator: " & ") + " with administrator privileges"
+    }
+}

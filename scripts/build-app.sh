@@ -54,6 +54,7 @@ if [[ -z "$IDENTITY" ]]; then
 else
   echo "==> Signing with: $IDENTITY"
 fi
+cp scripts/install-fan-helper.sh "$APP/Contents/Resources/"
 codesign --force --sign "$IDENTITY" "$APP/Contents/Helpers/app.mantle.fanhelper"
 codesign --force --sign "$IDENTITY" "$APP"
 codesign --verify --strict "$APP"

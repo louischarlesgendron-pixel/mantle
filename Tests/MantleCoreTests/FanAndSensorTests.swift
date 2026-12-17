@@ -287,3 +287,24 @@ final class FanHelperTrustTests: XCTestCase {
         XCTAssertNil(t(String(repeating: "a", count: 5000)))
     }
 }
+
+final class AppleScriptQuotingTests: XCTestCase {
+    func testEscapesQuotesAndBackslashes() {
+        XCTAssertEqual(AppleScriptQuoting.literal("/Applications/Mantle.app"), "\"/Applications/Mantle.app\"")
+        XCTAssertEqual(AppleScriptQuoting.literal("/a\"b\\c"), "\"/a\\\"b\\\\c\"")
+    }
+
+    func testRefusesNewlinesAndEmpty() {
+        XCTAssertNil(AppleScriptQuoting.literal("a\nb"))
+        XCTAssertNil(AppleScriptQuoting.literal("a\rb"))
+        XCTAssertNil(AppleScriptQuoting.literal(""))
+        XCTAssertNil(AppleScriptQuoting.adminShellScript(script: "/x", arguments: ["bad\npath"]))
+    }
+
+    func testBuildsAdminCommand() {
+        XCTAssertEqual(AppleScriptQuoting.adminShellScript(script: "/A/install.sh", arguments: ["/A b/Mantle.app"]),
+                       "do shell script \"/bin/bash \" & quoted form of \"/A/install.sh\" & \" \" & quoted form of \"/A b/Mantle.app\" with administrator privileges")
+        XCTAssertEqual(AppleScriptQuoting.adminShellScript(script: "/A/install.sh", arguments: ["--uninstall"]),
+                       "do shell script \"/bin/bash \" & quoted form of \"/A/install.sh\" & \" \" & quoted form of \"--uninstall\" with administrator privileges")
+    }
+}

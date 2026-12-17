@@ -57,9 +57,15 @@ final class FanHelper: NSObject, FanHelperProtocol, NSXPCListenerDelegate {
         let n = read(fd, &buffer, buffer.count)
         guard n > 0, n <= FanHelperTrustFile.maxBytes,
               let text = String(bytes: buffer[0..<n], encoding: .utf8) else { return nil }
-        return FanHelperTrustFile.trustedRequirement(file: stat(of: fileStat, directory: false),
-                                                     directory: stat(of: dirStat, directory: true),
-                                                     contents: text)
+        guard let requirement = FanHelperTrustFile.trustedRequirement(
+            file: stat(of: fileStat, directory: false),
+            directory: stat(of: dirStat, directory: true),
+            contents: text) else { return nil }
+        // It must also be a requirement the system can parse.
+        var parsed: SecRequirement?
+        guard SecRequirementCreateWithString(requirement as CFString, [], &parsed) == errSecSuccess,
+              parsed != nil else { return nil }
+        return requirement
     }
 
     private static func ownTeamID() -> String? {
