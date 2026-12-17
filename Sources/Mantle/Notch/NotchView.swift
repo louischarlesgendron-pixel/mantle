@@ -88,6 +88,12 @@ struct NotchRootView: View {
                             : .spring(response: 0.3 * OpenMotion.slowMotion, dampingFraction: 0.95), value: open)
             .shadow(color: .black.opacity(open ? 0.2 : 0), radius: 24, y: 12)
             .animation(.easeOut(duration: 0.25), value: open)
+            // Closed, nothing of the panel may show around the hardware notch (its glass,
+            // ears and rim used to peek out at the corners). It appears the instant it starts
+            // growing, and fades once it has shrunk back into the notch.
+            .opacity(open ? 1 : 0)
+            .animation(open ? .easeOut(duration: 0.06)
+                            : .easeIn(duration: 0.14).delay(0.16 * OpenMotion.slowMotion), value: open)
             .allowsHitTesting(open)
     }
 
