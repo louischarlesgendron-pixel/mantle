@@ -212,7 +212,7 @@ private struct NativeTextLevels: ViewModifier {
     let on: Bool
     func body(content: Content) -> some View {
         if on {
-            content.foregroundStyle(Color.white, Color.white.opacity(0.78), Color.white.opacity(0.6))
+            content.foregroundStyle(Color.white, Color.white.opacity(0.92), Color.white.opacity(0.75))
         } else {
             content
         }
