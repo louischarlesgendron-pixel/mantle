@@ -75,7 +75,6 @@ final class AppModel: ObservableObject {
     private var lastFanTargets: [Int: Double]?
     private var saveClipboardTask: Task<Void, Never>?
     private var saveNotesTask: Task<Void, Never>?
-    private var toastTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
 
     private static let settingsKey = "settings.v1"
@@ -83,6 +82,10 @@ final class AppModel: ObservableObject {
     private let notesStore: JSONFileStore<Scratchpad>
 
     static var supportDirectory: URL {
+        // Checks run a second copy of the app against a throwaway folder, never your real data.
+        if let dir = ProcessInfo.processInfo.environment["MANTLE_SUPPORT_DIR"], !dir.isEmpty {
+            return URL(fileURLWithPath: dir, isDirectory: true)
+        }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return base.appendingPathComponent("Mantle", isDirectory: true)
@@ -191,6 +194,8 @@ final class AppModel: ObservableObject {
                 networkOutHistory.append(network.outPerSecond)
             }
             battery = SystemSampler.battery()
+            if let g = ProcessSampler.gpuUtilization() { gpu = g; gpuHistory.append(g) }
+            if processWatchers > 0 { sampleProcesses() }
             if tickCount % 15 == 0 || localIP == nil { localIP = SystemSampler.localIPv4() }
         }
         let wantsSMC = enabled.contains(.fans) || settings.menuBarReadouts.contains(.temperature)
@@ -444,13 +449,12 @@ final class AppModel: ObservableObject {
     // MARK: Color picker
 
     func pickColor() {
+        // The panel gets out of the way so the whole screen can be sampled.
+        NotchController.shared.close()
         NSColorSampler().show { [weak self] color in
             guard let self, let c = color?.usingColorSpace(.sRGB) else { return }
             MainActor.assumeIsolated { () -> Void in
-                let text = self.settings.colorFormat.string(red: Double(c.redComponent), green: Double(c.greenComponent),
-                                                            blue: Double(c.blueComponent))
-                self.pasteboard.write(text: text)
-                self.showToast("Copied \(text)")
+                self.didPick(RGBA(red: Double(c.redComponent), green: Double(c.greenComponent), blue: Double(c.blueComponent)))
             }
         }
     }
@@ -560,14 +564,70 @@ final class AppModel: ObservableObject {
 
     // MARK: Toast
 
-    func showToast(_ text: String) {
+    /// Shows a short glass confirmation under the notch. Warnings get an orange "!" instead of a check.
+    func showToast(_ text: String, detail: String? = nil, symbol: String? = nil, warning: Bool = false) {
         toast = text
-        toastTask?.cancel()
-        toastTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            guard !Task.isCancelled else { return }
-            self?.toast = nil
+        HUDController.shared.show(HUDMessage(title: text, detail: detail,
+                                             symbol: symbol ?? (warning ? "exclamationmark" : "checkmark"),
+                                             tint: warning ? .orange : nil))
+    }
+
+    // MARK: Colors
+
+    /// Copies a picked color in the chosen format and confirms it with its swatch.
+    func copyColor(_ picked: PickedColor, as format: ColorFormat? = nil) {
+        let f = format ?? settings.colorFormat
+        let text = picked.string(f)
+        pasteboard.write(text: text)
+        HUDController.shared.show(HUDMessage(title: "Copied \(f.title) color", detail: text, swatch: picked.color))
+    }
+
+    /// Records a color as if it had been picked from the screen. Used by the picker and by checks.
+    func didPick(_ color: RGBA) {
+        let picked = settings.colorHistory.add(color)
+        copyColor(picked)
+    }
+
+    func removeColor(_ id: UUID) { settings.colorHistory.remove(id) }
+    func clearColors() { settings.colorHistory.clear() }
+
+    // MARK: Processes
+
+    @Published private(set) var processes: [ProcessUsage] = []
+    @Published var activityRanking: ProcessRanking = .cpu
+    /// The page the panel shows (for checks).
+    var currentPage = "overview"
+    @Published private(set) var gpu: Double?
+    @Published private(set) var gpuHistory = RingBuffer<Double>(capacity: 60)
+    private var processWatchers = 0
+    private var lastProcessSample: (date: Date, list: [ProcessSample])?
+
+    /// Pages that show per-app usage call this on appear and disappear; sampling every
+    /// process costs a little, so it only runs while someone is looking.
+    func watchProcesses(_ on: Bool) {
+        processWatchers = max(0, processWatchers + (on ? 1 : -1))
+        if on { sampleProcesses() }
+        if processWatchers == 0 { lastProcessSample = nil }
+    }
+
+    func sampleProcesses() {
+        let now = Date()
+        let list = ProcessSampler.snapshot()
+        if let last = lastProcessSample {
+            processes = ProcessUsage.between(last.list, list, interval: now.timeIntervalSince(last.date))
+        } else {
+            processes = ProcessUsage.between([], list, interval: 1)
         }
+        lastProcessSample = (now, list)
+    }
+
+    func quitProcess(_ p: ProcessUsage) {
+        if let app = NSRunningApplication(processIdentifier: p.pid) {
+            app.terminate()
+        } else if !ProcessSampler.terminate(p.pid) {
+            return showToast("Couldn't quit \(p.name)", detail: "It belongs to the system", warning: true)
+        }
+        showToast("Asked \(p.name) to quit", symbol: "xmark")
     }
 }
 

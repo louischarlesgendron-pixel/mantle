@@ -36,8 +36,10 @@ struct PanelView: View {
         .tint(theme.accentColor)
         .environment(\.panelStyle, style)
         .modifier(PanelChrome(theme: theme, style: style, enabled: !inNotch))
+        .onReceive(NotificationCenter.default.publisher(for: .mantleOpenPage)) { note in
+            if let p = note.object as? PanelPage { go(p) }
+        }
         .modifier(ForcedScheme(scheme: style == .island ? .dark : nil))
-        .overlay(alignment: .bottom) { toast }
     }
 
     private var paddedContent: some View {
@@ -69,6 +71,8 @@ struct PanelView: View {
     }
 
     private func go(_ p: PanelPage?) {
+        model.currentPage = p?.rawValue ?? "overview"
+        if style == .island, let p { islandTab = p; return }
         withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) { page = p }
     }
 
@@ -157,4 +161,9 @@ private struct PanelChrome: ViewModifier {
             content.panelSurface(theme)
         }
     }
+}
+
+extension Notification.Name {
+    /// Any view can ask the panel to show a page (for example "Apps ›" on a System card).
+    static let mantleOpenPage = Notification.Name("app.mantle.openPage")
 }

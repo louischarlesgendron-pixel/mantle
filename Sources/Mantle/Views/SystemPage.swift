@@ -7,7 +7,7 @@ struct SystemPage: View {
 
     var body: some View {
         VStack(spacing: theme.cardSpacing) {
-            Card("Processor", symbol: "cpu") {
+            Card("Processor", symbol: "cpu", trailing: appsLink(.cpu)) {
                 HStack(spacing: 14) {
                     Ring(fraction: model.cpu.total, label: Format.percent(model.cpu.total))
                     VStack(alignment: .leading, spacing: 4) {
@@ -22,7 +22,7 @@ struct SystemPage: View {
             }
 
             if let mem = model.memory {
-                Card("Memory", symbol: "memorychip") {
+                Card("Memory", symbol: "memorychip", trailing: appsLink(.memory)) {
                     HStack {
                         Text("\(Format.memory(mem.used)) of \(Format.memory(mem.total))")
                         Spacer()
@@ -34,6 +34,16 @@ struct SystemPage: View {
                         legend("Wired", mem.wired)
                         legend("Compressed", mem.compressed)
                     }
+                }
+            }
+
+            if let g = model.gpu {
+                Card("Graphics", symbol: "cpu.fill", trailing: appsLink(.gpu)) {
+                    HStack {
+                        Text("\(Format.percent(g)) busy")
+                        Spacer()
+                    }
+                    Sparkline(values: model.gpuHistory.values, maxValue: 1).frame(height: 30)
                 }
             }
 
@@ -82,6 +92,19 @@ struct SystemPage: View {
                 }
             }
         }
+    }
+
+    /// "Apps ›" in a card's corner: opens the apps behind that number.
+    private func appsLink(_ r: ProcessRanking) -> AnyView {
+        AnyView(Button {
+            model.activityRanking = r
+            NotificationCenter.default.post(name: .mantleOpenPage, object: PanelPage.activity)
+        } label: {
+            HStack(spacing: 2) { Text("Apps"); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)) }
+                .font(theme.font(0.8, weight: .semibold)).foregroundStyle(theme.accentColor)
+        }
+        .buttonStyle(.plain)
+        .help("See which apps use the \(r.title)"))
     }
 
     private func legend(_ name: String, _ bytes: UInt64) -> some View {

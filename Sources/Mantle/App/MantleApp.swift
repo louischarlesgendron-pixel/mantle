@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let args = ProcessInfo.processInfo.arguments
             NotchController.shared.allowWithoutNotch = args.contains("--notch-anywhere")
             NotchController.shared.start()
+            DebugHooks.installIfEnabled()
             // Used by CI and on-Mac checks to prove these windows really open.
             if let i = args.firstIndex(of: "--render-previews"), i + 1 < args.count {
                 PreviewRenderer.run(to: args[i + 1])

@@ -3,23 +3,23 @@ import MantleCore
 
 /// Two ways to open, by style:
 ///  - Island: a black shape grows out of the camera notch, like a Dynamic Island.
-///  - Glass styles: a glass card drops from just under the notch, like Control Center
-///    drops from the menu bar. It starts as a sliver the notch's width and springs out to
-///    full size, with the content fading in a beat later. Nothing black sits beside the
-///    notch, so there's no black-to-glass seam.
+///  - Glass styles: a Liquid Glass shape grows out of the notch, its "ears" flaring into
+///    the menu bar on both sides. Nothing is painted black, so there's no black-to-glass
+///    seam. Width and height spring separately (width a little looser), which gives the
+///    opening a soft, liquid wobble; the content follows a beat later with its own bounce.
 /// Only cheap properties animate and the window never resizes, so it stays smooth.
 struct NotchRootView: View {
     @ObservedObject var notch: NotchController
     @EnvironmentObject private var model: AppModel
 
-    static let openSpring = Animation.spring(response: 0.42, dampingFraction: 0.8)
-    static let closeSpring = Animation.spring(response: 0.3, dampingFraction: 1)
+    static let openSpring = Animation.spring(response: 0.5, dampingFraction: 0.66)
+    static let closeSpring = Animation.spring(response: 0.3, dampingFraction: 0.92)
 
     var body: some View {
         let theme = model.theme
         let style = model.settings.panelStyle
         Group {
-            if style == .island { island(theme) } else { glassCard(theme) }
+            if style == .island { island(theme) } else { glassNotch(theme) }
         }
         .environment(\.theme, theme)
         // Island is always black. Otherwise follow the theme, and with no theme preference,
@@ -31,28 +31,31 @@ struct NotchRootView: View {
 
     private var notchSize: CGSize { notch.geometry?.notch.size ?? NotchGeometry.standInSize }
 
-    /// Gap between the bottom of the menu bar and the card.
-    static let cardGap: CGFloat = 6
-
-    private func glassCard(_ theme: Theme) -> some View {
+    private func glassNotch(_ theme: Theme) -> some View {
         let open = notch.isOpen
-        let full = CGSize(width: theme.panelWidth, height: notch.openSize.height - notchSize.height - Self.cardGap)
-        let sliver = CGSize(width: notchSize.width * 0.7, height: 14)
-        let size = open ? full : sliver
-        let card = RoundedRectangle(cornerRadius: open ? theme.panelCornerRadius + 4 : sliver.height / 2, style: .continuous)
+        let full = notch.openSize
+        let closed = CGSize(width: notchSize.width + 2 * NotchController.earRadius, height: notchSize.height)
+        let shape = NotchShape(earRadius: NotchController.earRadius,
+                               bottomRadius: open ? theme.panelCornerRadius + 6 : notchSize.height / 3)
 
         return PanelView(inNotch: true)
-            .frame(width: full.width, height: full.height)
+            .frame(width: theme.panelWidth, height: full.height - notchSize.height)
+            .padding(.top, notchSize.height)
             .opacity(open ? 1 : 0)
-            .scaleEffect(open ? 1 : 0.96, anchor: .top)
-            .animation(open ? .easeOut(duration: 0.22).delay(0.08) : .easeOut(duration: 0.1), value: open)
-            .frame(width: size.width, height: size.height, alignment: .top)
-            .background { Color.clear.mantleGlass(in: card) }
-            .clipShape(card)
-            .shadow(color: .black.opacity(open ? 0.22 : 0), radius: 24, y: 12)
+            .scaleEffect(open ? 1 : 0.82, anchor: .top)
+            .animation(open ? .spring(response: 0.5, dampingFraction: 0.62).delay(0.06) : .easeOut(duration: 0.1), value: open)
+            // Width: looser spring, so the sides overshoot a touch and settle (the wobble).
+            .frame(width: open ? full.width : closed.width, alignment: .top)
+            .animation(open ? .spring(response: 0.46, dampingFraction: 0.55) : .spring(response: 0.28, dampingFraction: 0.9), value: open)
+            // Height: a little slower and firmer, so it pours down after the sides spread.
+            .frame(height: open ? full.height : closed.height, alignment: .top)
+            .animation(open ? .spring(response: 0.56, dampingFraction: 0.7) : .spring(response: 0.3, dampingFraction: 0.92), value: open)
+            .background { Color.clear.mantleGlass(in: shape) }
+            .clipShape(shape)
+            .shadow(color: .black.opacity(open ? 0.2 : 0), radius: 24, y: 12)
             .opacity(open ? 1 : 0)
+            .animation(open ? .easeOut(duration: 0.08) : .easeIn(duration: 0.18).delay(0.12), value: open)
             .allowsHitTesting(open)
-            .padding(.top, notchSize.height + Self.cardGap)
     }
 
     private func island(_ theme: Theme) -> some View {

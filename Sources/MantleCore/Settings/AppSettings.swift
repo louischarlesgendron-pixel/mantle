@@ -126,6 +126,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var notchOpenDelay: Double = 0.06
     /// The overall look and layout of the panel.
     public var panelStyle: PanelStyle = .glassList
+    /// Colors picked with the color picker, newest first.
+    public var colorHistory = ColorHistory()
 
     public init() {}
 
@@ -165,6 +167,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let delay = v(.notchOpenDelay, d.notchOpenDelay)
         notchOpenDelay = delay == 0.15 ? d.notchOpenDelay : min(max(delay, 0), 1)
         panelStyle = v(.panelStyle, d.panelStyle)
+        colorHistory = v(.colorHistory, d.colorHistory)
     }
 
     public var theme: Theme {

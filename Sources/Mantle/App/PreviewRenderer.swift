@@ -41,6 +41,42 @@ enum PreviewRenderer {
                     try? png.write(to: url.appendingPathComponent("\(style.rawValue)\(light ? "-light" : "").png"))
                 }
             }
+            model.settings.panelStyle = .glassList
+            // Feature pages, light mode.
+            let savedColors = model.settings.colorHistory
+            for hex in ["#FF9F0A", "#30D158", "#64D2FF", "#BF5AF2", "#FF375F", "#1C1C1E", "#F2F2F7", "#0A84FF", "#3A7BD5"] {
+                if let c = RGBA(hex: hex) { model.settings.colorHistory.add(c) }
+            }
+            model.watchProcesses(true)
+            try? await Task.sleep(for: .seconds(3))
+            model.sampleProcesses()
+            let pages: [(String, AnyView)] = [("page-colors", AnyView(ColorsPage())),
+                                             ("page-activity-cpu", AnyView(ActivityPage()))]
+            for (name, page) in pages {
+                let view = ZStack(alignment: .top) {
+                    LinearGradient(colors: [Color(red: 0.78, green: 0.84, blue: 0.95), Color(red: 0.98, green: 0.88, blue: 0.82)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    page
+                        .padding(model.theme.padding)
+                        .frame(width: model.theme.panelWidth)
+                        .background { Color.clear.mantleGlass(in: RoundedRectangle(cornerRadius: 30, style: .continuous)) }
+                        .environmentObject(model)
+                        .environment(\.theme, model.theme)
+                        .environment(\.panelStyle, .glassList)
+                        .padding(30)
+                }
+                .frame(width: model.theme.panelWidth + 60)
+                .fixedSize(horizontal: false, vertical: true)
+                .environment(\.colorScheme, .light)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                if let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+                   let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: url.appendingPathComponent("\(name).png"))
+                }
+            }
+            model.watchProcesses(false)
+            model.settings.colorHistory = savedColors
             model.settings.panelStyle = original
             NSApp.terminate(nil)
         }

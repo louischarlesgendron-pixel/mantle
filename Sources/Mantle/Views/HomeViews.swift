@@ -4,7 +4,7 @@ import MantleSystem
 
 /// The pages you can open from a home screen.
 enum PanelPage: String, Hashable, CaseIterable, Identifiable {
-    case overview, system, fans, clipboard, windows, notes, tools
+    case overview, system, activity, colors, fans, clipboard, windows, notes, tools
 
     var id: String { rawValue }
 
@@ -12,6 +12,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         switch self {
         case .overview: return "Overview"
         case .system: return "System"
+        case .activity: return "Activity"
+        case .colors: return "Colors"
         case .fans: return "Fans & Temperatures"
         case .clipboard: return "Clipboard"
         case .windows: return "Windows"
@@ -24,6 +26,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         switch self {
         case .overview: return "square.grid.2x2.fill"
         case .system: return "cpu"
+        case .activity: return "chart.bar.xaxis"
+        case .colors: return "eyedropper"
         case .fans: return "fan"
         case .clipboard: return "doc.on.clipboard"
         case .windows: return "rectangle.split.2x1"
@@ -36,7 +40,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
     var feature: FeatureID? {
         switch self {
         case .overview, .tools: return nil
-        case .system: return .system
+        case .system, .activity: return .system
+        case .colors: return .colorPicker
         case .fans: return .fans
         case .clipboard: return .clipboard
         case .windows: return .windows
@@ -49,6 +54,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         switch self {
         case .overview: EmptyView()
         case .system: SystemPage()
+        case .activity: ActivityPage()
+        case .colors: ColorsPage()
         case .fans: FansPage()
         case .clipboard: ClipboardPage(compactRows: false)
         case .windows: WindowsPage()
@@ -468,7 +475,7 @@ struct GlassListHome: View {
             if f.on(.windows) { windowsRow }
 
             tileRow([
-                f.on(.colorPicker) ? Tool("eyedropper", "Color") { model.pickColor() } : nil,
+                f.on(.colorPicker) ? Tool("eyedropper", "Color") { open(.colors) } : nil,
                 f.on(.cleanURL) ? Tool("link", "Clean link") { model.cleanClipboardLink() } : nil,
                 f.on(.scratchpad) ? Tool("note.text", "Notes") { open(.notes) } : nil,
                 f.on(.quitApps) ? Tool("xmark.app", "Quit apps") { open(.tools) } : nil,
@@ -539,25 +546,47 @@ struct GlassListHome: View {
         .glassTile(shape)
     }
 
+    /// Each line opens the apps behind that number; the title opens the full System page.
     private func systemCard(_ f: HomeFacts) -> some View {
-        Button { open(.system) } label: {
-            VStack(alignment: .leading, spacing: 7) {
-                Text("System").font(theme.font(1.0, weight: .semibold))
-                meter("CPU", Format.percent(model.cpu.total), model.cpu.total)
-                if let m = model.memory {
-                    meter("Memory", Format.memory(m.used), m.usedFraction)
+        VStack(alignment: .leading, spacing: 6) {
+            Button { open(.system) } label: {
+                HStack {
+                    Text("System").font(theme.font(1.0, weight: .semibold))
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
                 }
-                if let t = f.temperature {
-                    meter("CPU temp", Format.celsius(t) + "C", t / 100, tint: t >= 85 ? .red : nil)
-                }
+                .contentShape(Rectangle())
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .glassTile(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .help("System details")
+            meterButton("CPU", Format.percent(model.cpu.total), model.cpu.total, .cpu)
+            if let m = model.memory {
+                meterButton("Memory", Format.memory(m.used), m.usedFraction, .memory)
+            }
+            if let g = model.gpu {
+                meterButton("GPU", Format.percent(g), g, .gpu)
+            }
+            if let t = f.temperature {
+                Button { open(.fans) } label: {
+                    meter("CPU temp", Format.celsius(t) + "C", t / 100, tint: t >= 85 ? .red : nil).contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle()).help("Temperatures and fans")
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .glassTile(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private func meterButton(_ label: String, _ value: String, _ fraction: Double, _ ranking: ProcessRanking) -> some View {
+        Button {
+            model.activityRanking = ranking
+            open(.activity)
+        } label: {
+            meter(label, value, fraction).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .help("System details")
+        .help("See which apps use the \(label == "Memory" ? "memory" : label)")
     }
 
     private func meter(_ label: String, _ value: String, _ fraction: Double, tint: Color? = nil) -> some View {
