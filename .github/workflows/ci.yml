@@ -58,7 +58,8 @@ jobs:
           grep -E "Executed [0-9]+ tests|skipped|error:|failed" test-output.txt | tail -40 || true
 
       - name: Build the app bundle
-        run: BUILD_NUMBER=${{ github.run_number }} ./scripts/build-app.sh
+        # Ad-hoc: the runner service has no access to the login keychain (errSecInternalComponent).
+        run: CODESIGN_IDENTITY=- BUILD_NUMBER=${{ github.run_number }} ./scripts/build-app.sh
 
       - name: Smoke test (launch the app and make sure it stays up)
         if: inputs.gui_checks
