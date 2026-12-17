@@ -960,12 +960,12 @@ private struct GlassTile<S: Shape>: ViewModifier {
                     shape.fill(LinearGradient(colors: [.white.opacity(0.6), .white.opacity(0)],
                                               startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.55)))
                 }
-                .shadow(color: .black.opacity(0.07), radius: 6, y: 2)
+                .shadow(color: .black.opacity(0.10), radius: 5, y: 2)
             }
             .overlay(shape.stroke(LinearGradient(stops: [
                 .init(color: .white, location: 0),
                 .init(color: .white.opacity(0.35), location: 0.5),
-                .init(color: .black.opacity(0.09), location: 1),
+                .init(color: .black.opacity(0.14), location: 1),
             ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
             .animation(.spring(response: 0.3, dampingFraction: 0.75), value: highlighted)
     }
