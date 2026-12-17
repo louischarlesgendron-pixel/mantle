@@ -37,7 +37,11 @@ struct PanelView: View {
         .environment(\.panelStyle, style)
         .modifier(PanelChrome(theme: theme, style: style, enabled: !inNotch))
         .onReceive(NotificationCenter.default.publisher(for: .mantleOpenPage)) { note in
-            if let p = note.object as? PanelPage { go(p) }
+            if let p = note.object as? PanelPage {
+                // Handled here, so it mustn't also reopen this page the next time the panel opens.
+                model.requestedPage = nil
+                go(p)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .mantleGoBack)) { _ in
             if style == .island {

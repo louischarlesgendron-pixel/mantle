@@ -92,6 +92,13 @@ final class AppModel: ObservableObject {
     private var lastCopyDate: Date?
     private var lastExternalPID: pid_t?
     private var lastFanTargets: [Int: Double]?
+    /// Smoothed hottest-CPU reading that fan curves follow, so a one-sample spike doesn't rev the fans.
+    private var hotSmoother = TemperatureSmoother()
+    /// Handing the fans back to macOS failed: keep retrying on later samples, since a fan
+    /// may still be forced at its old speed.
+    private var fanReleasePending = false
+    /// The installed helper is older than this app expects (re-run the install script).
+    var fanHelperOutdated: Bool { fanHelperVersion.map { $0 != FanHelperInfo.version } ?? false }
     private var saveClipboardTask: Task<Void, Never>?
     private var saveNotesTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
@@ -238,6 +245,9 @@ final class AppModel: ObservableObject {
         n.alertsOn = enabled.contains(.alerts) && settings.alertRules.contains { $0.enabled }
         n.alertsWatchTemperature = n.alertsOn && settings.alertRules.contains { $0.metric == .temperature && $0.enabled }
         if case .curve = settings.fanMode { n.fanCurve = true }
+        // Keep reading the fans until a saved fixed speed is actually in force.
+        if settings.fanMode.holdsSteadySpeed, lastFanTargets == nil, fanHelperVersion != nil { n.fanCurve = true }
+        if fanReleasePending { n.fanCurve = true }
         n.watchingProcesses = processWatchers > 0 && panelVisible
         return n
     }
@@ -315,8 +325,16 @@ final class AppModel: ObservableObject {
                     self.set(\.smcAvailable, client != nil)
                     self.set(\.temperatures, temps)
                     self.set(\.fans, fans)
+                    self.hotSmoother.add(self.hottestCPU)
                     self.evaluateAlerts()
-                    if case .curve = self.settings.fanMode { self.applyFanMode() }
+                    switch self.settings.fanMode {
+                    case .curve: self.applyFanMode()
+                    // A fixed speed that isn't in force yet (launch, a failed try, fans read late).
+                    default:
+                        if self.fanReleasePending || (self.settings.fanMode.holdsSteadySpeed && self.lastFanTargets == nil) {
+                            self.applyFanMode(force: true)
+                        }
+                    }
                 }
             }
         }
@@ -390,10 +408,12 @@ final class AppModel: ObservableObject {
                     ? self.urlCleaner.cleanedClipboardText(text) : nil
             }
         }
+        pasteboard.onAnyChange = { [weak self] in
+            MainActor.assumeIsolated { () -> Void in self?.lastCopyDate = Date() }
+        }
         pasteboard.onCopy = { [weak self] item in
             guard let self else { return }
             MainActor.assumeIsolated { () -> Void in
-                self.lastCopyDate = Date()
                 guard self.settings.enabledFeatures.contains(.clipboard) else { return }
                 if self.clipboard.add(item) { self.scheduleClipboardSave() }
             }
@@ -412,6 +432,9 @@ final class AppModel: ObservableObject {
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 KeySender.pasteCommand()
             }
+        } else if paste {
+            // Copied, but pasting for you needs Accessibility: say so instead of just "Copied".
+            askPermission(.accessibility, for: "Paste")
         } else {
             showToast("Copied")
         }
@@ -517,13 +540,19 @@ final class AppModel: ObservableObject {
         let work = { try ActionRunner.run(action) }
         DispatchQueue.global(qos: .userInitiated).async {
             let message: String?
-            do { try work(); message = nil } catch { message = String(describing: error) }
+            var missing: ActionError.Missing?
+            do { try work(); message = nil } catch {
+                message = String(describing: error)
+                missing = (error as? ActionError)?.missing
+            }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { () -> Void in
                     if let message {
-                        // -1743: macOS hasn't let Mantle control System Events / Finder yet.
-                        if message.contains("1743") || message.lowercased().contains("not allowed") || message.lowercased().contains("not authorized") {
+                        // Point at the permission that is actually missing.
+                        if missing == .automation {
                             self.askPermission(.automation, for: action.title)
+                        } else if missing == .accessibility {
+                            self.askPermission(.accessibility, for: action.title)
                         } else {
                             self.showToast(message, warning: true)
                         }
@@ -570,7 +599,16 @@ final class AppModel: ObservableObject {
 
     func refreshFanHelper() {
         fanClient.checkVersion { [weak self] version in
-            DispatchQueue.main.async { MainActor.assumeIsolated { () -> Void in self?.fanHelperVersion = version } }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { () -> Void in
+                    guard let self else { return }
+                    let wasUnknown = self.fanHelperVersion == nil
+                    self.fanHelperVersion = version
+                    // A saved fixed speed or curve is applied once the helper answers (at launch,
+                    // or after it's installed), not only when the setting next changes.
+                    if wasUnknown, version != nil { self.applyFanMode(force: true) }
+                }
+            }
         }
     }
 
@@ -580,18 +618,35 @@ final class AppModel: ObservableObject {
             if lastFanTargets != nil { fanClient.apply(targets: nil) { _ in } ; lastFanTargets = nil }
             return
         }
-        let targets = FanPlanner.targets(mode: settings.fanMode, fans: fans, hottestCelsius: hottestCPU)
+        let targets = FanPlanner.targets(mode: settings.fanMode, fans: fans,
+                                         hottestCelsius: hotSmoother.value ?? hottestCPU)
+        // Fans not read yet: nothing to aim at. Try again on the next sample.
+        if let targets, targets.isEmpty { return }
         // Skip tiny changes so the helper isn't hammered every two seconds.
         if !force, let targets, let last = lastFanTargets, Set(targets.keys) == Set(last.keys),
            targets.allSatisfy({ abs($0.value - (last[$0.key] ?? 0)) < 100 }) { return }
-        if targets == nil && lastFanTargets == nil && settings.fanMode == .automatic { return }
+        // Nothing forced now and nothing forced before: no need to tell the helper again. (A curve
+        // resting at 0% used to send "automatic" to the root helper on every sample.)
+        if targets == nil && lastFanTargets == nil && !fanReleasePending
+            && (!force || settings.fanMode == .automatic) { return }
         guard fanHelperVersion != nil || targets == nil else {
             fanError = "Install the fan helper to change fan speeds (see Settings > Fans)."
             return
         }
         lastFanTargets = targets
-        fanClient.apply(targets: targets) { [weak self] error in
-            DispatchQueue.main.async { MainActor.assumeIsolated { () -> Void in self?.fanError = error } }
+        // Fans this mode doesn't force go back to macOS one by one (manual mode, per fan).
+        let leftToMacOS = targets.map { t in fans.map(\.index).filter { t[$0] == nil } } ?? []
+        fanClient.apply(targets: targets, automatic: leftToMacOS) { [weak self] error in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { () -> Void in
+                    guard let self else { return }
+                    self.fanError = error
+                    // Forget what failed, so the next sample tries again instead of thinking it's set.
+                    if error != nil { self.lastFanTargets = nil }
+                    // A failed release must be retried too, or a fan could stay forced.
+                    if targets == nil { self.fanReleasePending = error != nil && self.fanHelperVersion != nil }
+                }
+            }
         }
     }
 
@@ -676,6 +731,8 @@ final class AppModel: ObservableObject {
     /// Shows a short glass confirmation under the notch. Warnings get an orange "!" instead of a check.
     /// "Allow Mantle in …": grows when hovered, and a click opens that exact Settings pane.
     func askPermission(_ p: Permission, for feature: String) {
+        // macOS only lists Mantle under Accessibility once it has asked for it.
+        if p == .accessibility { AccessibilityPermission.request() }
         toast = "Allow Mantle in \(p.name)"
         HUDController.shared.show(HUDMessage(title: "\(feature) needs \(p.name) access",
                                              symbol: "lock.fill", tint: .orange,

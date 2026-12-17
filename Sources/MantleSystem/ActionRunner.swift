@@ -2,7 +2,10 @@ import AppKit
 import MantleCore
 
 public struct ActionError: Error, CustomStringConvertible {
+    /// Which macOS permission is missing, when that's why it failed.
+    public enum Missing: Sendable { case automation, accessibility }
     public let message: String
+    public var missing: Missing? = nil
     public var description: String { message }
 }
 
@@ -51,10 +54,17 @@ public enum ActionRunner {
         script.executeAndReturnError(&error)
         if let error {
             let code = error[NSAppleScript.errorNumber] as? Int ?? 0
+            let text = (error[NSAppleScript.errorMessage] as? String) ?? "AppleScript error \(code)."
+            // -1743: not allowed to control that app (Automation).
             if code == -1743 {
-                throw ActionError(message: "macOS blocked this. Allow Mantle under System Settings > Privacy & Security > Automation.")
+                throw ActionError(message: "macOS blocked this. Allow Mantle under System Settings > Privacy & Security > Automation.",
+                                  missing: .automation)
             }
-            throw ActionError(message: (error[NSAppleScript.errorMessage] as? String) ?? "AppleScript error \(code).")
+            // 1002 / "not allowed to send keystrokes": System Events needs Accessibility.
+            if code == 1002 || text.lowercased().contains("send keystrokes") || text.lowercased().contains("assistive access") {
+                throw ActionError(message: text, missing: .accessibility)
+            }
+            throw ActionError(message: text)
         }
     }
 

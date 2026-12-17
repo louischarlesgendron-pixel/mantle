@@ -112,7 +112,16 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var autoCleanCopiedLinks: Bool = false
 
     public var windowGap: Double = 0
-    public var shortcuts: [String: KeyCombo] = DefaultShortcuts.map
+    public var shortcuts: [String: KeyCombo] = DefaultShortcuts.map {
+        // A default the person cleared stays cleared: remember it, so loading doesn't
+        // bring the default back (a missing key otherwise means "new action, use default").
+        didSet {
+            for key in Set(oldValue.keys).subtracting(shortcuts.keys) { clearedShortcuts.insert(key) }
+            for key in shortcuts.keys { clearedShortcuts.remove(key) }
+        }
+    }
+    /// Actions whose shortcut was removed on purpose.
+    public var clearedShortcuts: Set<String> = []
     public var shortcutsEnabled: Bool = true
 
     public var keepAwakePreventDisplaySleep: Bool = true
@@ -120,6 +129,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var colorFormat: ColorFormat = .hex
     public var alertRules: [AlertRule] = AlertRule.defaults
     public var fanMode: FanMode = .automatic
+    /// Show fan speeds in rpm or as a percentage of each fan's range.
+    public var fanUnit: FanUnit = .rpm
+    /// The last per-fan manual settings, so choosing Manual again brings them back.
+    public var lastManualFans: [Int: FanTarget] = [:]
     /// Hovering over the camera notch opens the panel under it.
     public var notchPanelEnabled: Bool = true
     /// Seconds the pointer must rest on the notch before the panel opens.
@@ -157,7 +170,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         windowGap = min(max(v(.windowGap, d.windowGap), 0), 40)
         // Keep user overrides, and add defaults for any action that is new.
         let saved: [String: KeyCombo] = v(.shortcuts, [:])
-        shortcuts = d.shortcuts.merging(saved) { _, user in user }
+        let cleared: Set<String> = v(.clearedShortcuts, [])
+        shortcuts = d.shortcuts.filter { !cleared.contains($0.key) }.merging(saved) { _, user in user }
+        clearedShortcuts = cleared.subtracting(shortcuts.keys)
         shortcutsEnabled = v(.shortcutsEnabled, d.shortcutsEnabled)
         keepAwakePreventDisplaySleep = v(.keepAwakePreventDisplaySleep, d.keepAwakePreventDisplaySleep)
         protectedApps = v(.protectedApps, d.protectedApps)
@@ -165,10 +180,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let rules: [AlertRule] = v(.alertRules, d.alertRules)
         alertRules = AlertRule.defaults.map { def in rules.first { $0.metric == def.metric } ?? def }
         fanMode = v(.fanMode, d.fanMode)
+        fanUnit = v(.fanUnit, d.fanUnit)
+        lastManualFans = v(.lastManualFans, d.lastManualFans)
         notchPanelEnabled = v(.notchPanelEnabled, d.notchPanelEnabled)
         // 0.15 was the old default and felt sluggish; bring saves that never changed it along.
+        // Saves since then carry `notchOpenMode`, so a 0.15 there was chosen on purpose.
         let delay = v(.notchOpenDelay, d.notchOpenDelay)
-        notchOpenDelay = delay == 0.15 ? d.notchOpenDelay : min(max(delay, 0), 1)
+        let oldSave = (try? c.decodeIfPresent(NotchOpenMode.self, forKey: .notchOpenMode)) == nil
+        notchOpenDelay = delay == 0.15 && oldSave ? d.notchOpenDelay : min(max(delay, 0), 1)
         panelStyle = v(.panelStyle, d.panelStyle)
         notchOpenMode = v(.notchOpenMode, d.notchOpenMode)
         colorHistory = v(.colorHistory, d.colorHistory)
@@ -187,6 +206,15 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// Two actions bound to the same keys would make one of them silently fail.
     public var conflictingShortcuts: [KeyCombo: [String]] {
         Dictionary(grouping: shortcuts.keys.sorted(), by: { shortcuts[$0]! }).filter { $0.value.count > 1 }
+    }
+
+    /// Reads an exported settings file, or nil if the data isn't one (a different JSON file,
+    /// an array, garbage), instead of quietly falling back to the defaults.
+    public static func decodeExport(_ data: Data) -> AppSettings? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              ["enabledFeatures", "themeName", "shortcuts", "panelStyle"].contains(where: { obj[$0] != nil }),
+              let s = try? JSONDecoder().decode(AppSettings.self, from: data) else { return nil }
+        return s
     }
 
     public static func decode(_ data: Data) -> AppSettings {

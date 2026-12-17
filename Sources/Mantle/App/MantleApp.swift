@@ -52,7 +52,10 @@ struct MenuBarLabel: View {
     var body: some View {
         let text = model.menuBarText
         HStack(spacing: 4) {
-            Image(systemName: model.keepAwakeActive ? "cup.and.saucer.fill" : model.settings.menuBarSymbol)
+            // A typo'd or half-typed symbol name drew nothing, and the menu bar item vanished.
+            Image(systemName: model.keepAwakeActive ? "cup.and.saucer.fill"
+                  : (NSImage(systemSymbolName: model.settings.menuBarSymbol, accessibilityDescription: nil) != nil
+                     ? model.settings.menuBarSymbol : "square.grid.2x2"))
             if !text.isEmpty {
                 Text(text).monospacedDigit()
             }

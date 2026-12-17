@@ -132,7 +132,7 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         let names = try c.decode([String].self, forKey: .items)
         let known = (try? c.decode([String].self, forKey: .known)).map(Set.init) ?? Self.firstKnown
         self.init(items: names.compactMap(HomeWidget.init(rawValue:)))
-        for w in Self.standard.items where !known.contains(w.rawValue) { add(w) }
+        for w in Self.standard.items where !known.contains(w.rawValue) { addBySize(w) }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -148,8 +148,26 @@ public struct HomeLayout: Codable, Equatable, Sendable {
 
     public mutating func remove(_ w: HomeWidget) { items.removeAll { $0 == w } }
 
-    /// Adds a widget next to others of its size, so a new tile joins the tiles.
+    /// Adds a widget back where it belongs: after the nearest widget that comes before it
+    /// in the standard layout (so a removed System card returns to the top, not the
+    /// bottom). Widgets outside the standard layout join others of their size.
     public mutating func add(_ w: HomeWidget) {
+        guard !items.contains(w) else { return }
+        let order = HomeLayout.standard.items
+        if let pos = order.firstIndex(of: w) {
+            if let before = order[..<pos].reversed().first(where: { items.contains($0) }),
+               let i = items.firstIndex(of: before) {
+                items.insert(w, at: i + 1)
+            } else {
+                items.insert(w, at: 0)
+            }
+            return
+        }
+        addBySize(w)
+    }
+
+    /// Joins the others of its size (how widgets new to an old save are added).
+    mutating func addBySize(_ w: HomeWidget) {
         guard !items.contains(w) else { return }
         if let last = items.lastIndex(where: { $0.size == w.size }) {
             items.insert(w, at: last + 1)

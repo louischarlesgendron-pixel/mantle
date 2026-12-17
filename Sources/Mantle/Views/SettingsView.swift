@@ -268,7 +268,13 @@ private struct GeneralSettings: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url) else { return }
-        model.settings = AppSettings.decode(data)
+        // Any other JSON used to decode as "all defaults" and wipe your settings silently.
+        guard let s = AppSettings.decodeExport(data) else {
+            model.showToast("That file isn't a Mantle settings export. Nothing changed.", warning: true)
+            return
+        }
+        model.settings = s
+        model.showToast("Settings imported")
     }
 }
 
@@ -489,6 +495,9 @@ private struct ShortcutRecorder: View {
 
     private func start() {
         recording = true
+        // Registered shortcuts grab their keys before this window sees them, so pressing one
+        // ran its action instead of recording it. Pause them while recording.
+        HotKeyCenter.shared.unregisterAll()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let code = UInt32(event.keyCode)
             if code == KeyCombo.Key.escape { stop(); return nil }
@@ -508,9 +517,11 @@ private struct ShortcutRecorder: View {
     }
 
     private func stop() {
+        let was = recording
         recording = false
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        if was { AppModel.shared.registerShortcuts() }
     }
 }
 
@@ -563,6 +574,23 @@ private struct FanSettings: View {
 
     var body: some View {
         Form {
+            Section {
+                FanProfilePicker()
+                    .padding(.vertical, 4)
+                LabeledContent("Show speeds in") { FanUnitToggle() }
+                ForEach(model.fans) { fan in
+                    FanRow(fan: fan).padding(.vertical, 2)
+                }
+                if model.fans.isEmpty {
+                    Text(model.smcAvailable ? "Reading fans…" : "This Mac's fans can't be read.")
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Fan Control")
+            } footer: {
+                Text("The same controls are on the Fans page in the panel. Changes apply right away.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Fan Helper") {
                 HStack {
                     Image(systemName: model.fanHelperVersion == nil ? "xmark.circle" : "checkmark.circle.fill")
@@ -589,6 +617,8 @@ private struct FanSettings: View {
             }
         }
         .formStyle(.grouped)
+        // Read fans live while this pane is on screen (counts like an open panel).
+        .background(WindowVisibilityReader { model.panelAppeared($0) })
     }
 }
 

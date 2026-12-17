@@ -46,7 +46,20 @@ extension AppModel {
 
         if on.contains(.toggles) {
             for a in QuickAction.allCases {
-                add("toggle." + a.rawValue, a.title, a.symbol, keywords: ["toggle"]) { [weak self] in self?.run(a) }
+                add("toggle." + a.rawValue, a.title, a.symbol, keywords: ["toggle"]) { [weak self] in
+                    // Empty Trash can't be undone: ask first, as the Tools page does.
+                    if a.needsConfirmation {
+                        NSApp.activate()
+                        let alert = NSAlert()
+                        alert.messageText = "Empty the Trash?"
+                        alert.informativeText = "This permanently deletes everything in the Trash. You can't undo it."
+                        alert.addButton(withTitle: "Empty Trash")
+                        alert.addButton(withTitle: "Cancel")
+                        alert.buttons.first?.hasDestructiveAction = true
+                        guard alert.runModal() == .alertFirstButtonReturn else { return }
+                    }
+                    self?.run(a)
+                }
             }
             for minutes in [5, 10, 25, 60] {
                 add("timer.\(minutes)", "Timer for \(minutes) min", "timer", keywords: ["countdown", "pomodoro"]) { [weak self] in
@@ -60,16 +73,19 @@ extension AppModel {
             }
         }
         for s in snippets.items {
-            let title = s.title.isEmpty ? String(s.text.prefix(40)) : s.title
+            let title = s.label
             add("snippet." + s.id.uuidString, title, "text.quote", subtitle: "Copy snippet", keywords: ["snippet", s.text]) { [weak self] in
                 self?.copySnippet(s)
             }
         }
-        for p in PanelPage.allCases where p != .overview && (p.feature.map(on.contains) ?? true) {
+        let notchAvailable = NotchController.shared.isAvailable
+        for p in PanelPage.allCases where notchAvailable && p != .overview && (p.feature.map(on.contains) ?? true) {
             add("page." + p.rawValue, "Open " + p.title, p.symbol, subtitle: "In the notch panel", keywords: ["page", "show"]) {
                 AppModel.shared.requestedPage = p
                 let notch = NotchController.shared
-                if notch.isOpen { NotificationCenter.default.post(name: .mantleOpenPage, object: p) }
+                // Mounted (open, or still closing): tell the live panel; otherwise it reads
+                // requestedPage when it appears.
+                if notch.isOpen || notch.contentMounted { NotificationCenter.default.post(name: .mantleOpenPage, object: p) }
                 notch.open(pinned: true)
             }
         }

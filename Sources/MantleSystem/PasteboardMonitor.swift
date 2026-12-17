@@ -7,6 +7,9 @@ import MantleCore
 public final class PasteboardMonitor {
     public let pasteboard: NSPasteboard
     public var onCopy: ((ClipItem) -> Void)?
+    /// Every copy by another app, recorded or not (auto-clear must also time copies from
+    /// excluded apps such as password managers, which are never recorded).
+    public var onAnyChange: (() -> Void)?
     public var shouldRecord: (_ types: [String], _ sourceBundleID: String?) -> Bool = { _, _ in true }
     /// Set by the app; returns cleaned text to put back on the clipboard, or nil.
     public var transformText: ((String) -> String?)?
@@ -45,6 +48,7 @@ public final class PasteboardMonitor {
         lastChangeCount = count
         if ownWrites.remove(count) != nil { return nil }
 
+        onAnyChange?()
         let types = (pasteboard.types ?? []).map(\.rawValue)
         let source = NSWorkspace.shared.frontmostApplication
         guard shouldRecord(types, source?.bundleIdentifier) else { return nil }

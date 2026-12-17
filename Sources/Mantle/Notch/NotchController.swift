@@ -46,19 +46,52 @@ final class NotchController: ObservableObject {
             .map { [$0.notchPanelEnabled ? 1 : 0, $0.notchOpenDelay, $0.theme.panelWidth, $0.notchOpenMode == .click ? 1 : 0] }
             .removeDuplicates()
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.rebuild() }
+            .sink { [weak self] _ in self?.scheduleRebuild() }
             .store(in: &cancellables)
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { () -> Void in self?.rebuild() }
+            // Fires on wake, Night Shift, display changes... Rebuilding each time closed an
+            // open panel for nothing, so rebuild only when the notch screen really changed.
+            MainActor.assumeIsolated { () -> Void in
+                guard let self else { return }
+                if self.currentScreenKey() != self.builtScreenKey { self.scheduleRebuild() }
+            }
         }
+    }
+
+    private var rebuildTask: Task<Void, Never>?
+    private var builtScreenKey: String?
+
+    /// Dragging the delay or width slider changed the settings many times a second;
+    /// rebuild once, when it settles. (The very first build happens at once.)
+    private func scheduleRebuild() {
+        rebuildTask?.cancel()
+        let first = builtScreenKey == nil
+        rebuildTask = Task { [weak self] in
+            if !first { try? await Task.sleep(for: .milliseconds(250)) }
+            guard !Task.isCancelled, let self else { return }
+            self.rebuild()
+        }
+    }
+
+    private func currentScreenKey() -> String {
+        guard let s = notchScreen() else { return "none" }
+        return "\(s.frame)|\(s.safeAreaInsets.top)"
     }
 
     /// Pinned stays open whatever the pointer does, until `close()`.
     private var pinned = false
 
-    func open(pinned: Bool = false) { self.pinned = pinned; tracker.force(.open); setOpen(true) }
+    /// Whether there's a notch panel to open (a notch screen, and the panel turned on).
+    var isAvailable: Bool { window != nil }
+
+    func open(pinned: Bool = false) {
+        // No window (no notch, or the panel is off): opening would only leave "open" and
+        // "pinned" stuck, which later stops hover from working.
+        guard window != nil else { return }
+        self.pinned = pinned; tracker.force(.open); setOpen(true)
+    }
     func close() { pinned = false; tracker.force(.closed); setOpen(false) }
 
     // MARK: Building
@@ -70,6 +103,7 @@ final class NotchController: ObservableObject {
 
     private func rebuild() {
         teardown()
+        builtScreenKey = currentScreenKey()
         let settings = AppModel.shared.settings
         guard settings.notchPanelEnabled, let screen = notchScreen() else { return }
         geometry = NotchGeometry.make(screen: screen.frame,
@@ -181,6 +215,10 @@ final class NotchController: ObservableObject {
     private func teardown() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
+        // A rebuild (screen or settings change) starts closed and unpinned; a pin left over
+        // would make the new panel ignore hover until something closed it.
+        pinned = false
+        unmountTask?.cancel()
         shrinkTask?.cancel()
         timer?.invalidate()
         timer = nil
@@ -252,7 +290,9 @@ final class NotchController: ObservableObject {
 
     func forceClick() {
         let model = AppModel.shared
-        guard isOpen, model.currentPage == "overview", !model.editingHome else { return }
+        // Only the Glass List home has an edit mode to show.
+        guard isOpen, model.currentPage == "overview", !model.editingHome,
+              model.settings.panelStyle == .glassList else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { model.editingHome = true }
     }
