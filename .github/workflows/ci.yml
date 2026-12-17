@@ -61,6 +61,12 @@ jobs:
         # Ad-hoc: the runner service has no access to the login keychain (errSecInternalComponent).
         run: CODESIGN_IDENTITY=- BUILD_NUMBER=${{ github.run_number }} ./scripts/build-app.sh
 
+      - name: App icon is in the bundle and macOS can read it
+        run: |
+          ICON=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" build/Mantle.app/Contents/Info.plist)
+          test -f "build/Mantle.app/Contents/Resources/$ICON.icns"
+          sips -g pixelWidth "build/Mantle.app/Contents/Resources/$ICON.icns" | grep -q pixelWidth
+
       - name: Smoke test (launch the app and make sure it stays up)
         if: inputs.gui_checks
         run: |

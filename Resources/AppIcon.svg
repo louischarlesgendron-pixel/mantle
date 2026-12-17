@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<defs>
+<linearGradient id="a2bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7FD3FF"/><stop offset="1" stop-color="#2F6BFF"/></linearGradient>
+<linearGradient id="a2body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3B3F63"/><stop offset="1" stop-color="#23264A"/></linearGradient>
+<linearGradient id="a2gl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+</defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#a2bg)"/>
+<circle cx="240" cy="270" r="16" fill="#fff" opacity=".5"/><circle cx="784" cy="270" r="16" fill="#fff" opacity=".5"/>
+<circle cx="230" cy="770" r="20" fill="#fff" opacity=".35"/><circle cx="794" cy="770" r="20" fill="#fff" opacity=".35"/>
+<g id="manta" transform="translate(0 -40)">
+<path d="M512 330 C 600 330 650 390 700 430 C 770 485 840 500 860 560 C 790 590 720 560 660 600 C 620 680 570 720 512 720 C 454 720 404 680 364 600 C 304 560 234 590 164 560 C 184 500 254 485 324 430 C 374 390 424 330 512 330 Z" fill="url(#a2body)"/>
+<path d="M512 470 C 580 470 620 520 620 590 C 620 650 570 690 512 690 C 454 690 404 650 404 590 C 404 520 444 470 512 470 Z" fill="#F4F0FF"/>
+<path d="M512 720 C 512 750 532 770 512 795" stroke="#23264A" stroke-width="16" fill="none" stroke-linecap="round"/>
+<ellipse cx="455" cy="430" rx="34" ry="40" fill="#fff"/><ellipse cx="569" cy="430" rx="34" ry="40" fill="#fff"/>
+<circle cx="455" cy="438" r="20" fill="#1A1B33"/><circle cx="569" cy="438" r="20" fill="#1A1B33"/>
+<circle cx="463" cy="428" r="7" fill="#fff"/><circle cx="577" cy="428" r="7" fill="#fff"/>
+<ellipse cx="420" cy="500" rx="26" ry="14" fill="#FF8FB1" opacity=".75"/><ellipse cx="604" cy="500" rx="26" ry="14" fill="#FF8FB1" opacity=".75"/>
+<path d="M488 520 Q512 545 536 520" stroke="#23264A" stroke-width="10" fill="none" stroke-linecap="round"/>
+</g>
+<path d="M100 285 Q100 100 285 100 L739 100 Q924 100 924 285 L924 420 Q512 330 100 420 Z" fill="url(#a2gl)" opacity=".5"/>
+<metadata></metadata></svg>
