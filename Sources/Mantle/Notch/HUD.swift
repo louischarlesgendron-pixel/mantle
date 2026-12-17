@@ -140,10 +140,11 @@ final class HUDController: ObservableObject {
         if !over { scheduleHide() } // the countdown starts again once the pointer leaves
     }
 
-    /// Room around the widest notice for its shadow and the hover zoom. Anything drawn past
-    /// the window's edge is cut off in a straight line, which showed as hard rectangular edges
-    /// around the glass. (The notice itself is capped at `maxNoticeWidth`.)
-    private static let size = CGSize(width: 540, height: 170)
+    // Roomy on purpose: the capsule grows 8% on hover and casts a soft shadow. In a tighter
+    // window both were cut off at the window's straight edges, which showed as a glossy
+    // rectangle around the notice.
+    private static let size = CGSize(width: 560, height: 180)
+    /// Very long notices are capped (and truncated) so they always fit the window above.
     static let maxNoticeWidth: CGFloat = 440
 
     /// The notice's measured size, so hover tracking matches what's drawn.
@@ -210,8 +211,6 @@ private struct HUDView: View {
                     }
                 }
                 .padding(.leading, 8).padding(.trailing, 18).padding(.vertical, 8)
-                .frame(maxWidth: HUDController.maxNoticeWidth)
-                .fixedSize(horizontal: false, vertical: true)
                 .background {
                     GeometryReader { g in
                         Color.clear.onAppear { hud.noticeSize = g.size }
@@ -224,11 +223,14 @@ private struct HUDView: View {
                 }
                 .contentShape(Capsule(style: .continuous))
                 .onTapGesture { hud.activate() }
-                .shadow(color: .black.opacity(hud.hovered ? 0.28 : 0.18), radius: hud.hovered ? 20 : 14, y: hud.hovered ? 9 : 6)
+                .modifier(HUDShadow(hovered: hud.hovered))
                 .scaleEffect(hud.hovered ? 1.08 : 1, anchor: .top)
                 .scaleEffect(hud.visible ? 1 : 0.4, anchor: .top)
                 .offset(y: hud.visible ? 0 : -30)
                 .opacity(hud.visible ? 1 : 0)
+                // Caps very long notices (their text truncates) while short ones still hug
+                // their text: the cap only limits the width offered to the capsule.
+                .frame(maxWidth: HUDController.maxNoticeWidth)
                 .padding(.top, hud.notchHeight + 8)
                 .id(m.id)
             }
@@ -250,5 +252,28 @@ private struct HUDView: View {
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(m.tint ?? theme.accentColor))
         }
+    }
+}
+
+/// A drop shadow for the notice, only where it helps. Liquid Glass (macOS 26) draws its own
+/// depth, and a SwiftUI shadow on a glass view is computed from the glass's rectangular
+/// backing layer: it showed as a glossy rectangle around the capsule.
+private struct HUDShadow: ViewModifier {
+    var hovered: Bool
+
+    func body(content: Content) -> some View {
+        if usesNativeGlass {
+            content
+        } else {
+            content.shadow(color: .black.opacity(hovered ? 0.28 : 0.18), radius: hovered ? 20 : 14, y: hovered ? 9 : 6)
+        }
+    }
+
+    private var usesNativeGlass: Bool {
+        #if compiler(>=6.2)
+        if PreviewRenderer.isRendering { return false }
+        if #available(macOS 26.0, *) { return true }
+        #endif
+        return false
     }
 }
