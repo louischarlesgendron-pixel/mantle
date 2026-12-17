@@ -17,23 +17,41 @@ final class MixerTests: XCTestCase {
             P(objectID: 5, pid: 401, bundleID: "com.apple.WebKit.WebContent", isPlaying: false),
             P(objectID: 6, pid: 300, bundleID: "app.mantle", isPlaying: true),
             P(objectID: 7, pid: 500, bundleID: nil, isPlaying: true),
-            P(objectID: 8, pid: 600, bundleID: "org.mozilla.firefox", isPlaying: false),
+            P(objectID: 8, pid: 600, bundleID: "org.mozilla.firefox", isPlaying: true),
         ]
         let rows = MixerGrouping.group(procs, apps: apps, ownBundleID: "app.mantle")
-        XCTAssertEqual(rows.map(\.name), ["Google Chrome", "Web pages", "Firefox", "Spotify"])
-        let chrome = rows[0]
+        XCTAssertEqual(rows.map(\.name), ["Firefox", "Google Chrome", "Web pages", "Spotify"])
+        let chrome = rows[1]
         XCTAssertEqual(chrome.processObjectIDs, [1, 2])
         XCTAssertEqual(chrome.appPID, 100)
         XCTAssertTrue(chrome.isPlaying)
-        XCTAssertEqual(rows[1].processObjectIDs, [4, 5])
-        XCTAssertNil(rows[1].appPID)
+        XCTAssertEqual(rows[2].processObjectIDs, [4, 5])
+        XCTAssertNil(rows[2].appPID)
     }
 
     func testPrefixMatchNeedsADot() {
         let apps = [A(bundleID: "com.foo", name: "Foo", pid: 1)]
-        let rows = MixerGrouping.group([P(objectID: 1, pid: 9, bundleID: "com.foobar", isPlaying: false)],
+        let rows = MixerGrouping.group([P(objectID: 1, pid: 9, bundleID: "com.foobar", isPlaying: true)],
                                        apps: apps, ownBundleID: nil)
         XCTAssertEqual(rows.first?.id, "com.foobar")
+    }
+
+    /// Daemons and agents that only hold an audio connection stay out of the list; their
+    /// helpers join the real app; a blank agent name falls back to the bundle ID.
+    func testHidesSilentBackgroundProcesses() {
+        let apps = [A(bundleID: "com.google.Chrome", name: "Google Chrome", pid: 100),
+                    A(bundleID: "com.google.Chrome.helper", name: "Google Chrome Helper (Aperitif)", pid: 101, isRegular: false),
+                    A(bundleID: "com.apple.controlcenter", name: "Control Centre", pid: 50, isRegular: false),
+                    A(bundleID: "com.apple.MediaRemoteUIService", name: "\u{200E}", pid: 51, isRegular: false)]
+        let procs = [
+            P(objectID: 1, pid: 101, bundleID: "com.google.Chrome.helper", isPlaying: false),
+            P(objectID: 2, pid: 50, bundleID: "com.apple.controlcenter", isPlaying: false),
+            P(objectID: 3, pid: 700, bundleID: "com.apple.assistantd", isPlaying: false),
+            P(objectID: 4, pid: 51, bundleID: "com.apple.MediaRemoteUIService", isPlaying: true),
+        ]
+        let rows = MixerGrouping.group(procs, apps: apps, ownBundleID: nil)
+        XCTAssertEqual(rows.map(\.name), ["MediaRemoteUIService", "Google Chrome"])
+        XCTAssertEqual(rows[1].processObjectIDs, [1])
     }
 
     func testLevels() {

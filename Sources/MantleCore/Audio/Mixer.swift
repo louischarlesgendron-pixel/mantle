@@ -31,37 +31,45 @@ public struct MixerApp: Identifiable, Equatable, Sendable {
 public enum MixerGrouping {
     public static let webContentID = "com.apple.WebKit"
 
-    /// A running app: bundle ID, name and pid.
+    /// A running app: bundle ID, name and pid. `isRegular` is false for helpers, agents and
+    /// daemons (anything without a Dock icon).
     public struct RunningApp: Equatable, Sendable {
         public var bundleID: String
         public var name: String
         public var pid: Int32
-        public init(bundleID: String, name: String, pid: Int32) { self.bundleID = bundleID; self.name = name; self.pid = pid }
+        public var isRegular: Bool
+        public init(bundleID: String, name: String, pid: Int32, isRegular: Bool = true) {
+            self.bundleID = bundleID; self.name = name; self.pid = pid; self.isRegular = isRegular
+        }
     }
 
     /// Groups audio processes under the app they belong to. A helper whose bundle ID starts
     /// with an app's ID ("com.google.Chrome.helper") joins that app; WebKit processes form
-    /// one "Web pages" row; anything else unknown keeps its own row. Mantle never lists itself.
-    /// Rows that are playing come first, then by name.
+    /// one "Web pages" row. Any other background process (a daemon such as assistantd, an
+    /// agent such as Control Center) only gets a row while it is playing, so the list isn't
+    /// full of system services that merely opened an audio connection. Mantle never lists
+    /// itself. Rows that are playing come first, then by name.
     public static func group(_ processes: [AudioProcessInfo], apps: [RunningApp], ownBundleID: String?) -> [MixerApp] {
         let byPID = Dictionary(apps.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
-        // Longest IDs first, so "com.foo.app.pro" beats "com.foo.app".
-        let byID = apps.sorted { $0.bundleID.count > $1.bundleID.count }
+        // Longest IDs first, so "com.foo.app.pro" beats "com.foo.app". Only real apps adopt helpers.
+        let byID = apps.filter(\.isRegular).sorted { $0.bundleID.count > $1.bundleID.count }
         var rows: [String: MixerApp] = [:]
         var order: [String] = []
 
         for p in processes {
             let key: String, name: String, appPID: Int32?
-            if let app = byPID[p.pid] {
-                (key, name, appPID) = (app.bundleID, app.name, app.pid)
-            } else if let bid = p.bundleID, bid.hasPrefix(webContentID) {
+            let running = byPID[p.pid]
+            let bid = p.bundleID ?? running?.bundleID
+            if let app = running, app.isRegular {
+                (key, name, appPID) = (app.bundleID, displayName(app.name, bundleID: app.bundleID), app.pid)
+            } else if let bid, bid.hasPrefix(webContentID) {
                 (key, name, appPID) = (webContentID, "Web pages", nil)
-            } else if let bid = p.bundleID, let parent = byID.first(where: { bid.hasPrefix($0.bundleID + ".") }) {
-                (key, name, appPID) = (parent.bundleID, parent.name, parent.pid)
-            } else if let bid = p.bundleID, !bid.isEmpty {
-                (key, name, appPID) = (bid, prettyName(bid), nil)
+            } else if let bid, let parent = byID.first(where: { bid.hasPrefix($0.bundleID + ".") }) {
+                (key, name, appPID) = (parent.bundleID, displayName(parent.name, bundleID: parent.bundleID), parent.pid)
+            } else if let bid, !bid.isEmpty, p.isPlaying || rows[bid] != nil {
+                (key, name, appPID) = (bid, displayName(running?.name, bundleID: bid), nil)
             } else {
-                continue // no way to name it, and nothing a person would recognise
+                continue // a silent background process, or nothing a person would recognise
             }
             if key == ownBundleID { continue }
             if rows[key] == nil {
@@ -75,6 +83,14 @@ public enum MixerGrouping {
         return order.compactMap { rows[$0] }.sorted {
             $0.isPlaying != $1.isPlaying ? $0.isPlaying : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
+    }
+
+    /// The app's own name, unless it is blank or only invisible marks (some system agents
+    /// report "\u{200E}"); then a name made from the bundle ID.
+    static func displayName(_ name: String?, bundleID: String) -> String {
+        let invisible = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{200E}\u{200F}\u{200B}\u{FEFF}"))
+        let clean = (name ?? "").trimmingCharacters(in: invisible)
+        return clean.isEmpty ? prettyName(bundleID) : clean
     }
 
     /// "com.apple.Music" → "Music", "org.mozilla.firefox" → "Firefox".

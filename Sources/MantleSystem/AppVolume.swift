@@ -78,7 +78,8 @@ public enum AudioProcesses {
     public static func runningApps() -> [MixerGrouping.RunningApp] {
         NSWorkspace.shared.runningApplications.compactMap { app in
             guard let id = app.bundleIdentifier else { return nil }
-            return MixerGrouping.RunningApp(bundleID: id, name: app.localizedName ?? id, pid: app.processIdentifier)
+            return MixerGrouping.RunningApp(bundleID: id, name: app.localizedName ?? id, pid: app.processIdentifier,
+                                            isRegular: app.activationPolicy == .regular)
         }
     }
 }
