@@ -168,7 +168,7 @@ enum DebugHooks {
         case "mixer-set":
             if parts.count > 2, let v = Double(parts[2]), let a = model.mixer.apps.first(where: { $0.id == parts[1] }) { model.mixer.setLevel(v, for: a) }
         case "dump": dump()
-        default: break
+        default: DevToolsDebug.handle(command)
         }
     }
 
@@ -176,7 +176,7 @@ enum DebugHooks {
         guard let path = ProcessInfo.processInfo.environment["MANTLE_DEBUG_OUT"] else { return }
         let model = AppModel.shared
         let top = model.activityRanking.top(model.processes, limit: 5)
-        let state: [String: Any] = [
+        var state: [String: Any] = [
             "notchOpen": NotchController.shared.isOpen,
             "mounted": NotchController.shared.contentMounted,
             "polling": NotchController.shared.isPolling,
@@ -217,6 +217,7 @@ enum DebugHooks {
             "appVolumes": model.settings.appVolumes,
             "updateState": String(describing: model.updateState),
         ]
+        state.merge(DevToolsDebug.state()) { a, _ in a }
         if let data = try? JSONSerialization.data(withJSONObject: state, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: URL(fileURLWithPath: path))
         }

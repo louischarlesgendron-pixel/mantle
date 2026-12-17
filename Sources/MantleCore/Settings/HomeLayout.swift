@@ -11,6 +11,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
     case screenshot, copyText, scanQR
     case snippets, shelf
     case speedTest, ejectDisks, mixer
+    case ports, cleanup
 
     public var id: String { rawValue }
 
@@ -53,6 +54,8 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .speedTest: return "Speed test"
         case .ejectDisks: return "Eject disks"
         case .mixer: return "Volume mixer"
+        case .ports: return "Ports"
+        case .cleanup: return "Clean up"
         }
     }
 
@@ -84,6 +87,8 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .speedTest: return "speedometer"
         case .ejectDisks: return "eject.fill"
         case .mixer: return "slider.vertical.3"
+        case .ports: return "server.rack"
+        case .cleanup: return "internaldrive"
         }
     }
 
@@ -101,7 +106,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .cleanLink: return .cleanURL
         case .darkMode, .desktopIcons, .lock, .sleepDisplay: return .toggles
         case .nowPlaying, .sound, .display, .timer, .screenshot, .copyText, .scanQR, .snippets, .shelf,
-             .speedTest, .ejectDisks, .mixer: return nil
+             .speedTest, .ejectDisks, .mixer, .ports, .cleanup: return nil
         }
     }
 }
@@ -117,7 +122,7 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         .colors, .notes, .timer, .quitApps,
         .darkMode, .lock, .sleepDisplay, .cleanLink,
         .screenshot, .copyText, .scanQR,
-        .snippets, .shelf, .speedTest, .ejectDisks,
+        .snippets, .shelf, .speedTest, .ejectDisks, .ports, .cleanup,
         .mixer,
         .fans,
     ])

@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 import MantleCore
+import MantleSystem
 
 // MARK: Snippets
 
@@ -103,6 +104,7 @@ struct SnippetsPage: View {
 /// Drop files here to keep them handy; drag them back out into any app. Click to open.
 struct ShelfPage: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var convert = ConvertModel.shared
     @Environment(\.theme) private var theme
     @State private var targeted = false
 
@@ -110,7 +112,12 @@ struct ShelfPage: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            dropZone
+            HStack(spacing: 8) {
+                dropZone
+                ConvertDropZone()
+            }
+            if !convert.pending.isEmpty { ConvertPanel() }
+            ConvertJobsList()
             if !model.shelf.items.isEmpty {
                 LazyVGrid(columns: columns, spacing: 8) {
                     ForEach(model.shelf.items) { item in fileCell(item) }
@@ -134,10 +141,10 @@ struct ShelfPage: View {
         VStack(spacing: 6) {
             Image(systemName: targeted ? "tray.and.arrow.down.fill" : "tray.and.arrow.down")
                 .font(.system(size: 24)).foregroundStyle(targeted ? theme.accentColor : .secondary)
-            Text(model.shelf.items.isEmpty ? "Drop files here to keep them handy" : "Drop more files")
+            Text(model.shelf.items.isEmpty ? "Drop to keep handy" : "Drop more files")
                 .font(theme.font(0.9, weight: .medium))
-            Text("They stay where they are; the shelf just keeps them close.")
-                .font(theme.font(0.75)).foregroundStyle(.secondary)
+            Text("Files stay where they are")
+                .font(theme.font(0.72)).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 18)
         .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
@@ -164,6 +171,14 @@ struct ShelfPage: View {
             }
             .buttonStyle(.borderless).padding(3).help("Remove from shelf")
         }
+        .overlay(alignment: .topLeading) {
+            if ConvertModel.canConvert(item.url) {
+                Button { withAnimation(.snappy) { convert.begin([item.url]) } } label: {
+                    Image(systemName: "arrow.triangle.2.circlepath.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless).padding(3).help("Convert…")
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { NSWorkspace.shared.open(item.url) }
         .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
@@ -171,6 +186,14 @@ struct ShelfPage: View {
         .contextMenu {
             Button("Open") { NSWorkspace.shared.open(item.url) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+            let targets = FileConverter.options(for: item.url)
+            if !targets.isEmpty {
+                Menu("Convert to") {
+                    ForEach(targets) { t in Button(t.title) { ConvertModel.shared.quick(item.url, to: t) } }
+                    Divider()
+                    Button("More Options…") { convert.begin([item.url]) }
+                }
+            }
             Button("Remove from Shelf") { model.mutateShelf { $0.remove(item.id) } }
         }
     }
@@ -183,12 +206,8 @@ struct ShelfDrop: ViewModifier {
 
     func body(content: Content) -> some View {
         content.onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-            for p in providers {
-                _ = p.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url else { return }
-                    Task { @MainActor in model.addToShelf([url]) }
-                }
-            }
+            // Collect every file first, so dropping 3 files says "3 files", not "1 file" three times.
+            loadFileURLs(providers) { urls in model.addToShelf(urls) }
             return true
         }
     }

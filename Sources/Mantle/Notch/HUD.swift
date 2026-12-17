@@ -251,7 +251,8 @@ private struct HUDView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(m.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                         if let d = m.detail {
-                            Text(d).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
+                            // Monospaced for color codes; plain text reads better elsewhere.
+                            Text(d).font(.system(size: 12, design: m.swatch != nil ? .monospaced : .default)).foregroundStyle(.secondary).lineLimit(1)
                         }
                         if let hint = m.actionHint {
                             // Readable on any glass: plain text, brighter and underlined while hovered.

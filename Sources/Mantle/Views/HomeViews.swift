@@ -4,7 +4,7 @@ import MantleSystem
 
 /// The pages you can open from a home screen.
 enum PanelPage: String, Hashable, CaseIterable, Identifiable {
-    case overview, system, activity, colors, timer, fans, clipboard, windows, notes, snippets, shelf, mixer, tools
+    case overview, system, activity, colors, timer, fans, clipboard, windows, notes, snippets, shelf, ports, cleanup, mixer, tools
 
     var id: String { rawValue }
 
@@ -21,6 +21,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .notes: return "Notes"
         case .snippets: return "Snippets"
         case .shelf: return "File Shelf"
+        case .ports: return "Ports"
+        case .cleanup: return "Disk Cleanup"
         case .mixer: return "Volume Mixer"
         case .tools: return "More Tools"
         }
@@ -39,6 +41,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .notes: return "note.text"
         case .snippets: return "text.quote"
         case .shelf: return "tray.full"
+        case .ports: return "server.rack"
+        case .cleanup: return "internaldrive"
         case .mixer: return "slider.vertical.3"
         case .tools: return "wrench.and.screwdriver"
         }
@@ -47,7 +51,7 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
     /// The feature that has to be on for this page to exist.
     var feature: FeatureID? {
         switch self {
-        case .overview, .tools, .snippets, .shelf, .mixer: return nil
+        case .overview, .tools, .snippets, .shelf, .ports, .cleanup, .mixer: return nil
         case .system, .activity: return .system
         case .colors: return .colorPicker
         case .timer: return .toggles
@@ -72,6 +76,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .notes: ScratchpadPage()
         case .snippets: SnippetsPage()
         case .shelf: ShelfPage()
+        case .ports: PortsPage()
+        case .cleanup: CleanupPage()
         case .mixer: MixerPage()
         case .tools: ToolsPage()
         }
@@ -270,11 +276,12 @@ struct IslandHome: View {
     private var tabs: some View {
         let f = HomeFacts(model: model)
         let pages = PanelPage.allCases.filter { $0.feature.map(f.on) ?? true }
-        return HStack(spacing: 4) {
+        let crowded = pages.count > 11
+        return HStack(spacing: crowded ? 1 : 4) {
             ForEach(pages) { p in
                 Button { tab = p } label: {
                     Image(systemName: p.symbol)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: crowded ? 11 : 13, weight: .semibold))
                         .foregroundStyle(tab == p ? .white : .secondary)
                         .frame(maxWidth: .infinity, minHeight: 30)
                         .background(Capsule().fill(tab == p ? theme.accentColor : .clear))
@@ -570,6 +577,8 @@ struct GlassListHome: View {
         case .copyText: t = Tool(w.symbol, w.title) { model.capture(.text) }
         case .scanQR: t = Tool(w.symbol, w.title) { model.capture(.qr) }
         case .snippets: t = Tool(w.symbol, w.title) { open(.snippets) }
+        case .ports: t = Tool(w.symbol, w.title) { open(.ports) }
+        case .cleanup: t = Tool(w.symbol, w.title) { open(.cleanup) }
         case .shelf:
             // Files can be dropped right on the tile, without opening the shelf.
             let n = model.shelf.items.count
