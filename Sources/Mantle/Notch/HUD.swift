@@ -125,8 +125,8 @@ final class HUDController: ObservableObject {
     var capsuleFrame: CGRect {
         guard let w = window else { return .zero }
         let f = w.frame
-        let w = Self.maxCapsuleWidth
-        return CGRect(x: f.midX - w / 2, y: f.maxY - notchHeight - 8 - 72, width: w, height: 72)
+        let width = Self.maxCapsuleWidth
+        return CGRect(x: f.midX - width / 2, y: f.maxY - notchHeight - 8 - 72, width: width, height: 72)
     }
 
     private func trackHover() {
