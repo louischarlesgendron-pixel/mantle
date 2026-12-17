@@ -23,6 +23,15 @@ if [[ ! -f "$SRC" ]]; then
   exit 1
 fi
 
+TEAM="$(codesign -dv "$SRC" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+if [[ -z "$TEAM" || "$TEAM" == "not set" ]]; then
+  echo "The helper is not signed with an Apple Development certificate (ad-hoc build)." >&2
+  echo "It only trusts Mantle signed by the same developer team, so it would refuse every request." >&2
+  echo "Build on a Mac with your Apple Development certificate in the keychain, then run this again." >&2
+  exit 1
+fi
+echo "==> Helper will only accept Mantle signed by team $TEAM."
+
 launchctl bootout "system/$LABEL" 2>/dev/null || true
 
 mkdir -p /Library/PrivilegedHelperTools
