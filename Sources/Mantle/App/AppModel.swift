@@ -84,6 +84,8 @@ final class AppModel: ObservableObject {
     @Published var countdown = CountdownTimer()
     /// Panel edit mode (adding, removing and moving home widgets).
     @Published var editingHome = false
+    /// A widget just added in edit mode: the panel scrolls to it and it glows briefly.
+    @Published var homeHighlight: HomeWidget?
     @Published var selectedFeature: FeatureID = .system
 
     // MARK: Services

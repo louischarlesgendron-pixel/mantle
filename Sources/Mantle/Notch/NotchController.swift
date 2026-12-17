@@ -215,8 +215,10 @@ final class NotchController: ObservableObject {
         if let m = NSEvent.addLocalMonitorForEvents(matching: [.keyDown], handler: { [weak self] event in
             guard event.keyCode == 53, event.window is NotchWindow else { return event }
             MainActor.assumeIsolated { () -> Void in
-                // Esc steps back out of a page first, then closes.
-                if AppModel.shared.currentPage != "overview" {
+                // Esc leaves edit mode first, then steps back out of a page, then closes.
+                if AppModel.shared.editingHome {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { AppModel.shared.editingHome = false }
+                } else if AppModel.shared.currentPage != "overview" {
                     NotificationCenter.default.post(name: .mantleGoBack, object: nil)
                 } else {
                     self?.close()
@@ -302,14 +304,7 @@ final class NotchController: ObservableObject {
         setOpen(true)
     }
 
-    func forceClick() {
-        let model = AppModel.shared
-        // Only the Glass List home has an edit mode to show.
-        guard isOpen, model.currentPage == "overview", !model.editingHome,
-              model.settings.panelStyle == .glassList else { return }
-        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { model.editingHome = true }
-    }
+    func forceClick() { if isOpen { HoldToEdit.startEditing() } }
 
     private func poll() {
         guard let geometry, !pinned else { return updateTimer() }

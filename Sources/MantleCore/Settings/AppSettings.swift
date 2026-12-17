@@ -153,6 +153,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// Colors picked with the color picker, newest first.
     public var colorHistory = ColorHistory()
     public var homeLayout = HomeLayout.standard
+    /// The Control Center style's own home layout.
+    public var controlCenterLayout = HomeLayout.controlCenterStandard
     /// Look for new versions on GitHub about once a day.
     public var autoCheckUpdates: Bool = true
     public var lastUpdateCheck: Date? = nil
@@ -213,6 +215,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         notchOpenMode = v(.notchOpenMode, d.notchOpenMode)
         colorHistory = v(.colorHistory, d.colorHistory)
         homeLayout = v(.homeLayout, d.homeLayout)
+        let cc = v(.controlCenterLayout, d.controlCenterLayout)
+        controlCenterLayout = cc.kind == .controlCenter ? cc : d.controlCenterLayout
         autoCheckUpdates = v(.autoCheckUpdates, d.autoCheckUpdates)
         lastUpdateCheck = (try? c.decodeIfPresent(Date.self, forKey: .lastUpdateCheck)) ?? nil
         skippedVersion = (try? c.decodeIfPresent(String.self, forKey: .skippedVersion)) ?? nil
@@ -262,4 +266,20 @@ public enum NotchOpenMode: String, Codable, CaseIterable, Identifiable, Sendable
 
     public var id: String { rawValue }
     public var title: String { self == .hover ? "Hover over the notch" : "Click the notch" }
+}
+
+public extension AppSettings {
+    /// The home layout a style shows and edits. Glass List and Control Center each keep their own.
+    static func layoutPath(for style: PanelStyle) -> WritableKeyPath<AppSettings, HomeLayout> {
+        style == .controlCenter ? \AppSettings.controlCenterLayout : \AppSettings.homeLayout
+    }
+
+    /// Whether a style's home can be edited (add, remove, move).
+    static func homeIsEditable(_ style: PanelStyle) -> Bool { style == .glassList || style == .controlCenter }
+
+    /// The layout of the style in use.
+    var activeHomeLayout: HomeLayout {
+        get { self[keyPath: Self.layoutPath(for: panelStyle)] }
+        set { self[keyPath: Self.layoutPath(for: panelStyle)] = newValue }
+    }
 }

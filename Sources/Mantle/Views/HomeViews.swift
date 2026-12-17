@@ -127,80 +127,166 @@ struct HomeFacts {
 
 // MARK: - Control Center
 
-/// Glass tiles laid out the way Control Center does it: features as pills on the left,
-/// live numbers on the right, one-tap switches in a row of circles, and details on tap.
+/// Glass tiles laid out the way Control Center does it: features as pills beside live modules,
+/// one-tap switches as a row of circles, details on tap. Editable like iOS: hold a tile (or
+/// click the grid button by Settings) to make everything wiggle, then remove, add or drag.
 struct ControlCenterHome: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
     var open: (PanelPage) -> Void
     private let gap: CGFloat = 10
-    @State private var frames: [HomeWidget: CGRect] = [:]
-    @State private var dragging: HomeWidget?
-    @State private var pointer: CGPoint = .zero
-    @State private var grab: CGSize = .zero
-    @State private var lastSwap = Date.distantPast
+    @State private var drag = HomeDragState()
 
     var body: some View {
         let f = HomeFacts(model: model)
+        let shown = model.settings.controlCenterLayout.items.filter { w in w.feature.map(f.on) ?? true }
+        let rows = HomeLayout.controlCenterRows(for: shown)
+        // With more than one row of buttons they line up in a grid; a single row spreads out.
+        let gridButtons = rows.filter { if case .tiles = $0 { return true } else { return false } }.count > 1
         VStack(spacing: gap) {
-            HStack(alignment: .top, spacing: gap) {
-                VStack(spacing: gap) {
-                    if f.on(.keepAwake) {
-                        FeaturePill(symbol: model.keepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer",
-                                    title: "Keep Awake", subtitle: f.keepAwakeSubtitle, isOn: model.keepAwakeActive,
-                                    act: f.toggleKeepAwake, open: { open(.tools) })
-                    }
-                    if f.on(.clipboard) {
-                        FeaturePill(symbol: "doc.on.clipboard", title: "Clipboard", subtitle: f.lastClip,
-                                    open: { open(.clipboard) })
-                    }
-                    if f.on(.windows) {
-                        FeaturePill(symbol: "rectangle.split.2x1", title: "Windows", subtitle: f.windowsSubtitle,
-                                    open: { open(.windows) })
-                    }
-                }
-                if f.on(.system) {
-                    InfoModule(title: "System", symbol: "cpu", open: { open(.system) }) {
-                        systemGauges(f)
-                    }
-                }
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                rowView(row, f, gridButtons: gridButtons)
+                    .zIndex(drag.dragging.map { row.widgets.contains($0) } == true ? 10 : 0)
             }
-            .fixedSize(horizontal: false, vertical: true)
-
-            switchesRow(f)
-
-            HStack(alignment: .top, spacing: gap) {
-                if f.on(.fans) {
-                    InfoModule(title: "Fans", symbol: "fan", open: { open(.fans) }) {
-                        bigNumber(f.fanRPM.map { "\(Int($0))" } ?? "–", unit: "rpm")
-                        Text(fanModeName).font(theme.font(0.78)).foregroundStyle(.secondary)
-                    }
-                }
-                if f.on(.system) {
-                    InfoModule(title: "Network", symbol: "network", open: { open(.system) }) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Label(Format.rate(model.network.inPerSecond), systemImage: "arrow.down")
-                            Label(Format.rate(model.network.outPerSecond), systemImage: "arrow.up")
-                                .foregroundStyle(.secondary)
-                        }
-                        .font(theme.font(0.85, weight: .medium)).monospacedDigit().lineLimit(1)
-                    }
-                }
+            if shown.isEmpty && !model.editingHome {
+                Text("Nothing on Home. Click the grid button at the top to add controls.")
+                    .font(theme.font(0.85)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 24)
             }
-            .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: gap) {
-                if f.on(.scratchpad) {
-                    FeaturePill(symbol: "note.text", title: "Notes", subtitle: f.noteSubtitle, open: { open(.notes) })
-                }
-                FeaturePill(symbol: "square.grid.3x3", title: "More Tools", subtitle: f.appsSubtitle,
-                            open: { open(.tools) })
-            }
+            if model.editingHome { HomeAddTray() }
         }
+        .modifier(HomeEditing(drag: $drag))
         .onAppear { model.refreshRunningApps() }
     }
 
-    private var fanModeName: String { model.settings.fanMode.name }
+    // MARK: Layout
+
+    private func editable<V: View>(_ w: HomeWidget, @ViewBuilder _ content: () -> V) -> some View {
+        EditableWidget(widget: w, drag: drag) { content() }
+    }
+
+    @ViewBuilder
+    private func rowView(_ row: HomeLayout.Row, _ f: HomeFacts, gridButtons: Bool) -> some View {
+        switch row {
+        case .pillsBesideCard(let pills, let card):
+            HStack(alignment: .top, spacing: gap) {
+                if !pills.isEmpty {
+                    VStack(spacing: gap) { ForEach(pills) { w in editable(w) { widget(w, f) } } }
+                        .frame(maxWidth: .infinity)
+                }
+                editable(card) { widget(card, f) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        case .cardBesidePills(let card, let pills):
+            HStack(alignment: .top, spacing: gap) {
+                editable(card) { widget(card, f) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: gap) { ForEach(pills) { w in editable(w) { widget(w, f) } } }
+                    .frame(maxWidth: .infinity)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        case .cards(let cards):
+            HStack(alignment: .top, spacing: gap) {
+                ForEach(cards) { w in editable(w) { widget(w, f) }.frame(maxWidth: .infinity, maxHeight: .infinity) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        case .pills(let pills):
+            HStack(spacing: gap) {
+                ForEach(pills) { w in editable(w) { widget(w, f) } }
+                if pills.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+            }
+        case .wide(let w):
+            editable(w) { widget(w, f) }
+        case .tiles(let buttons):
+            // Each button sits centered in an equal-width slot, edge to edge.
+            HStack(spacing: 0) {
+                ForEach(buttons) { w in editable(w) { roundButton(w) }.frame(maxWidth: .infinity) }
+                if gridButtons {
+                    ForEach(0..<(6 - buttons.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func widget(_ w: HomeWidget, _ f: HomeFacts) -> some View {
+        switch w {
+        case .keepAwake:
+            FeaturePill(symbol: model.keepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer",
+                        title: "Keep Awake", subtitle: f.keepAwakeSubtitle, isOn: model.keepAwakeActive,
+                        act: f.toggleKeepAwake, open: { open(.tools) })
+        case .clipboard:
+            FeaturePill(symbol: "doc.on.clipboard", title: "Clipboard", subtitle: f.lastClip, open: { open(.clipboard) })
+        case .windows:
+            FeaturePill(symbol: "rectangle.split.2x1", title: "Windows", subtitle: f.windowsSubtitle, open: { open(.windows) })
+        case .notes:
+            FeaturePill(symbol: "note.text", title: "Notes", subtitle: f.noteSubtitle, open: { open(.notes) })
+        case .moreTools:
+            FeaturePill(symbol: "square.grid.3x3", title: "More Tools", subtitle: f.appsSubtitle, open: { open(.tools) })
+        case .system:
+            InfoModule(title: "System", symbol: "cpu", open: { open(.system) }) { systemGauges(f) }
+        case .fans:
+            InfoModule(title: "Fans", symbol: "fan", open: { open(.fans) }) {
+                bigNumber(f.fanRPM.map { "\(Int($0))" } ?? "–", unit: "rpm")
+                Text(model.settings.fanMode.name).font(theme.font(0.78)).foregroundStyle(.secondary)
+            }
+        case .network:
+            InfoModule(title: "Network", symbol: "network", open: { open(.system) }) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(Format.rate(model.network.inPerSecond), systemImage: "arrow.down")
+                    Label(Format.rate(model.network.outPerSecond), systemImage: "arrow.up")
+                        .foregroundStyle(.secondary)
+                }
+                .font(theme.font(0.85, weight: .medium)).monospacedDigit().lineLimit(1)
+            }
+        case .nowPlaying: NowPlayingCard(controller: model.nowPlaying)
+        case .sound: SoundRow()
+        case .display: BrightnessRow()
+        case .mixer: MixerRow(mixer: model.mixer) { open(.mixer) }
+        default: roundButton(w)
+        }
+    }
+
+    /// A one-tap action as a round Control Center button.
+    @ViewBuilder
+    private func roundButton(_ w: HomeWidget) -> some View {
+        switch w {
+        case .darkMode: quick(.toggleDarkMode)
+        case .desktopIcons: quick(.toggleDesktopIcons)
+        case .lock: quick(.lockScreen)
+        case .sleepDisplay: quick(.sleepDisplay)
+        case .colors: RoundButton(symbol: "eyedropper", help: "Pick a color") { model.pickColor() }
+        case .cleanLink: RoundButton(symbol: "link", help: "Clean the link on the clipboard") { model.cleanClipboardLink() }
+        case .timer:
+            RoundButton(symbol: model.countdown.isActive ? "timer.circle.fill" : "timer", help: w.title,
+                        isOn: model.countdown.isActive) { open(.timer) }
+        case .quitApps: RoundButton(symbol: w.symbol, help: w.title) { open(.tools) }
+        case .activity: RoundButton(symbol: w.symbol, help: w.title) { open(.activity) }
+        case .screenshot: RoundButton(symbol: w.symbol, help: w.title) { model.capture(.screenshot) }
+        case .copyText: RoundButton(symbol: w.symbol, help: w.title) { model.capture(.text) }
+        case .scanQR: RoundButton(symbol: w.symbol, help: w.title) { model.capture(.qr) }
+        case .snippets: RoundButton(symbol: w.symbol, help: w.title) { open(.snippets) }
+        case .ports: RoundButton(symbol: w.symbol, help: w.title) { open(.ports) }
+        case .cleanup: RoundButton(symbol: w.symbol, help: w.title) { open(.cleanup) }
+        case .shelf:
+            // Files can be dropped right on the button, without opening the shelf.
+            let n = model.shelf.items.count
+            RoundButton(symbol: n > 0 ? "tray.full.fill" : "tray", help: n > 0 ? "File shelf (\(n))" : w.title,
+                        isOn: n > 0) { open(.shelf) }
+                .modifier(ShelfDrop(targeted: .constant(false)))
+        case .speedTest:
+            // Opens the System page, where the test shows its progress and results.
+            RoundButton(symbol: w.symbol, help: w.title) {
+                model.net.startSpeedTest()
+                open(.system)
+            }
+        case .ejectDisks: RoundButton(symbol: w.symbol, help: "Eject all disks") { model.net.ejectAll() }
+        default: RoundButton(symbol: w.symbol, help: w.title) {}
+        }
+    }
+
+    private func quick(_ a: QuickAction) -> some View {
+        RoundButton(symbol: a.symbol, help: a.title, isOn: a.isToggle && model.isOn(a)) { model.run(a) }
+    }
 
     private func bigNumber(_ value: String, unit: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -224,28 +310,6 @@ struct ControlCenterHome: View {
                           tint: b.percent <= 15 && !b.isPluggedIn ? .red : .green)
             } else if let d = model.disk {
                 MiniGauge(fraction: d.usedFraction, value: Format.percent(d.usedFraction), label: "Disk")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func switchesRow(_ f: HomeFacts) -> some View {
-        let actions: [QuickAction] = f.on(.toggles) ? [.toggleDarkMode, .toggleDesktopIcons, .lockScreen, .sleepDisplay] : []
-        if !actions.isEmpty || f.on(.colorPicker) || f.on(.cleanURL) {
-            // Buttons spread evenly edge to edge: each sits in an equal-width slot.
-            HStack(spacing: 0) {
-                ForEach(actions) { a in
-                    RoundButton(symbol: a.symbol, help: a.title, isOn: a.isToggle && model.isOn(a)) { model.run(a) }
-                        .frame(maxWidth: .infinity)
-                }
-                if f.on(.colorPicker) {
-                    RoundButton(symbol: "eyedropper", help: "Pick a color") { model.pickColor() }
-                        .frame(maxWidth: .infinity)
-                }
-                if f.on(.cleanURL) {
-                    RoundButton(symbol: "link", help: "Clean the link on the clipboard") { model.cleanClipboardLink() }
-                        .frame(maxWidth: .infinity)
-                }
             }
         }
     }
@@ -474,30 +538,19 @@ struct GlassListHome: View {
     @Environment(\.nativeLook) private var nativeLook
     var open: (PanelPage) -> Void
     private let gap: CGFloat = 10
-    @State private var frames: [HomeWidget: CGRect] = [:]
-    @State private var dragging: HomeWidget?
-    @State private var pointer: CGPoint = .zero
-    @State private var grab: CGSize = .zero
-    @State private var lastSwap = Date.distantPast
+    @State private var drag = HomeDragState()
 
     var body: some View {
         let f = HomeFacts(model: model)
-        let editing = model.editingHome
         let shown = model.settings.homeLayout.items.filter { w in w.feature.map(f.on) ?? true }
         VStack(spacing: gap) {
             ForEach(Array(HomeLayout.rows(for: shown).enumerated()), id: \.offset) { _, row in
-                rowView(row, f).zIndex(dragging.map { row.widgets.contains($0) } == true ? 10 : 0)
+                rowView(row, f).zIndex(drag.dragging.map { row.widgets.contains($0) } == true ? 10 : 0)
             }
-            if editing { addTray(f) }
+            if model.editingHome { HomeAddTray() }
             footer
         }
-        .contentShape(Rectangle())
-        .gesture(reorderGesture, including: editing ? .all : .subviews)
-        .coordinateSpace(name: "home")
-        .onPreferenceChange(HomeFrameKey.self) { frames = $0 }
-        .onChange(of: editing) { _, on in if !on { dragging = nil } }
-        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: model.settings.homeLayout)
-        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: editing)
+        .modifier(HomeEditing(drag: $drag))
     }
 
     // MARK: Layout
@@ -526,6 +579,11 @@ struct GlassListHome: View {
             HStack(spacing: gap) {
                 ForEach(pills) { w in editable(w) { widget(w, f) } }
                 if pills.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        case .cards(let cards):
+            HStack(alignment: .top, spacing: gap) {
+                ForEach(cards) { w in editable(w) { widget(w, f) }.frame(maxWidth: .infinity, maxHeight: .infinity) }
             }
             .fixedSize(horizontal: false, vertical: true)
         case .wide(let w):
@@ -601,114 +659,8 @@ struct GlassListHome: View {
 
     // MARK: Editing
 
-    /// In edit mode a widget wiggles, shows a remove badge, and follows the pointer while it is
-    /// dragged (see `reorderGesture`). Its own buttons are switched off so a drag never fires them.
-    @ViewBuilder
     private func editable<V: View>(_ w: HomeWidget, @ViewBuilder _ content: () -> V) -> some View {
-        if model.editingHome {
-            let lifted = dragging == w
-            ZStack {
-                content()
-                    .allowsHitTesting(false)
-                    .overlay(alignment: .topLeading) {
-                        Button { model.settings.homeLayout.remove(w) } label: {
-                            Image(systemName: "minus").font(.system(size: 10, weight: .heavy)).foregroundStyle(.white)
-                                .frame(width: 20, height: 20)
-                                .background(Circle().fill(Color.red))
-                                .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
-                        }
-                        .buttonStyle(PressStyle())
-                        .offset(x: -6, y: -6)
-                        .help("Remove \(w.title)")
-                    }
-                    .modifier(Wiggle(seed: w.rawValue.hashValue, paused: lifted))
-                    .scaleEffect(lifted ? 1.06 : 1)
-                    .shadow(color: .black.opacity(lifted ? 0.4 : 0), radius: lifted ? 14 : 0, y: lifted ? 8 : 0)
-                    .offset(lifted ? liftOffset(w) : .zero)
-            }
-            // Measured on the wrapper, so it is the widget's slot even while its content is dragged away.
-            .background(GeometryReader { g in
-                Color.clear.preference(key: HomeFrameKey.self, value: [w: g.frame(in: .named("home"))])
-            })
-            .zIndex(lifted ? 10 : 0)
-            .transition(.scale(scale: 0.6).combined(with: .opacity))
-        } else {
-            content()
-        }
-    }
-
-    // MARK: Drag to reorder
-
-    /// Gesture-based, because system drag and drop needs the app to be active and Mantle's panel never is.
-    /// One gesture on the whole grid picks the widget under the first touch, so the drag survives
-    /// the widget's row being rebuilt when it changes places.
-    private var reorderGesture: some Gesture {
-        DragGesture(minimumDistance: 4, coordinateSpace: .named("home"))
-            .onChanged { v in
-                if dragging == nil {
-                    guard let (w, r) = frames.first(where: { $0.value.contains(v.startLocation) }),
-                          // Leave the remove badge alone.
-                          !CGRect(x: r.minX - 8, y: r.minY - 8, width: 28, height: 28).contains(v.startLocation) else { return }
-                    dragging = w
-                    grab = CGSize(width: v.startLocation.x - r.midX, height: v.startLocation.y - r.midY)
-                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-                }
-                guard let w = dragging else { return }
-                pointer = v.location
-                // Wait for the neighbours to finish sliding before reacting to them again.
-                guard Date().timeIntervalSince(lastSwap) > 0.22,
-                      let target = frames.first(where: { $0.key != w && $0.value.contains(v.location) })?.key,
-                      let index = model.settings.homeLayout.items.firstIndex(of: target) else { return }
-                if HomeReorder.move(w, toIndex: index, in: model) { lastSwap = Date() }
-            }
-            .onEnded { _ in
-                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { dragging = nil }
-            }
-    }
-
-    /// How far the dragged widget sits from its slot so it stays under the pointer.
-    private func liftOffset(_ w: HomeWidget) -> CGSize {
-        guard let r = frames[w] else { return .zero }
-        return CGSize(width: pointer.x - grab.width - r.midX, height: pointer.y - grab.height - r.midY)
-    }
-
-    /// Everything you could add, one tap each.
-    private func addTray(_ f: HomeFacts) -> some View {
-        let hidden = model.settings.homeLayout.hidden.filter { w in w.feature.map(f.on) ?? true }
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Add to Home").font(theme.font(0.95, weight: .semibold))
-                Spacer()
-                Button("Reset") { model.settings.homeLayout = .standard }
-                    .buttonStyle(.plain).font(theme.font(0.82)).foregroundStyle(.secondary)
-                    .help("Go back to the standard layout")
-            }
-            if hidden.isEmpty {
-                Text("Everything is on your home screen. Drag any widget to move it.")
-                    .font(theme.font(0.82)).foregroundStyle(.secondary)
-            } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
-                    ForEach(hidden) { w in
-                        Button { model.settings.homeLayout.add(w) } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "plus.circle.fill").foregroundStyle(.green)
-                                Image(systemName: w.symbol).frame(width: 16)
-                                Text(w.title).lineLimit(1)
-                                Spacer(minLength: 0)
-                            }
-                            .font(theme.font(0.85))
-                            .padding(.horizontal, 10).frame(height: 32)
-                            .glassTile(Capsule(style: .continuous))
-                        }
-                        .buttonStyle(PressStyle())
-                        .transition(.scale.combined(with: .opacity))
-                    }
-                }
-                Text("Drag any widget to move it.").font(theme.font(0.78)).foregroundStyle(.secondary)
-            }
-        }
-        .padding(14)
-        .glassTile(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        EditableWidget(widget: w, drag: drag) { content() }
     }
 
     // MARK: Pieces
@@ -1035,14 +987,228 @@ private struct HomeFrameKey: PreferenceKey {
     }
 }
 
+// MARK: - Editing the home screen (Glass List and Control Center)
+
+/// Where the widgets are and which one is being dragged.
+struct HomeDragState {
+    var frames: [HomeWidget: CGRect] = [:]
+    var dragging: HomeWidget?
+    var pointer: CGPoint = .zero
+    var grab: CGSize = .zero
+    var lastSwap = Date.distantPast
+
+    /// How far the dragged widget sits from its slot so it stays under the pointer.
+    func liftOffset(_ w: HomeWidget) -> CGSize {
+        guard let r = frames[w] else { return .zero }
+        return CGSize(width: pointer.x - grab.width - r.midX, height: pointer.y - grab.height - r.midY)
+    }
+}
+
+/// In edit mode a widget wiggles, shows a remove badge, and follows the pointer while it is
+/// dragged (see `HomeEditing`). Its own buttons are switched off so a drag never fires them.
+struct EditableWidget<Content: View>: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.theme) private var theme
+    let widget: HomeWidget
+    let drag: HomeDragState
+    let content: Content
+
+    init(widget: HomeWidget, drag: HomeDragState, @ViewBuilder content: () -> Content) {
+        self.widget = widget
+        self.drag = drag
+        self.content = content()
+    }
+
+    var body: some View {
+        if model.editingHome {
+            let w = widget
+            let lifted = drag.dragging == w
+            let fresh = model.homeHighlight == w
+            ZStack {
+                content
+                    .allowsHitTesting(false)
+                    // A widget just added from the tray glows for a moment, so it's easy to spot.
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .stroke(theme.accentColor, lineWidth: 2.5)
+                            .opacity(fresh ? 1 : 0)
+                            .animation(.easeInOut(duration: 0.3), value: fresh)
+                            .allowsHitTesting(false)
+                    }
+                    .overlay(alignment: .topLeading) {
+                        Button { HomeEdit.remove(w, in: model) } label: {
+                            Image(systemName: "minus").font(.system(size: 10, weight: .heavy)).foregroundStyle(.white)
+                                .frame(width: 20, height: 20)
+                                .background(Circle().fill(Color.red))
+                                .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
+                        }
+                        .buttonStyle(PressStyle())
+                        .offset(x: -6, y: -6)
+                        .help("Remove \(w.title)")
+                        .accessibilityLabel("Remove \(w.title)")
+                    }
+                    .modifier(Wiggle(seed: w.rawValue.hashValue, paused: lifted))
+                    .scaleEffect(lifted ? 1.06 : 1)
+                    .shadow(color: .black.opacity(lifted ? 0.4 : 0), radius: lifted ? 14 : 0, y: lifted ? 8 : 0)
+                    .offset(lifted ? drag.liftOffset(w) : .zero)
+            }
+            // Measured on the wrapper, so it is the widget's slot even while its content is dragged away.
+            .background(GeometryReader { g in
+                Color.clear.preference(key: HomeFrameKey.self, value: [w: g.frame(in: .named("home"))])
+            })
+            .id(w)
+            .zIndex(lifted ? 10 : 0)
+            .transition(.scale(scale: 0.6).combined(with: .opacity))
+        } else {
+            content
+        }
+    }
+}
+
+/// Drag-to-reorder for an editable home screen, plus the springs that move everything.
+/// Gesture-based, because system drag and drop needs the app to be active and Mantle's panel
+/// never is. One gesture on the whole grid picks the widget under the first touch, so the drag
+/// survives the widget's row being rebuilt when it changes places.
+struct HomeEditing: ViewModifier {
+    @EnvironmentObject private var model: AppModel
+    @Binding var drag: HomeDragState
+
+    func body(content: Content) -> some View {
+        let editing = model.editingHome
+        content
+            .contentShape(Rectangle())
+            .gesture(reorderGesture, including: editing ? .all : .subviews)
+            .coordinateSpace(name: "home")
+            .onPreferenceChange(HomeFrameKey.self) { drag.frames = $0 }
+            .onChange(of: editing) { _, on in
+                if !on { drag.dragging = nil; return }
+                // The notch panel never takes focus on its own, so Esc (leave editing) and
+                // Return (Done) would go to the app in front. Take keys while editing.
+                NSApp.windows.first { $0 is NotchWindow && $0.isVisible }?.makeKey()
+            }
+            .animation(.spring(response: 0.38, dampingFraction: 0.78), value: model.settings.activeHomeLayout)
+            .animation(.spring(response: 0.38, dampingFraction: 0.78), value: editing)
+    }
+
+    private var reorderGesture: some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named("home"))
+            .onChanged { v in
+                if drag.dragging == nil {
+                    guard let (w, r) = drag.frames.first(where: { $0.value.contains(v.startLocation) }),
+                          // Leave the remove badge alone.
+                          !CGRect(x: r.minX - 8, y: r.minY - 8, width: 28, height: 28).contains(v.startLocation) else { return }
+                    drag.dragging = w
+                    drag.grab = CGSize(width: v.startLocation.x - r.midX, height: v.startLocation.y - r.midY)
+                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                }
+                guard let w = drag.dragging else { return }
+                drag.pointer = v.location
+                // Wait for the neighbours to finish sliding before reacting to them again.
+                guard Date().timeIntervalSince(drag.lastSwap) > 0.22,
+                      let target = drag.frames.first(where: { $0.key != w && $0.value.contains(v.location) })?.key,
+                      let index = model.settings.activeHomeLayout.items.firstIndex(of: target) else { return }
+                if HomeReorder.move(w, toIndex: index, in: model) { drag.lastSwap = Date() }
+            }
+            .onEnded { _ in
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { drag.dragging = nil }
+            }
+    }
+}
+
+/// Everything you could add to the home screen in use, one tap each.
+struct HomeAddTray: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.theme) private var theme
+    @Environment(\.panelStyle) private var style
+
+    var body: some View {
+        let f = HomeFacts(model: model)
+        let layout = model.settings.activeHomeLayout
+        let hidden = layout.hidden.filter { w in w.feature.map(f.on) ?? true }
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let tray = VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Add to Home").font(theme.font(0.95, weight: .semibold))
+                Spacer()
+                Button("Reset") { withAnimation { model.settings.activeHomeLayout = .standard(for: layout.kind) } }
+                    .buttonStyle(.plain).font(theme.font(0.82)).foregroundStyle(.secondary)
+                    .help("Go back to the standard layout")
+            }
+            if hidden.isEmpty {
+                Text("Everything is on your home screen. Drag any widget to move it.")
+                    .font(theme.font(0.82)).foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
+                    ForEach(hidden) { w in
+                        Button { HomeEdit.add(w, in: model) } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "plus.circle.fill").foregroundStyle(.green)
+                                Image(systemName: w.symbol).frame(width: 16)
+                                Text(w.title).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .font(theme.font(0.85))
+                            .padding(.horizontal, 10).frame(height: 32)
+                            .modifier(HomeChipSurface(style: style))
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(PressStyle())
+                        .help("Add \(w.title)")
+                        .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                Text("Drag any widget to move it. Press Esc or Done when you're finished.")
+                    .font(theme.font(0.78)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        if style == .controlCenter {
+            tray.tileSurface(shape)
+        } else {
+            tray.glassTile(shape)
+        }
+    }
+}
+
+private struct HomeChipSurface: ViewModifier {
+    let style: PanelStyle
+    func body(content: Content) -> some View {
+        if style == .controlCenter {
+            content.tileSurface(Capsule(style: .continuous))
+        } else {
+            content.glassTile(Capsule(style: .continuous))
+        }
+    }
+}
+
+/// Adding and removing widgets on the home screen in use.
+@MainActor
+enum HomeEdit {
+    static func add(_ w: HomeWidget, in model: AppModel) {
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) { model.settings.activeHomeLayout.add(w) }
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        // It may land off screen (widgets return to their usual place): the panel scrolls to it
+        // and it glows for a moment.
+        model.homeHighlight = w
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.6))
+            if model.homeHighlight == w { model.homeHighlight = nil }
+        }
+    }
+
+    static func remove(_ w: HomeWidget, in model: AppModel) {
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) { model.settings.activeHomeLayout.remove(w) }
+    }
+}
+
 /// The one place a drag-reorder lands, shared by the gesture and the `drag-sim` debug hook.
 @MainActor
 enum HomeReorder {
     @discardableResult
     static func move(_ w: HomeWidget, toIndex index: Int, in model: AppModel) -> Bool {
-        var layout = model.settings.homeLayout
+        var layout = model.settings.activeHomeLayout
         guard layout.move(w, toIndex: index) else { return false }
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { model.settings.homeLayout = layout }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { model.settings.activeHomeLayout = layout }
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         return true
     }

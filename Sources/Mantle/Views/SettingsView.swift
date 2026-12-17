@@ -108,29 +108,39 @@ struct LivePanelPreview: View {
 private struct HomeSettings: View {
     @EnvironmentObject private var model: AppModel
 
+    /// Glass List and Control Center each have their own home; the other styles show Glass List's.
+    private var path: WritableKeyPath<AppSettings, HomeLayout> {
+        let style = model.settings.panelStyle
+        return AppSettings.homeIsEditable(style) ? AppSettings.layoutPath(for: style) : \AppSettings.homeLayout
+    }
+
+    private var isControlCenter: Bool { model.settings.panelStyle == .controlCenter }
+
     var body: some View {
         Form {
             Section {
                 List {
-                    ForEach(model.settings.homeLayout.items) { w in
+                    ForEach(model.settings[keyPath: path].items) { w in
                         row(w, shown: true)
                     }
-                    .onMove { model.settings.homeLayout.move(fromOffsets: $0, toOffset: $1) }
+                    .onMove { model.settings[keyPath: path].move(fromOffsets: $0, toOffset: $1) }
                 }
                 .frame(minHeight: 230)
             } header: {
-                Text("On Home")
+                Text(isControlCenter ? "On Home (Control Center style)" : "On Home")
             } footer: {
-                Text("Drag to reorder. Small tiles sit four to a row; Keep Awake and Clipboard sit beside System. You can also click the grid button at the bottom of the panel to edit it there.")
+                Text(isControlCenter
+                     ? "Drag to reorder. Round buttons sit six to a row; feature pills sit beside System. You can also hold any control in the panel, or click the grid button next to Settings, to edit it there."
+                     : "Drag to reorder. Small tiles sit four to a row; Keep Awake and Clipboard sit beside System. You can also hold any widget in the panel, or click the grid button at the bottom, to edit it there.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            if !model.settings.homeLayout.hidden.isEmpty {
+            if !model.settings[keyPath: path].hidden.isEmpty {
                 Section("Not on Home") {
-                    ForEach(model.settings.homeLayout.hidden) { w in row(w, shown: false) }
+                    ForEach(model.settings[keyPath: path].hidden) { w in row(w, shown: false) }
                 }
             }
             Section {
-                Button("Reset to Standard Layout") { model.settings.homeLayout = .standard }
+                Button("Reset to Standard Layout") { model.settings[keyPath: path] = .standard(for: model.settings[keyPath: path].kind) }
             }
         }
         .formStyle(.grouped)
@@ -147,7 +157,7 @@ private struct HomeSettings: View {
             }
             Spacer()
             Button {
-                if shown { model.settings.homeLayout.remove(w) } else { model.settings.homeLayout.add(w) }
+                if shown { model.settings[keyPath: path].remove(w) } else { model.settings[keyPath: path].add(w) }
             } label: {
                 Image(systemName: shown ? "minus.circle.fill" : "plus.circle.fill")
                     .foregroundStyle(shown ? .red : .green)
