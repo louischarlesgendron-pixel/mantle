@@ -139,10 +139,12 @@ private struct ClipThumbnail: View {
 
     var body: some View {
         if let image = ThumbnailCache.shared.image(for: url) {
+            // Sized to the picture itself, so the rounded outline hugs it (a flexible frame
+            // left an empty outlined strip beside tall pictures).
+            let size = Self.fitted(image.size, maxWidth: 240, maxHeight: 90)
             Image(nsImage: image)
                 .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(maxWidth: .infinity, maxHeight: 90, alignment: .leading)
+                .frame(width: size.width, height: size.height)
                 .clipShape(RoundedRectangle(cornerRadius: theme.cardCornerRadius * 0.5, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: theme.cardCornerRadius * 0.5, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
@@ -151,6 +153,14 @@ private struct ClipThumbnail: View {
             Label("Image file missing", systemImage: "exclamationmark.triangle")
                 .font(theme.font(0.8)).foregroundStyle(.secondary)
         }
+    }
+}
+
+extension ClipThumbnail {
+    static func fitted(_ size: NSSize, maxWidth: CGFloat, maxHeight: CGFloat) -> CGSize {
+        guard size.width > 0, size.height > 0 else { return CGSize(width: maxHeight, height: maxHeight) }
+        let scale = min(maxWidth / size.width, maxHeight / size.height, 1)
+        return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
     }
 }
 
