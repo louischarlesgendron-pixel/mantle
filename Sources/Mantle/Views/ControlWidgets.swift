@@ -361,10 +361,11 @@ struct TimerPage: View {
 
 struct Wiggle: ViewModifier {
     let seed: Int
+    var paused = false
     @State private var on = false
     func body(content: Content) -> some View {
         content
-            .rotationEffect(.degrees(on ? 0.8 : -0.8))
+            .rotationEffect(.degrees(paused ? 0 : (on ? 0.8 : -0.8)))
             .animation(.easeInOut(duration: 0.13 + Double(abs(seed) % 5) * 0.01).repeatForever(autoreverses: true), value: on)
             .onAppear { on = true }
     }
