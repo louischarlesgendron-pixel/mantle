@@ -18,6 +18,8 @@ struct HUDMessage: Equatable, Identifiable {
     var action: (() -> Void)?
     /// Shown under the title when there's an action, e.g. "Click to open Settings".
     var actionHint: String?
+    /// The panel page this notice is about. With no other action, a click opens it.
+    var page: PanelPage?
 
     static func == (a: HUDMessage, b: HUDMessage) -> Bool { a.id == b.id }
 }
@@ -62,7 +64,15 @@ final class HUDController: ObservableObject {
     /// The last messages, newest first. Used by checks to prove a HUD was really shown.
     private(set) var log: [HUDMessage] = []
 
-    func show(_ m: HUDMessage, for seconds: Double? = nil) {
+    func show(_ message: HUDMessage, for seconds: Double? = nil) {
+        var m = message
+        // Every notice about something in the panel can be clicked to go there.
+        var linksToPage = false
+        if m.action == nil, let page = m.page, NotchController.shared.isAvailable {
+            m.action = { AppModel.shared.openPage(page) }
+            if m.actionHint == nil { m.actionHint = "Click to open \(page.title)" }
+            linksToPage = true
+        }
         log.insert(m, at: 0)
         if log.count > 20 { log.removeLast() }
         ensureWindow()
@@ -73,7 +83,7 @@ final class HUDController: ObservableObject {
         window?.ignoresMouseEvents = m.action == nil
         window?.orderFrontRegardless()
         withAnimation(.spring(response: 0.45, dampingFraction: 0.58)) { visible = true }
-        shownFor = seconds ?? (m.action == nil ? 2.2 : 5)
+        shownFor = seconds ?? (m.action == nil ? 2.2 : linksToPage ? 3.5 : 5)
         scheduleHide()
         updateHoverTimer()
     }

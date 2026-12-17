@@ -446,7 +446,7 @@ final class AppModel: ObservableObject {
             // Copied, but pasting for you needs Accessibility: say so instead of just "Copied".
             askPermission(.accessibility, for: "Paste")
         } else {
-            showToast("Copied")
+            showToast("Copied", page: .clipboard)
         }
     }
 
@@ -455,7 +455,7 @@ final class AppModel: ObservableObject {
     func clearClipboardHistory() { clipboard.clearUnpinned(); scheduleClipboardSave() }
 
     func pasteAsPlainText() {
-        if pasteboard.convertToPlainText() { showToast("Clipboard is now plain text") }
+        if pasteboard.convertToPlainText() { showToast("Clipboard is now plain text", page: .clipboard) }
     }
 
     func cleanClipboardLink() {
@@ -464,7 +464,7 @@ final class AppModel: ObservableObject {
         }
         if let cleaned = urlCleaner.cleanedClipboardText(text) {
             pasteboard.write(text: cleaned)
-            showToast("Link cleaned")
+            showToast("Link cleaned", page: .clipboard)
         } else {
             showToast(urlCleaner.clean(text) == nil ? "No link on the clipboard" : "Link was already clean")
         }
@@ -579,7 +579,7 @@ final class AppModel: ObservableObject {
 
     func quit(_ apps: [RunningAppInfo]) {
         let n = RunningApps.quit(apps)
-        showToast(n == 1 ? "Asked 1 app to quit" : "Asked \(n) apps to quit")
+        showToast(n == 1 ? "Asked 1 app to quit" : "Asked \(n) apps to quit", page: .tools)
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             self?.refreshRunningApps()
@@ -776,11 +776,23 @@ final class AppModel: ObservableObject {
                                              actionHint: "Click to allow Mantle in System Settings"))
     }
 
-    func showToast(_ text: String, detail: String? = nil, symbol: String? = nil, warning: Bool = false) {
+    func showToast(_ text: String, detail: String? = nil, symbol: String? = nil, warning: Bool = false,
+                   page: PanelPage? = nil) {
         toast = text
         HUDController.shared.show(HUDMessage(title: text, detail: detail,
                                              symbol: symbol ?? (warning ? "exclamationmark" : "checkmark"),
-                                             tint: warning ? .orange : nil))
+                                             tint: warning ? .orange : nil, page: page))
+    }
+
+    /// Opens the notch panel on a page (from a notice, the command bar...).
+    func openPage(_ page: PanelPage) {
+        let notch = NotchController.shared
+        guard notch.isAvailable else { return }
+        requestedPage = page
+        // Mounted (open, or still closing): tell the live panel; otherwise it reads
+        // requestedPage when it appears.
+        if notch.isOpen || notch.contentMounted { NotificationCenter.default.post(name: .mantleOpenPage, object: page) }
+        notch.open(pinned: true)
     }
 
     // MARK: Colors
@@ -790,7 +802,7 @@ final class AppModel: ObservableObject {
         let f = format ?? settings.colorFormat
         let text = picked.string(f)
         pasteboard.write(text: text)
-        HUDController.shared.show(HUDMessage(title: "Copied \(f.title) color", detail: text, swatch: picked.color))
+        HUDController.shared.show(HUDMessage(title: "Copied \(f.title) color", detail: text, swatch: picked.color, page: .colors))
     }
 
     /// Records a color as if it had been picked from the screen. Used by the picker and by checks.
@@ -850,7 +862,7 @@ final class AppModel: ObservableObject {
         } else if !ProcessSampler.terminate(p.pid) {
             return showToast("Couldn't quit \(p.name)", detail: "It belongs to the system", warning: true)
         }
-        showToast("Asked \(p.name) to quit", symbol: "xmark")
+        showToast("Asked \(p.name) to quit", symbol: "xmark", page: .tools)
     }
 }
 

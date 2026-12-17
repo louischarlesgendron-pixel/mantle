@@ -62,7 +62,7 @@ extension AppModel {
 
     func startTimer(_ seconds: TimeInterval) {
         countdown.start(seconds)
-        HUDController.shared.show(HUDMessage(title: "Timer started", detail: Format.countdown(seconds: seconds), symbol: "timer"))
+        HUDController.shared.show(HUDMessage(title: "Timer started", detail: Format.countdown(seconds: seconds), symbol: "timer", page: .timer))
     }
 
     func pauseTimer() { countdown.pause() }
@@ -72,6 +72,6 @@ extension AppModel {
 
     private func timerDone() {
         if ProcessInfo.processInfo.environment["MANTLE_DEBUG_HOOKS"] == nil { NSSound(named: "Glass")?.play() }
-        HUDController.shared.show(HUDMessage(title: "Time's up", detail: "Your timer finished", symbol: "bell.fill", tint: .orange), for: 6)
+        HUDController.shared.show(HUDMessage(title: "Time's up", detail: "Your timer finished", symbol: "bell.fill", tint: .orange, page: .timer), for: 6)
     }
 }
