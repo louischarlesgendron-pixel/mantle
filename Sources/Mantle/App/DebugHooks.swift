@@ -10,6 +10,7 @@ import MantleSystem
 /// `dump` writes the app's state as JSON to $MANTLE_DEBUG_OUT.
 @MainActor
 enum DebugHooks {
+    static var debugActionRuns = 0
     static func installIfEnabled() {
         guard ProcessInfo.processInfo.environment["MANTLE_DEBUG_HOOKS"] == "1" else { return }
         DistributedNotificationCenter.default().addObserver(forName: .init("app.mantle.debug"), object: nil, queue: .main) { note in
@@ -95,10 +96,20 @@ enum DebugHooks {
         // Shows a notification without side effects (ask-permission also triggers macOS's prompt).
         case "toast": model.showToast(parts.dropFirst().joined(separator: ":"))
         case "toast-action":
+            // The action only records that it ran (debugActionRuns in dump).
             HUDController.shared.show(HUDMessage(title: parts.dropFirst().joined(separator: ":"), symbol: "lock.fill",
-                                                 tint: .orange, action: {}, actionHint: "Click to allow Mantle in System Settings"))
+                                                 tint: .orange, action: { Self.debugActionRuns += 1 },
+                                                 actionHint: "Click to allow Mantle in System Settings"))
+        case "toast-page":
+            // toast-page:<page>:<text>, or toast-page:settings-<section>:<text>
+            if parts.count > 2 {
+                let text = parts.dropFirst(2).joined(separator: ":")
+                if parts[1].hasPrefix("settings-") { model.showToast(text, settings: String(parts[1].dropFirst(9))) }
+                else { model.showToast(text, page: PanelPage(rawValue: parts[1])) }
+            }
         case "hud-hover": HUDController.shared.setHovered(parts.dropFirst().first == "on")
         case "hud-click": HUDController.shared.activate()
+        case "hud-sendclick": HUDController.shared.simulateClick()
         case "ask-permission": model.askPermission(.accessibility, for: "Window layouts")
         case "appearance":
             // appearance:<system|light|dark> on a copy of the current theme.
@@ -180,6 +191,9 @@ enum DebugHooks {
             "fileDragOpen": NotchController.shared.fileDragOpen,
             "hudHovered": HUDController.shared.hovered,
             "hudHasAction": HUDController.shared.message?.action != nil,
+            "debugActionRuns": Self.debugActionRuns,
+            "settingsTab": SettingsTab.shared.selected,
+            "settingsOpen": NSApp.windows.contains { $0.isVisible && $0.title.contains("Settings") },
             "openMode": model.settings.notchOpenMode.rawValue,
             "settingsFrame": SettingsWindowController.shared.window.map { NSStringFromRect($0.frame) } ?? "",
             "timerActive": model.countdown.isActive,

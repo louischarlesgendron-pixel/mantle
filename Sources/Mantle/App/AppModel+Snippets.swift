@@ -16,7 +16,7 @@ extension AppModel {
     /// Saves what's on the clipboard now as a new snippet.
     func saveClipboardAsSnippet() {
         guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else {
-            return showToast("Nothing to save", detail: "Copy some text first", warning: true)
+            return showToast("Nothing to save", detail: "Copy some text first", warning: true, page: .snippets)
         }
         var added: Snippet?
         mutateSnippets { added = $0.add(text: text) }

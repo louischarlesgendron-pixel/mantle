@@ -44,7 +44,7 @@ extension AppModel {
 
     func selectOutput(_ d: AudioDevice) {
         guard AudioOutput.setDefaultDevice(d.id) else {
-            return showToast("Couldn't switch to \(d.name)", warning: true)
+            return showToast("Couldn't switch to \(d.name)", warning: true)  // the sound controls are on home
         }
         output = d.id
         refreshControls(full: true)

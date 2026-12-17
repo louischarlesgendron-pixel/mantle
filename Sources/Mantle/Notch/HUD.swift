@@ -20,6 +20,8 @@ struct HUDMessage: Equatable, Identifiable {
     var actionHint: String?
     /// The panel page this notice is about. With no other action, a click opens it.
     var page: PanelPage?
+    /// Or the Settings section it's about (updates, login item).
+    var settingsSection: String?
 
     static func == (a: HUDMessage, b: HUDMessage) -> Bool { a.id == b.id }
 }
@@ -66,12 +68,23 @@ final class HUDController: ObservableObject {
 
     func show(_ message: HUDMessage, for seconds: Double? = nil) {
         var m = message
-        // Every notice about something in the panel can be clicked to go there.
+        // Every notice can be clicked: to the Settings section or panel page it's about, or
+        // else to the panel's home (quietly: no hint line, so short notices stay short).
         var linksToPage = false
-        if m.action == nil, let page = m.page, NotchController.shared.isAvailable {
-            m.action = { AppModel.shared.openPage(page) }
-            if m.actionHint == nil { m.actionHint = "Click to open \(page.title)" }
-            linksToPage = true
+        if m.action == nil {
+            if let section = m.settingsSection {
+                m.action = {
+                    SettingsTab.shared.selected = section
+                    SettingsWindowController.shared.show()
+                }
+                if m.actionHint == nil { m.actionHint = "Click to open Settings" }
+                linksToPage = true
+            } else if NotchController.shared.isAvailable {
+                let page = m.page ?? .overview
+                m.action = { AppModel.shared.openPage(page) }
+                if m.page != nil, m.actionHint == nil { m.actionHint = "Click to open \(page.title)" }
+                linksToPage = m.page != nil
+            }
         }
         log.insert(m, at: 0)
         if log.count > 20 { log.removeLast() }
@@ -79,20 +92,35 @@ final class HUDController: ObservableObject {
         self.message = m
         hovered = false
         position()
-        // Only a notice you can click takes clicks; the rest let them through.
-        window?.ignoresMouseEvents = m.action == nil
+        // Clicks pass through until the pointer is over the notice itself (see setHovered),
+        // so the see-through margin around it never blocks the menu bar.
+        window?.ignoresMouseEvents = true
         window?.orderFrontRegardless()
         withAnimation(.spring(response: 0.45, dampingFraction: 0.58)) { visible = true }
-        shownFor = seconds ?? (m.action == nil ? 2.2 : linksToPage ? 3.5 : 5)
+        shownFor = seconds ?? (m.action == nil || (m.actionHint == nil && !linksToPage) ? 2.2 : linksToPage ? 3.5 : 5)
         scheduleHide()
         updateHoverTimer()
     }
 
-    /// Clicked: run the action, then get out of the way.
+    /// Clicked: run the action (show() gave every notice one), then get out of the way.
     func activate() {
-        guard let m = message, let action = m.action else { return }
+        guard let m = message, visible, let action = m.action else { return }
         hide()
         action()   // may show its own follow-up notice ("Copied again"), so it runs last
+    }
+
+    /// Clicks are read here rather than with a SwiftUI tap: Mantle is never the active app,
+    /// and in this non-activating window a tap gesture didn't reliably fire.
+    private var clickMonitor: Any?
+    private func installClickMonitor() {
+        guard clickMonitor == nil else { return }
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
+            MainActor.assumeIsolated { () -> NSEvent? in
+                guard let self, let w = self.window, event.window === w else { return event }
+                if self.capsuleFrame.contains(w.convertPoint(toScreen: event.locationInWindow)) { self.activate() }
+                return nil
+            }
+        }
     }
 
     func hide() {
@@ -120,10 +148,10 @@ final class HUDController: ObservableObject {
     }
 
     /// Mantle is never the active app, so SwiftUI's hover doesn't fire reliably in this
-    /// window. While a clickable notice is up, watch the pointer ourselves (only then).
+    /// window. While a notice is up, watch the pointer ourselves (only then).
     private func updateHoverTimer() {
         hoverTimer?.invalidate(); hoverTimer = nil
-        guard message?.action != nil else { return }
+        guard message != nil else { return }
         let t = Timer(timeInterval: 1.0 / 20, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { () -> Void in self?.trackHover() }
         }
@@ -139,6 +167,20 @@ final class HUDController: ObservableObject {
         return CGRect(x: f.midX - s.width / 2, y: f.maxY - notchHeight - 8 - s.height, width: s.width, height: s.height)
     }
 
+    /// Checks only: a real mouse down + up on the notice's middle, sent through AppKit the way
+    /// a click arrives (posting system-wide events would need Accessibility).
+    func simulateClick() {
+        guard let w = window else { return }
+        let c = capsuleFrame
+        let p = w.convertPoint(fromScreen: CGPoint(x: c.midX, y: c.midY))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                NSApp.sendEvent(e)
+            }
+        }
+    }
+
     private func trackHover() {
         let over = visible && capsuleFrame.contains(NSEvent.mouseLocation)
         setHovered(over)
@@ -146,6 +188,7 @@ final class HUDController: ObservableObject {
 
     func setHovered(_ over: Bool) {
         guard over != hovered else { return }
+        window?.ignoresMouseEvents = !over
         withAnimation(.spring(response: 0.32, dampingFraction: 0.6)) { hovered = over }
         if !over { scheduleHide() } // the countdown starts again once the pointer leaves
     }
@@ -173,6 +216,7 @@ final class HUDController: ObservableObject {
         w.title = "Mantle HUD"
         w.contentView = FirstClickHostingView(rootView: HUDView(hud: self).environmentObject(AppModel.shared))
         window = w
+        installClickMonitor()
     }
 
     private func position() {
@@ -214,11 +258,11 @@ private struct HUDView: View {
                                 .lineLimit(1)
                         }
                     }
-                    if m.action != nil {
-                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(.secondary)
-                            .offset(x: hud.hovered ? 3 : 0)
-                    }
+                    // Every notice opens something; plain ones show the chevron on hover only.
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .offset(x: hud.hovered ? 3 : 0)
+                        .opacity(m.actionHint != nil || hud.hovered ? 1 : 0)
                 }
                 .padding(.leading, 8).padding(.trailing, 18).padding(.vertical, 8)
                 .background {
@@ -232,7 +276,6 @@ private struct HUDView: View {
                     if hud.hovered { Capsule(style: .continuous).stroke((m.tint ?? theme.accentColor).opacity(0.55), lineWidth: 1.2) }
                 }
                 .contentShape(Capsule(style: .continuous))
-                .onTapGesture { hud.activate() }
                 .modifier(HUDShadow(hovered: hud.hovered))
                 .scaleEffect(hud.hovered ? 1.08 : 1, anchor: .top)
                 .scaleEffect(hud.visible ? 1 : 0.4, anchor: .top)
