@@ -62,8 +62,7 @@ final class FanHelper: NSObject, FanHelperProtocol, NSXPCListenerDelegate {
             guard let smc = self.smc else { return reply("SMC unavailable") }
             let hot = smc.hottestCelsius()
             if case .revertToAutomatic(let why) = self.policy.evaluate(lastHeartbeat: Date(), now: Date(), hottestCelsius: hot) {
-                try? smc.setAllAutomatic()
-                self.manual = false
+                self.releaseAll(smc)
                 return reply("Refused: \(why)")
             }
             // The SMC write switches the fan to manual before it sets the target, so it may
@@ -75,8 +74,7 @@ final class FanHelper: NSObject, FanHelperProtocol, NSXPCListenerDelegate {
                 try smc.setFan(index, rpm: rpm)  // clamps to the fan's range
                 reply(nil)
             } catch {
-                try? smc.setAllAutomatic()
-                self.manual = false
+                self.releaseAll(smc)
                 reply(String(describing: error))
             }
         }
@@ -102,9 +100,20 @@ final class FanHelper: NSObject, FanHelperProtocol, NSXPCListenerDelegate {
                                                 hottestCelsius: smc.hottestCelsius())
             if case .revertToAutomatic(let why) = decision {
                 NSLog("mantle-fanhelper: returning fans to automatic (\(why))")
-                try? smc.setAllAutomatic()
-                self.manual = false
+                self.releaseAll(smc)
             }
+        }
+    }
+
+    /// Hands every fan back to macOS. Only disarms the watchdog once that worked: if the
+    /// release fails, a fan may still be forced, so the watchdog keeps trying every 2 s.
+    private func releaseAll(_ smc: SMCClient) {
+        do {
+            try smc.setAllAutomatic()
+            manual = false
+        } catch {
+            NSLog("mantle-fanhelper: could not return fans to automatic: \(error)")
+            manual = true
         }
     }
 

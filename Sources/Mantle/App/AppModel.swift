@@ -94,6 +94,9 @@ final class AppModel: ObservableObject {
     private var lastFanTargets: [Int: Double]?
     /// Smoothed hottest-CPU reading that fan curves follow, so a one-sample spike doesn't rev the fans.
     private var hotSmoother = TemperatureSmoother()
+    /// Handing the fans back to macOS failed: keep retrying on later samples, since a fan
+    /// may still be forced at its old speed.
+    private var fanReleasePending = false
     /// The installed helper is older than this app expects (re-run the install script).
     var fanHelperOutdated: Bool { fanHelperVersion.map { $0 != FanHelperInfo.version } ?? false }
     private var saveClipboardTask: Task<Void, Never>?
@@ -244,6 +247,7 @@ final class AppModel: ObservableObject {
         if case .curve = settings.fanMode { n.fanCurve = true }
         // Keep reading the fans until a saved fixed speed is actually in force.
         if settings.fanMode.holdsSteadySpeed, lastFanTargets == nil, fanHelperVersion != nil { n.fanCurve = true }
+        if fanReleasePending { n.fanCurve = true }
         n.watchingProcesses = processWatchers > 0 && panelVisible
         return n
     }
@@ -327,7 +331,7 @@ final class AppModel: ObservableObject {
                     case .curve: self.applyFanMode()
                     // A fixed speed that isn't in force yet (launch, a failed try, fans read late).
                     default:
-                        if self.settings.fanMode.holdsSteadySpeed, self.lastFanTargets == nil {
+                        if self.fanReleasePending || (self.settings.fanMode.holdsSteadySpeed && self.lastFanTargets == nil) {
                             self.applyFanMode(force: true)
                         }
                     }
@@ -614,7 +618,8 @@ final class AppModel: ObservableObject {
            targets.allSatisfy({ abs($0.value - (last[$0.key] ?? 0)) < 100 }) { return }
         // Nothing forced now and nothing forced before: no need to tell the helper again. (A curve
         // resting at 0% used to send "automatic" to the root helper on every sample.)
-        if targets == nil && lastFanTargets == nil && (!force || settings.fanMode == .automatic) { return }
+        if targets == nil && lastFanTargets == nil && !fanReleasePending
+            && (!force || settings.fanMode == .automatic) { return }
         guard fanHelperVersion != nil || targets == nil else {
             fanError = "Install the fan helper to change fan speeds (see Settings > Fans)."
             return
@@ -625,9 +630,12 @@ final class AppModel: ObservableObject {
         fanClient.apply(targets: targets, automatic: leftToMacOS) { [weak self] error in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { () -> Void in
-                    self?.fanError = error
+                    guard let self else { return }
+                    self.fanError = error
                     // Forget what failed, so the next sample tries again instead of thinking it's set.
-                    if error != nil { self?.lastFanTargets = nil }
+                    if error != nil { self.lastFanTargets = nil }
+                    // A failed release must be retried too, or a fan could stay forced.
+                    if targets == nil { self.fanReleasePending = error != nil && self.fanHelperVersion != nil }
                 }
             }
         }
