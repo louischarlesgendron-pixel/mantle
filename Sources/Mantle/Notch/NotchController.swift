@@ -207,9 +207,20 @@ final class NotchController: ObservableObject {
     /// Whether a point (screen coordinates) is outside the visible panel.
     func isOutsidePanel(_ p: CGPoint) -> Bool {
         guard let g = geometry else { return true }
+        if g.notch.contains(p) { return false }
         let panel = g.expandedFrame(size: openSize)
-        // The notch strip above the panel counts as the panel.
-        return !panel.insetBy(dx: 0, dy: -4).contains(p) && !g.notch.contains(p)
+        // A few points above the panel (the notch strip) count as the panel.
+        if p.y >= panel.maxY, p.y <= panel.maxY + 4, p.x >= panel.minX, p.x <= panel.maxX { return false }
+        // Test against the drawn outline, not its bounding box: the see-through rounded
+        // bottom corners and the space beside the ears are outside, so a click there closes.
+        let local = CGPoint(x: p.x - panel.minX, y: panel.maxY - p.y)  // flipped, like SwiftUI
+        return !Self.panelOutline(size: panel.size).contains(local)
+    }
+
+    /// The open panel's outline, the same shape the glass and the island are cut with.
+    static func panelOutline(size: CGSize) -> Path {
+        NotchShape(earRadius: earRadius, bottomRadius: AppModel.shared.theme.panelCornerRadius + 6)
+            .path(in: CGRect(origin: .zero, size: size))
     }
 
     /// The black notch plus a little margin, where a click opens the panel in click mode.
