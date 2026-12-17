@@ -26,16 +26,20 @@ struct PanelView: View {
             if PreviewRenderer.isRendering {
                 paddedContent // offscreen renders can't draw scroll views
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView { paddedContent }
-                        .scrollIndicators(.never)
-                        .frame(maxHeight: inNotch ? .infinity : 560)
-                        // A widget added in edit mode may land out of view: bring it in.
-                        .onChange(of: model.homeHighlight) { _, w in
-                            guard let w else { return }
-                            withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(w) }
-                        }
+                // The reader sits inside the scroll view: wrapped around it, it left the menu-bar
+                // window (which sizes itself to the panel) with no height, an empty strip.
+                ScrollView {
+                    ScrollViewReader { proxy in
+                        paddedContent
+                            // A widget added in edit mode may land out of view: bring it in.
+                            .onChange(of: model.homeHighlight) { _, w in
+                                guard let w else { return }
+                                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(w) }
+                            }
+                    }
                 }
+                .scrollIndicators(.never)
+                .frame(maxHeight: inNotch ? .infinity : 560)
             }
         }
         .frame(width: theme.panelWidth)
