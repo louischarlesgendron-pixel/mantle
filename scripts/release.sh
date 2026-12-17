@@ -3,6 +3,8 @@
 #
 #   ./scripts/release.sh 0.2.0              # build everything, print the publish commands
 #   ./scripts/release.sh 0.2.0 --publish    # ...and push the tag and create the GitHub release
+#   ./scripts/release.sh 0.2.0 --adhoc      # no Apple Developer account: ad-hoc signed, not
+#                                           # notarized (works with the curl install; see README)
 #
 # Env: CODESIGN_IDENTITY (default: first "Developer ID Application" identity in the keychain)
 #      NOTARY_PROFILE    (default: mantle-notary)
@@ -12,9 +14,17 @@ cd "$(dirname "$0")/.."
 REPO="louischarlesgendron-pixel/mantle"
 VERSION="${1:-}"
 PUBLISH=0
-[[ "${2:-}" == "--publish" ]] && PUBLISH=1
-if [[ -z "$VERSION" || ( -n "${2:-}" && "${2:-}" != "--publish" ) ]]; then
-  echo "Usage: $0 X.Y.Z [--publish]" >&2
+ADHOC=0
+shift || true
+for arg in "$@"; do
+  case "$arg" in
+    --publish) PUBLISH=1 ;;
+    --adhoc) ADHOC=1 ;;
+    *) echo "Usage: $0 X.Y.Z [--publish] [--adhoc]" >&2; exit 2 ;;
+  esac
+done
+if [[ -z "$VERSION" ]]; then
+  echo "Usage: $0 X.Y.Z [--publish] [--adhoc]" >&2
   exit 2
 fi
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -38,11 +48,13 @@ if [[ -z "${DEVELOPER_DIR:-}" && "$(xcode-select -p 2>/dev/null)" == *CommandLin
 fi
 
 IDENTITY="${CODESIGN_IDENTITY:-}"
-if [[ -z "$IDENTITY" ]]; then
+if [[ $ADHOC -eq 1 ]]; then
+  IDENTITY="-"
+elif [[ -z "$IDENTITY" ]]; then
   IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
 fi
 HAVE_PROFILE=1
-xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 || HAVE_PROFILE=0
+[[ $ADHOC -eq 1 ]] || xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 || HAVE_PROFILE=0
 
 if [[ -z "$IDENTITY" || $HAVE_PROFILE -eq 0 ]]; then
   echo "Release signing is not set up on this Mac yet. Nothing was changed." >&2
@@ -64,6 +76,7 @@ if [[ -z "$IDENTITY" || $HAVE_PROFILE -eq 0 ]]; then
     echo >&2
   fi
   echo "Then run this script again." >&2
+  echo "(Or publish without the developer account: add --adhoc. See README > Releasing.)" >&2
   exit 1
 fi
 command -v gh >/dev/null || [[ $PUBLISH -eq 0 ]] || die "--publish needs the GitHub CLI (brew install gh, then gh auth login)."
@@ -90,6 +103,14 @@ rm -rf "$OUT/Mantle.app"
 ditto build/Mantle.app "$OUT/Mantle.app"
 cd "$OUT"
 
+if [[ $ADHOC -eq 1 ]]; then
+  # No notarization: the curl installer downloads without macOS's quarantine flag, so the
+  # app still opens. Browser downloads of this zip will be blocked by Gatekeeper.
+  ditto -c -k --keepParent Mantle.app Mantle.zip
+  SHA="$(shasum -a 256 Mantle.zip | awk '{print $1}')"
+  echo "$SHA" > Mantle.zip.sha256
+  codesign --verify --deep --strict Mantle.app
+else
 # ---- Notarize ----
 echo "==> Submitting to Apple for notarization (usually a few minutes)"
 ditto -c -k --keepParent Mantle.app Mantle-notarize.zip
@@ -119,6 +140,7 @@ SPCTL="$(spctl -a -vvv -t exec Mantle.app 2>&1 || true)"
 echo "$SPCTL"
 if ! grep -q "Notarized Developer ID" <<<"$SPCTL"; then
   die "Gatekeeper does not report Notarized Developer ID. Do not publish this build."
+fi
 fi
 cd - >/dev/null
 git tag -a "$TAG" -m "Mantle $VERSION"

@@ -87,6 +87,16 @@ Then, from a clean `main`:
 ./scripts/release.sh 0.2.0 --publish
 ```
 
+**Without the developer account.** `./scripts/release.sh 0.2.0 --adhoc --publish` skips Developer
+ID signing and notarization. The curl install above still works, because files downloaded with
+`curl` aren't flagged by macOS. The differences for people using such a release:
+
+- Downloading `Mantle.zip` in a browser and opening it is blocked by Gatekeeper.
+- After each update, macOS asks again for Accessibility (window snapping, paste) and Screen
+  Recording, and the fan helper needs one "Reconnect" click with the password. macOS ties these
+  permissions to the app's signature, and an ad-hoc signature changes with every build.
+
+
 That sets the version, builds, signs, notarizes, staples, zips, pushes the tag and creates the
 GitHub release with `Mantle.zip` and `Mantle.zip.sha256`. Without `--publish` it builds
 everything in `build/release/` and prints the commands to publish by hand. It also prints the
