@@ -271,7 +271,7 @@ private struct NativeTextLevels: ViewModifier {
 }
 
 
-/// How the glass panel meets the black camera notch. `ink` ships; the others stay for
+/// How the glass panel meets the black camera notch. `feather` ships (Louis's pick); the others stay for
 /// side-by-side checks (debug hook "blend:<none|feather|ink>").
 enum NotchBlend: String {
     /// Clear glass right up to the notch's hard edge (the old look).
@@ -281,7 +281,7 @@ enum NotchBlend: String {
     /// The feather, plus the panel grows out of the notch black and clears to glass.
     case ink
 
-    nonisolated(unsafe) static var current = NotchBlend.ink
+    nonisolated(unsafe) static var current = NotchBlend.feather
     /// How far below and beside the notch the black dissolves, in points, and how dark it starts.
     nonisolated(unsafe) static var featherReach: CGFloat = 26
     nonisolated(unsafe) static var featherStrength: Double = 0.9
