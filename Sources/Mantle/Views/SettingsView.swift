@@ -8,20 +8,62 @@ final class SettingsTab: ObservableObject {
     @Published var selected = "general"
 }
 
+/// One Settings section: shown as a row in the sidebar.
+private struct SettingsSection: Identifiable {
+    let id: String
+    let title: String
+    let symbol: String
+}
+
 struct SettingsView: View {
     @ObservedObject private var tab = SettingsTab.shared
+
+    /// The sidebar width; every row gets the same height and the full name, so nothing is
+    /// cut off ("Appear...", "Permis...") the way eight tabs were in a 560-point bar.
+    static let sidebarWidth: CGFloat = 190
+    static let contentWidth: CGFloat = 560
+
+    private static let sections: [SettingsSection] = [
+        .init(id: "general", title: "General", symbol: "gearshape"),
+        .init(id: "home", title: "Home", symbol: "square.grid.2x2"),
+        .init(id: "appearance", title: "Appearance", symbol: "paintbrush"),
+        .init(id: "clipboard", title: "Clipboard", symbol: "doc.on.clipboard"),
+        .init(id: "shortcuts", title: "Shortcuts", symbol: "keyboard"),
+        .init(id: "alerts", title: "Alerts", symbol: "bell"),
+        .init(id: "fans", title: "Fans", symbol: "fan"),
+        .init(id: "permissions", title: "Permissions", symbol: "lock.shield"),
+    ]
+
     var body: some View {
-        TabView(selection: $tab.selected) {
-            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
-            HomeSettings().tabItem { Label("Home", systemImage: "square.grid.2x2") }.tag("home")
-            AppearanceSettings().tabItem { Label("Appearance", systemImage: "paintbrush") }.tag("appearance")
-            ClipboardSettings().tabItem { Label("Clipboard", systemImage: "doc.on.clipboard") }.tag("clipboard")
-            ShortcutSettings().tabItem { Label("Shortcuts", systemImage: "keyboard") }.tag("shortcuts")
-            AlertSettings().tabItem { Label("Alerts", systemImage: "bell") }.tag("alerts")
-            FanSettings().tabItem { Label("Fans", systemImage: "fan") }.tag("fans")
-            PermissionSettings().tabItem { Label("Permissions", systemImage: "lock.shield") }.tag("permissions")
+        HStack(spacing: 0) {
+            List(selection: Binding(get: { Optional(tab.selected) }, set: { if let v = $0 { tab.selected = v } })) {
+                ForEach(Self.sections) { s in
+                    Label(s.title, systemImage: s.symbol)
+                        .padding(.vertical, 3)
+                        .tag(s.id)
+                }
+            }
+            .listStyle(.sidebar)
+            .frame(width: Self.sidebarWidth)
+            Divider()
+            page
+                .frame(width: Self.contentWidth)
+                .frame(maxHeight: .infinity, alignment: .top)
         }
-        .frame(width: 560)
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        switch tab.selected {
+        case "home": HomeSettings()
+        case "appearance": AppearanceSettings()
+        case "clipboard": ClipboardSettings()
+        case "shortcuts": ShortcutSettings()
+        case "alerts": AlertSettings()
+        case "fans": FanSettings()
+        case "permissions": PermissionSettings()
+        default: GeneralSettings()
+        }
     }
 }
 
@@ -30,7 +72,7 @@ struct SettingsView: View {
 struct LivePanelPreview: View {
     @EnvironmentObject private var model: AppModel
 
-    /// The Settings window is 980 wide and doesn't resize; the settings take 560 of it.
+    /// The preview's fixed share of the Settings window (sidebar and settings take the rest).
     static let width: CGFloat = 420
     static func scale(panelWidth: Double) -> CGFloat {
         let room = width - 40
