@@ -125,8 +125,8 @@ final class HUDController: ObservableObject {
     var capsuleFrame: CGRect {
         guard let w = window else { return .zero }
         let f = w.frame
-        let width = Self.maxCapsuleWidth
-        return CGRect(x: f.midX - width / 2, y: f.maxY - notchHeight - 8 - 72, width: width, height: 72)
+        let s = noticeSize
+        return CGRect(x: f.midX - s.width / 2, y: f.maxY - notchHeight - 8 - s.height, width: s.width, height: s.height)
     }
 
     private func trackHover() {
@@ -144,9 +144,11 @@ final class HUDController: ObservableObject {
     // window both were cut off at the window's straight edges, which showed as a glossy
     // rectangle around the notice.
     private static let size = CGSize(width: 560, height: 180)
-    /// The widest a notice gets. With the 8% hover growth (~475 pt) it still leaves room in
-    /// the 560 pt window for the glass edge and its glow on both sides.
-    static let maxCapsuleWidth: CGFloat = 440
+    /// Very long notices are capped (and truncated) so they always fit the window above.
+    static let maxNoticeWidth: CGFloat = 440
+
+    /// The notice's measured size, so hover tracking matches what's drawn.
+    var noticeSize = CGSize(width: 380, height: 56)
 
     private func ensureWindow() {
         guard window == nil else { return }
@@ -192,7 +194,7 @@ private struct HUDView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(m.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                         if let d = m.detail {
-                            Text(d).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary).lineLimit(2)
+                            Text(d).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
                         }
                         if let hint = m.actionHint {
                             // Readable on any glass: plain text, brighter and underlined while hovered.
@@ -209,10 +211,12 @@ private struct HUDView: View {
                     }
                 }
                 .padding(.leading, 8).padding(.trailing, 18).padding(.vertical, 8)
-                // Long notices truncate instead of growing past the window: a capsule wider
-                // than the window got cut off by its straight edges (the glossy rectangle).
-                .frame(maxWidth: HUDController.maxCapsuleWidth)
-                .fixedSize(horizontal: false, vertical: true)
+                .background {
+                    GeometryReader { g in
+                        Color.clear.onAppear { hud.noticeSize = g.size }
+                            .onChange(of: g.size) { _, s in hud.noticeSize = s }
+                    }
+                }
                 .background { Color.clear.mantleGlass(in: Capsule(style: .continuous)) }
                 .overlay {
                     if hud.hovered { Capsule(style: .continuous).stroke((m.tint ?? theme.accentColor).opacity(0.55), lineWidth: 1.2) }
@@ -224,6 +228,9 @@ private struct HUDView: View {
                 .scaleEffect(hud.visible ? 1 : 0.4, anchor: .top)
                 .offset(y: hud.visible ? 0 : -30)
                 .opacity(hud.visible ? 1 : 0)
+                // Caps very long notices (their text truncates) while short ones still hug
+                // their text: the cap only limits the width offered to the capsule.
+                .frame(maxWidth: HUDController.maxNoticeWidth)
                 .padding(.top, hud.notchHeight + 8)
                 .id(m.id)
             }
