@@ -7,6 +7,7 @@ import Security
 public enum UpdateError: LocalizedError {
     case network(String)
     case noInstallableRelease
+    case noReleaseYet
     case checksumMismatch
     case badArchive(String)
     case wrongApp(String)
@@ -20,6 +21,7 @@ public enum UpdateError: LocalizedError {
         switch self {
         case .network(let m): return "Couldn't reach GitHub: \(m)"
         case .noInstallableRelease: return "The latest release has no downloadable Mantle.zip."
+        case .noReleaseYet: return "No version of Mantle has been published yet."
         case .checksumMismatch: return "The download didn't match its checksum, so it was discarded."
         case .badArchive(let m): return "The update archive is invalid: \(m)"
         case .wrongApp(let m): return "The downloaded app isn't Mantle: \(m)"
@@ -71,7 +73,7 @@ public final class Updater: NSObject, @unchecked Sendable {
         do { (data, response) = try await session.data(for: req) } catch { throw UpdateError.network(error.localizedDescription) }
         guard let http = response as? HTTPURLResponse else { throw UpdateError.network("no response") }
         // /releases/latest already skips drafts and prereleases; 404 means none published yet.
-        guard http.statusCode == 200 else { throw http.statusCode == 404 ? UpdateError.noInstallableRelease : UpdateError.network("HTTP \(http.statusCode)") }
+        guard http.statusCode == 200 else { throw http.statusCode == 404 ? UpdateError.noReleaseYet : UpdateError.network("HTTP \(http.statusCode)") }
         guard let release = try? JSONDecoder().decode(ReleaseInfo.self, from: data) else { throw UpdateError.network("unexpected reply") }
         // Check again ourselves in case GitHub's answer ever includes one.
         guard !release.draft, !release.prerelease else { throw UpdateError.noInstallableRelease }
@@ -145,8 +147,9 @@ public final class Updater: NSObject, @unchecked Sendable {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    /// The new bundle must be Mantle, newer, and signed by the same team as the running app
-    /// (or, for an ad-hoc running copy, at least validly signed).
+    /// The new bundle must be Mantle, newer, and validly signed. A copy installed from a
+    /// Developer ID release also requires that team (see `requiredTeamID`). The download was
+    /// already matched against its release's SHA-256, fetched over HTTPS from GitHub.
     static func validate(app: URL, newerThan current: AppVersion?, expecting tag: AppVersion) throws {
         guard let bundle = Bundle(url: app) else { throw UpdateError.wrongApp("Mantle.app is missing from the archive") }
         guard bundle.bundleIdentifier == bundleID else { throw UpdateError.wrongApp("unexpected bundle id") }
@@ -162,7 +165,7 @@ public final class Updater: NSObject, @unchecked Sendable {
             throw UpdateError.signature("couldn't read the code signature")
         }
         var requirement: SecRequirement?
-        if let team = runningTeamID() {
+        if let team = requiredTeamID() {
             guard let text = UpdateTrust.requirement(teamID: team),
                   SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess else {
                 throw UpdateError.signature("bad requirement")
@@ -180,16 +183,13 @@ public final class Updater: NSObject, @unchecked Sendable {
         }
     }
 
-    /// The team that signed the running app, or nil if it's ad-hoc signed.
-    static func runningTeamID() -> String? {
-        var me: SecCode?
-        guard SecCodeCopySelf([], &me) == errSecSuccess, let me else { return nil }
-        var info: CFDictionary?
-        var staticCode: SecStaticCode?
-        guard SecCodeCopyStaticCode(me, [], &staticCode) == errSecSuccess, let staticCode,
-              SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
-              let dict = info as? [String: Any] else { return nil }
-        return dict[kSecCodeInfoTeamIdentifier as String] as? String
+    /// The team updates must be signed by: the one release.sh recorded in this copy's
+    /// Info.plist when it was released with a Developer ID. Nil for ad-hoc releases and builds
+    /// from a clone. (Not the team that signed the running copy: a build signed with a
+    /// developer's own certificate must still accept the published releases.)
+    static func requiredTeamID() -> String? {
+        let t = (Bundle.main.object(forInfoDictionaryKey: "MantleUpdateTeam") as? String)?.trimmingCharacters(in: .whitespaces)
+        return (t?.isEmpty ?? true) ? nil : t
     }
 
     // MARK: Install

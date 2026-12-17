@@ -57,8 +57,13 @@ To start Mantle at login: **Settings > General > Open Mantle at login**.
 
 ## Updating
 
-Mantle checks for new versions itself: **Settings > General > Updates**. Or run the install
-command again; it replaces the app and keeps your settings.
+Mantle updates itself. A few times a day it checks for a new version, and when one is out
+a notice drops from the notch: **click it** and Mantle downloads the update, checks it,
+swaps it in and reopens. Your settings, clipboard history and notes stay. To check right
+away: **Settings > General > Check for Updates**.
+
+Running the install command again also updates Mantle. Built it from a clone instead? The
+same in-app update works, or `git pull && ./scripts/install-from-source.sh`.
 
 ## Uninstall
 

@@ -63,6 +63,12 @@ extension AppModel {
                     updateState = .available(release)
                     offer(release)
                 }
+            } catch UpdateError.noReleaseYet {
+                settings.lastUpdateCheck = Date()
+                if userInitiated {
+                    updateState = .upToDate
+                    showToast("Mantle is up to date", detail: "No newer version has been published")
+                }
             } catch {
                 // Silent checks stay silent: a flaky network isn't worth a notice.
                 if userInitiated {
