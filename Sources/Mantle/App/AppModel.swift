@@ -18,7 +18,7 @@ final class AppModel: ObservableObject {
             if settings.themeName != oldValue.themeName || settings.customTheme != oldValue.customTheme {
                 theme = settings.theme
             }
-            UserDefaults.standard.set(settings.encoded(), forKey: Self.settingsKey)
+            scheduleSettingsSave()
             applySettings(old: oldValue)
         }
     }
@@ -121,6 +121,22 @@ final class AppModel: ObservableObject {
         if let first = loaded.orderedEnabledFeatures.first { selectedFeature = first }
     }
 
+    /// Saving waits for a pause, so dragging a slider doesn't write to disk at every step.
+    private var settingsSaveTask: Task<Void, Never>?
+    private func scheduleSettingsSave() {
+        settingsSaveTask?.cancel()
+        settingsSaveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled, let self else { return }
+            UserDefaults.standard.set(self.settings.encoded(), forKey: Self.settingsKey)
+        }
+    }
+
+    func saveSettingsNow() {
+        settingsSaveTask?.cancel()
+        UserDefaults.standard.set(settings.encoded(), forKey: Self.settingsKey)
+    }
+
     // MARK: Lifecycle
 
     func start() {
@@ -148,6 +164,7 @@ final class AppModel: ObservableObject {
         }
         saveClipboardNow()
         saveNotesNow()
+        saveSettingsNow()
     }
 
     private func tick() {
