@@ -451,6 +451,7 @@ private struct ClipboardSettings: View {
             Section("History") {
                 Stepper("Keep \(model.settings.clipboardMaxItems) items", value: $model.settings.clipboardMaxItems,
                         in: 10...5000, step: 50)
+                Toggle("Keep copied images", isOn: $model.settings.clipboardKeepImages)
                 Text("Pinned items are always kept. Copies from password managers are never recorded.")
                     .font(.caption).foregroundStyle(.secondary)
             }

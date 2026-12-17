@@ -110,6 +110,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var clipboardExcludedApps: Set<String> = ClipboardPolicy.defaultExcludedApps
     public var autoClear: AutoClearPolicy = AutoClearPolicy()
     public var autoCleanCopiedLinks: Bool = false
+    /// Record copied pictures in clipboard history (saved as PNG files on this Mac).
+    public var clipboardKeepImages: Bool = true
 
     public var windowGap: Double = 0
     public var shortcuts: [String: KeyCombo] = DefaultShortcuts.map {
@@ -172,6 +174,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         clipboardExcludedApps = v(.clipboardExcludedApps, d.clipboardExcludedApps)
         autoClear = v(.autoClear, d.autoClear)
         autoCleanCopiedLinks = v(.autoCleanCopiedLinks, d.autoCleanCopiedLinks)
+        clipboardKeepImages = v(.clipboardKeepImages, d.clipboardKeepImages)
         windowGap = min(max(v(.windowGap, d.windowGap), 0), 40)
         // Keep user overrides, and add defaults for any action that is new.
         let saved: [String: KeyCombo] = v(.shortcuts, [:])

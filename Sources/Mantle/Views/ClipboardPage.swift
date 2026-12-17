@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 import MantleCore
 import MantleSystem
 
@@ -74,6 +75,9 @@ private struct ClipRow: View {
                 .foregroundStyle(item.pinned ? theme.accentColor : .secondary)
                 .frame(width: 16)
             VStack(alignment: .leading, spacing: 2) {
+                if item.kind == .image, let url = model.clipboardImageURL(item) {
+                    ClipThumbnail(url: url)
+                }
                 Text(item.preview).lineLimit(2).font(theme.font(0.95))
                 HStack(spacing: 6) {
                     Text(item.date, style: .relative)
@@ -101,6 +105,9 @@ private struct ClipRow: View {
             Button("Copy") { choose(false) }
             if model.accessibilityGranted { Button("Paste") { choose(true) } }
             Button(item.pinned ? "Unpin" : "Pin") { model.togglePin(item.id) }
+            if item.kind == .image, let url = model.clipboardImageURL(item) {
+                Button("Open in Preview") { NSWorkspace.shared.open(url) }
+            }
             if item.kind == .link, let cleaned = model.urlCleaner.cleanedClipboardText(item.content) {
                 Button("Copy Clean Link") {
                     model.pasteboard.write(text: cleaned)
@@ -119,7 +126,53 @@ private struct ClipRow: View {
         case .text: return "text.alignleft"
         case .link: return "link"
         case .files: return "doc"
+        case .image: return "photo"
         }
+    }
+}
+
+/// A small, rounded preview of a copied picture. Decoded at thumbnail size (not full
+/// resolution) and cached, so a long history of screenshots stays light on memory.
+private struct ClipThumbnail: View {
+    let url: URL
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if let image = ThumbnailCache.shared.image(for: url) {
+            Image(nsImage: image)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(maxWidth: .infinity, maxHeight: 90, alignment: .leading)
+                .clipShape(RoundedRectangle(cornerRadius: theme.cardCornerRadius * 0.5, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: theme.cardCornerRadius * 0.5, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                .accessibilityLabel("Copied image")
+        } else {
+            Label("Image file missing", systemImage: "exclamationmark.triangle")
+                .font(theme.font(0.8)).foregroundStyle(.secondary)
+        }
+    }
+}
+
+@MainActor
+final class ThumbnailCache {
+    static let shared = ThumbnailCache()
+    private let cache = NSCache<NSURL, NSImage>()
+
+    init() { cache.countLimit = 300 }
+
+    func image(for url: URL) -> NSImage? {
+        if let hit = cache.object(forKey: url as NSURL) { return hit }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 360,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        cache.setObject(image, forKey: url as NSURL)
+        return image
     }
 }
 
