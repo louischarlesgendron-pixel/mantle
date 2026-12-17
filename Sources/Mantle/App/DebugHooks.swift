@@ -58,6 +58,19 @@ enum DebugHooks {
                 let url = URL(fileURLWithPath: parts[2])
                 Task { await model.processCapture(kind, file: url) }
             }
+        case "settings":
+            // settings[:tab] opens Settings on that tab.
+            if parts.count > 1 { SettingsTab.shared.selected = parts[1] }
+            SettingsWindowController.shared.show()
+        case "theme": if parts.count > 1 { model.settings.themeName = parts[1] }
+        case "layout": if parts.count > 1, let s = PanelStyle(rawValue: parts[1]) { model.settings.panelStyle = s }
+        case "settings-shot":
+            // settings-shot:<png path> draws the Settings window's own contents (no screen capture).
+            if parts.count > 1, let view = SettingsWindowController.shared.window?.contentView,
+               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[1]))
+            }
         case "dump": dump()
         default: break
         }
@@ -86,6 +99,7 @@ enum DebugHooks {
             "cpu": model.cpu.total,
             "home": model.settings.homeLayout.items.map(\.rawValue),
             "editing": model.editingHome,
+            "settingsFrame": SettingsWindowController.shared.window.map { NSStringFromRect($0.frame) } ?? "",
             "timerActive": model.countdown.isActive,
             "timerRemaining": model.countdown.remaining().map { Int($0.rounded()) } ?? -1,
             "volume": model.volume ?? -1,

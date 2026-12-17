@@ -18,10 +18,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
         if window == nil {
             let host = NSHostingController(rootView: SettingsRoot().environmentObject(AppModel.shared))
+            // The window keeps its size: content changes (a theme's spacing, say) must not
+            // make it jump around while you're editing.
+            host.sizingOptions = []
             let w = NSWindow(contentViewController: host)
             w.title = "Mantle Settings"
             w.styleMask = [.titled, .closable, .miniaturizable]
             w.isReleasedWhenClosed = false
+            w.setContentSize(NSSize(width: 980, height: 660))
             w.delegate = self
             w.center()
             window = w
@@ -35,7 +39,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 private struct SettingsRoot: View {
     @EnvironmentObject private var model: AppModel
     var body: some View {
-        SettingsView()
-            .environment(\.theme, model.theme)
+        HStack(spacing: 0) {
+            // Settings use the system look; only the preview takes the theme.
+            SettingsView()
+            LivePanelPreview()
+        }
+        .frame(minWidth: 940, minHeight: 620)
     }
 }
