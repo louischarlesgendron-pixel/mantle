@@ -7,8 +7,6 @@ import MantleSystem
 struct CleanupPage: View {
     @ObservedObject private var cleanup = CleanupModel.shared
     @Environment(\.theme) private var theme
-    @State private var confirm: CleanupTarget?
-    @State private var confirmNodeModules = false
 
     var body: some View {
         VStack(spacing: 12) {
@@ -16,22 +14,11 @@ struct CleanupPage: View {
             if cleanup.anyDenied { accessBanner }
             cachesCard
             nodeModulesCard
-            Text("Everything here is rebuilt or downloaded again when a tool needs it. Your code and settings aren't touched.")
+            Text("Everything here is rebuilt or downloaded again when a tool needs it. Clearing deletes it for good (the Trash wouldn't free the space); your code and settings aren't touched. Click twice to confirm.")
                 .font(theme.font(0.75)).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
         }
         .onAppear { cleanup.scan() }
-        .confirmationDialog(confirm.map { "Clear \($0.title)?" } ?? "", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
-                            presenting: confirm) { t in
-            Button("Clear \(sizeText(t))", role: .destructive) { cleanup.clear(t) }
-        } message: { t in
-            Text(t.detail + (t.method == .deleteContents ? " The files are deleted, not moved to the Trash." : ""))
-        }
-        .confirmationDialog("Delete \(selectedCount) node_modules folders?", isPresented: $confirmNodeModules) {
-            Button("Delete \(Format.bytes(cleanup.totalSelectedNodeModules))", role: .destructive) { cleanup.deleteSelectedNodeModules() }
-        } message: {
-            Text("They're deleted, not moved to the Trash. Run npm install (or yarn, pnpm) in a project to get its packages back.")
-        }
     }
 
     private var selectedCount: Int { cleanup.selectedNodeModules.count }
@@ -92,7 +79,8 @@ struct CleanupPage: View {
                 .frame(width: 26, height: 26).background(Circle().fill(theme.accentColor.opacity(0.15)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.title).font(theme.font(0.9, weight: .medium)).lineLimit(1)
-                Text(note(state, t)).font(theme.font(0.74)).foregroundStyle(.secondary).lineLimit(2)
+                Text(note(state, t)).font(theme.font(0.74)).foregroundStyle(.secondary)
+                    .lineLimit(3).fixedSize(horizontal: false, vertical: true)
             }
             .help(t.detail)
             Spacer(minLength: 6)
@@ -126,25 +114,15 @@ struct CleanupPage: View {
             HStack(spacing: 8) {
                 Text(Format.bytes(b)).font(theme.font(0.85, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(b > 0 ? Color.primary : Color.secondary)
-                clearButton(disabled: b == 0) { confirm = t }
+                ArmedButton(title: "Clear", confirmTitle: "Delete \(sizeText(t))", help: "Clear \(t.title)", disabled: b == 0) {
+                    cleanup.clear(t)
+                }
             }
         case .denied:
             Button("Allow") { cleanup.openFullDiskAccess() }.controlSize(.small)
         case .unavailable, .failed:
             Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
         }
-    }
-
-    private func clearButton(disabled: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text("Clear").font(theme.font(0.78, weight: .semibold))
-                .padding(.horizontal, 10).frame(height: 24)
-                .background(Capsule().fill(Color.primary.opacity(disabled ? 0.04 : 0.12)))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(PressStyle())
-        .disabled(disabled)
-        .opacity(disabled ? 0.45 : 1)
     }
 
     private func sizeText(_ t: CleanupTarget) -> String {
@@ -186,11 +164,15 @@ struct CleanupPage: View {
             if !list.isEmpty {
                 HStack {
                     Text("Projects untouched for 30 days are selected.").font(theme.font(0.74)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     if cleanup.deletingNodeModules { ProgressView().controlSize(.small) }
-                    Button("Delete \(selectedCount)") { confirmNodeModules = true }
-                        .controlSize(.small)
-                        .disabled(selectedCount == 0 || cleanup.deletingNodeModules)
+                    ArmedButton(title: selectedCount == 1 ? "Delete 1" : "Delete \(selectedCount)",
+                                confirmTitle: "Delete \(Format.bytes(cleanup.totalSelectedNodeModules))",
+                                help: "Delete the selected node_modules. Run npm install in a project to get its packages back.",
+                                disabled: selectedCount == 0 || cleanup.deletingNodeModules) {
+                        cleanup.deleteSelectedNodeModules()
+                    }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 10)
             }

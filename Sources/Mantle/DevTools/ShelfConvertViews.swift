@@ -29,25 +29,29 @@ struct ConvertDropZone: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: targeted)
         .contentShape(Rectangle())
         .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-            let group = DispatchGroup()
-            let urls = URLCollector()
-            for p in providers {
-                group.enter()
-                _ = p.loadObject(ofClass: URL.self) { url, _ in
-                    if let url { urls.append(url) }
-                    group.leave()
-                }
-            }
-            group.notify(queue: .main) {
-                MainActor.assumeIsolated {
-                    let list = urls.all
-                    AppModel.shared.mutateShelf { _ = $0.add(list) }
-                    ConvertModel.shared.begin(list)
-                }
+            loadFileURLs(providers) { list in
+                AppModel.shared.mutateShelf { _ = $0.add(list) }
+                ConvertModel.shared.begin(list)
             }
             return true
         }
-        .help("Drop images or screen recordings here to convert them")
+        .help("Convert images or recordings")
+    }
+}
+
+/// Loads the file URLs of a drop, then calls `done` once on the main thread with all of them.
+func loadFileURLs(_ providers: [NSItemProvider], done: @escaping @MainActor ([URL]) -> Void) {
+    let group = DispatchGroup()
+    let urls = URLCollector()
+    for p in providers {
+        group.enter()
+        _ = p.loadObject(ofClass: URL.self) { url, _ in
+            if let url { urls.append(url) }
+            group.leave()
+        }
+    }
+    group.notify(queue: .main) {
+        MainActor.assumeIsolated { if !urls.all.isEmpty { done(urls.all) } }
     }
 }
 
@@ -85,7 +89,7 @@ struct ConvertPanel: View {
                         Text(sizeTitle(s)).tag(s)
                     }
                 }
-                .labelsHidden().fixedSize()
+                .labelsHidden().fixedSize().font(theme.font(0.85)).controlSize(.small)
             }
             if convert.target.isLossy {
                 HStack {
@@ -148,7 +152,8 @@ struct ConvertJobsList: View {
     var body: some View {
         if !convert.jobs.isEmpty {
             VStack(spacing: 6) {
-                ForEach(convert.jobs) { job in row(job) }
+                // Only the latest few, so the panel doesn't grow past the screen.
+                ForEach(convert.jobs.prefix(3)) { job in row(job) }
                 if !convert.running {
                     HStack { Spacer(); Button("Clear list") { withAnimation(.snappy) { convert.clearFinished() } }.buttonStyle(.borderless) }
                 }

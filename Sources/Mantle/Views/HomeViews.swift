@@ -273,11 +273,12 @@ struct IslandHome: View {
     private var tabs: some View {
         let f = HomeFacts(model: model)
         let pages = PanelPage.allCases.filter { $0.feature.map(f.on) ?? true }
-        return HStack(spacing: 4) {
+        let crowded = pages.count > 11
+        return HStack(spacing: crowded ? 1 : 4) {
             ForEach(pages) { p in
                 Button { tab = p } label: {
                     Image(systemName: p.symbol)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: crowded ? 11 : 13, weight: .semibold))
                         .foregroundStyle(tab == p ? .white : .secondary)
                         .frame(maxWidth: .infinity, minHeight: 30)
                         .background(Capsule().fill(tab == p ? theme.accentColor : .clear))

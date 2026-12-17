@@ -206,12 +206,8 @@ struct ShelfDrop: ViewModifier {
 
     func body(content: Content) -> some View {
         content.onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
-            for p in providers {
-                _ = p.loadObject(ofClass: URL.self) { url, _ in
-                    guard let url else { return }
-                    Task { @MainActor in model.addToShelf([url]) }
-                }
-            }
+            // Collect every file first, so dropping 3 files says "3 files", not "1 file" three times.
+            loadFileURLs(providers) { urls in model.addToShelf(urls) }
             return true
         }
     }

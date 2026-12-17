@@ -68,7 +68,7 @@ private struct PortRow: View {
             icon.frame(width: 24, height: 24)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(":\(p.port)").font(theme.font(1.0, weight: .semibold)).monospacedDigit()
+                    Text(verbatim: ":\(p.port)").font(theme.font(1.0, weight: .semibold)).monospacedDigit()
                     Text(p.command).font(theme.font(0.88)).lineLimit(1)
                     if !p.isLocalOnly {
                         Text("Network").font(theme.font(0.68, weight: .semibold))
@@ -89,7 +89,7 @@ private struct PortRow: View {
             } else if ports.stopping.contains(entry.id) {
                 ProgressView().controlSize(.small).frame(width: 26)
             } else {
-                roundButton("stop.fill", "Stop \(p.command) (pid \(p.pid))", tint: .red) { ports.stop(entry) }
+                ArmedButton(symbol: "stop.fill", confirmTitle: "Stop", help: "Stop \(p.command) (pid \(p.pid))") { ports.stop(entry) }
             }
         }
         .padding(.horizontal, 12).frame(height: 50)
@@ -108,7 +108,9 @@ private struct PortRow: View {
     }
 
     private var subtitle: String {
-        var parts = [p.kind == .other ? nil : p.kind.title]
+        // "Python" under a process named Python says nothing new.
+        let kind = p.kind == .other || p.kind.title.lowercased() == p.command.lowercased() ? nil : p.kind.title
+        var parts = [kind]
         if let f = entry.folder { parts.append((f as NSString).abbreviatingWithTildeInPath) }
         else { parts.append("pid \(p.pid)") }
         return parts.compactMap { $0 }.joined(separator: " · ")
