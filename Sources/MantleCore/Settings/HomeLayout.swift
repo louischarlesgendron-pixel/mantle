@@ -8,6 +8,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
     case nowPlaying, sound, display, windows, fans
     // Small tiles
     case colors, notes, timer, quitApps, cleanLink, darkMode, desktopIcons, lock, sleepDisplay, activity
+    case screenshot, copyText, scanQR
 
     public var id: String { rawValue }
 
@@ -42,6 +43,9 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .lock: return "Lock"
         case .sleepDisplay: return "Sleep display"
         case .activity: return "Activity"
+        case .screenshot: return "Screenshot"
+        case .copyText: return "Copy text"
+        case .scanQR: return "Scan QR"
         }
     }
 
@@ -65,6 +69,9 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .lock: return "lock.fill"
         case .sleepDisplay: return "moon.fill"
         case .activity: return "chart.bar.xaxis"
+        case .screenshot: return "camera.viewfinder"
+        case .copyText: return "text.viewfinder"
+        case .scanQR: return "qrcode.viewfinder"
         }
     }
 
@@ -81,7 +88,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .quitApps: return .quitApps
         case .cleanLink: return .cleanURL
         case .darkMode, .desktopIcons, .lock, .sleepDisplay: return .toggles
-        case .nowPlaying, .sound, .display, .timer: return nil
+        case .nowPlaying, .sound, .display, .timer, .screenshot, .copyText, .scanQR: return nil
         }
     }
 }
@@ -96,6 +103,7 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         .windows,
         .colors, .notes, .timer, .quitApps,
         .darkMode, .lock, .sleepDisplay, .cleanLink,
+        .screenshot, .copyText, .scanQR,
         .fans,
     ])
 
@@ -105,10 +113,26 @@ public struct HomeLayout: Codable, Equatable, Sendable {
     }
 
     // Saved as names, so a widget removed in a later version is skipped, not an error.
-    private enum CodingKeys: String, CodingKey { case items }
+    // `known` lists every widget that existed when this was saved: a widget added to Mantle
+    // later appears for people with their own layout too (they can still remove it).
+    private enum CodingKeys: String, CodingKey { case items, known }
+
+    /// Widgets that existed before `known` was saved.
+    static let firstKnown: Set<String> = ["keepAwake", "clipboard", "system", "nowPlaying", "sound", "display", "windows",
+        "fans", "colors", "notes", "timer", "quitApps", "cleanLink", "darkMode", "desktopIcons", "lock", "sleepDisplay", "activity"]
+
     public init(from decoder: Decoder) throws {
-        let names = try decoder.container(keyedBy: CodingKeys.self).decode([String].self, forKey: .items)
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let names = try c.decode([String].self, forKey: .items)
+        let known = (try? c.decode([String].self, forKey: .known)).map(Set.init) ?? Self.firstKnown
         self.init(items: names.compactMap(HomeWidget.init(rawValue:)))
+        for w in Self.standard.items where !known.contains(w.rawValue) { add(w) }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(items.map(\.rawValue), forKey: .items)
+        try c.encode(HomeWidget.allCases.map(\.rawValue), forKey: .known)
     }
 
     /// Widgets you could add.
