@@ -25,7 +25,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             w.title = "Mantle Settings"
             w.styleMask = [.titled, .closable, .miniaturizable]
             w.isReleasedWhenClosed = false
-            w.setContentSize(NSSize(width: 980, height: 660))
+            w.setContentSize(NSSize(width: 980 + SettingsView.sidebarWidth, height: 660))
             w.delegate = self
             w.center()
             window = w
@@ -44,6 +44,6 @@ private struct SettingsRoot: View {
             SettingsView()
             LivePanelPreview()
         }
-        .frame(minWidth: 940, minHeight: 620)
+        .frame(minWidth: 940 + SettingsView.sidebarWidth, minHeight: 620)
     }
 }

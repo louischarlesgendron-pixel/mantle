@@ -73,7 +73,7 @@ struct NotchRootView: View {
             .blur(radius: open ? 0 : t.contentBlur)
             .scaleEffect(open ? 1 : t.contentScale, anchor: .top)
             .animation(open ? .spring(response: t.contentResponse, dampingFraction: t.contentDamping).delay(t.contentDelay)
-                            : .easeOut(duration: 0.12), value: open)
+                            : .easeIn(duration: 0.2 * OpenMotion.slowMotion), value: open)
             .frame(width: full.width, height: full.height, alignment: .top)
             .background { glassBackground(shape, theme) }
             .clipShape(shape)
@@ -85,7 +85,7 @@ struct NotchRootView: View {
                 }
             }
             .animation(open ? .spring(response: t.shapeResponse, dampingFraction: t.shapeDamping)
-                            : .spring(response: 0.3 * OpenMotion.slowMotion, dampingFraction: 0.95), value: open)
+                            : .spring(response: t.closeResponse, dampingFraction: 0.95), value: open)
             .shadow(color: .black.opacity(open ? 0.2 : 0), radius: 24, y: 12)
             .animation(.easeOut(duration: 0.25), value: open)
             // Closed, nothing of the panel may show around the hardware notch (its glass,
@@ -93,7 +93,7 @@ struct NotchRootView: View {
             // growing, and fades once it has shrunk back into the notch.
             .opacity(open ? 1 : 0)
             .animation(open ? .easeOut(duration: 0.06)
-                            : .easeIn(duration: 0.14).delay(0.16 * OpenMotion.slowMotion), value: open)
+                            : .easeIn(duration: 0.12 * OpenMotion.slowMotion).delay(t.closeResponse * 0.62), value: open)
             .allowsHitTesting(open)
     }
 
@@ -158,6 +158,8 @@ struct OpenMotion {
     var shapeResponse = 0.62, shapeDamping = 0.84, widthLead = 0.35
     var contentResponse = 0.42, contentDamping = 0.9, contentDelay = 0.08
     var contentScale = 0.97, contentBlur = 3.0
+    /// Closing plays the opening backwards: the panel pulls up, then in, into the notch.
+    var closeResponse = 0.42
 
     nonisolated(unsafe) static var current = OpenMotion()
     /// Checks record the opening slowed down to see every step (1 = real speed).
@@ -168,7 +170,7 @@ struct OpenMotion {
     func slowed(_ f: Double) -> OpenMotion {
         guard f != 1 else { return self }
         var m = self
-        m.shapeResponse *= f; m.contentResponse *= f; m.contentDelay *= f
+        m.shapeResponse *= f; m.contentResponse *= f; m.contentDelay *= f; m.closeResponse *= f
         return m
     }
 

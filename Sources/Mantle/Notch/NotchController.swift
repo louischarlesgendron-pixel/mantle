@@ -136,6 +136,18 @@ final class NotchController: ObservableObject {
             NotificationCenter.default.post(name: .mantleGoBack, object: nil)
             return nil
         }) { monitors.append(m) }
+        // Our window is bigger than the panel (room for its shadow). A click in that
+        // see-through margin is "outside" to you but lands in our window, so the global
+        // monitor never saw it: it made Mantle the active app (the glass went pale) and it
+        // took a second click to close. Close on that first click instead, and swallow it.
+        if let m = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] event in
+            guard event.window is NotchWindow else { return event }
+            return MainActor.assumeIsolated { () -> NSEvent? in
+                guard let self, self.isOpen, self.isOutsidePanel(NSEvent.mouseLocation) else { return event }
+                self.close()
+                return nil
+            }
+        }) { monitors.append(m) }
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
         if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] event in
             MainActor.assumeIsolated { () -> Void in
@@ -191,6 +203,14 @@ final class NotchController: ObservableObject {
     }
 
     private var shrinkTask: Task<Void, Never>?
+
+    /// Whether a point (screen coordinates) is outside the visible panel.
+    func isOutsidePanel(_ p: CGPoint) -> Bool {
+        guard let g = geometry else { return true }
+        let panel = g.expandedFrame(size: openSize)
+        // The notch strip above the panel counts as the panel.
+        return !panel.insetBy(dx: 0, dy: -4).contains(p) && !g.notch.contains(p)
+    }
 
     /// The black notch plus a little margin, where a click opens the panel in click mode.
     var notchClickZone: CGRect {
@@ -280,7 +300,7 @@ final class NotchController: ObservableObject {
         // up by the views' implicit animations, so the panel used to pop open at full size.
         let t = OpenMotion.current.slowed(OpenMotion.slowMotion)
         withAnimation(open ? .spring(response: t.shapeResponse, dampingFraction: t.shapeDamping)
-                           : .spring(response: 0.3 * OpenMotion.slowMotion, dampingFraction: 0.95)) {
+                           : .spring(response: t.closeResponse, dampingFraction: 0.95)) {
             isOpen = open
         }
         updateTimer()

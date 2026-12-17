@@ -122,6 +122,14 @@ enum DebugHooks {
                 try? "\(Int(f.minX - scr.frame.minX)) \(Int(scr.frame.maxY - f.maxY)) \(Int(f.width)) \(Int(f.height))".write(toFile: parts[1], atomically: true, encoding: .utf8)
             }
         case "ask-permission-screen": model.askPermission(.screenRecording, for: "Copy text")
+        case "outside":
+            // outside:<dx>,<dy> from the panel's top-left corner, in points: would a click there close it?
+            if parts.count > 1, let g = NotchController.shared.geometry {
+                let v = parts[1].split(separator: ",").compactMap { Double($0) }
+                let f = g.expandedFrame(size: NotchController.shared.openSize)
+                let p = CGPoint(x: f.minX + v[0], y: f.maxY - v[1])
+                try? "\(NotchController.shared.isOutsidePanel(p))".write(toFile: (ProcessInfo.processInfo.environment["MANTLE_DEBUG_OUT"] ?? "/dev/null") + ".outside", atomically: true, encoding: .utf8)
+            }
         case "emptypanel": OpenMotion.emptyPanel = parts.dropFirst().first == "on"
         case "slowmo": if let f = parts.dropFirst().first.flatMap(Double.init) { OpenMotion.slowMotion = f }
         case "motion": if let m = parts.dropFirst().first.flatMap({ OpenMotion.variants[$0] }) { OpenMotion.current = m }
