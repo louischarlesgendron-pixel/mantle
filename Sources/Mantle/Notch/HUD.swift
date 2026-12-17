@@ -76,7 +76,7 @@ final class HUDController: ObservableObject {
         log.insert(m, at: 0)
         if log.count > 20 { log.removeLast() }
         ensureWindow()
-        message = m
+        self.message = m
         hovered = false
         position()
         // Only a notice you can click takes clicks; the rest let them through.
