@@ -51,6 +51,8 @@ private struct HomeSettings: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { NotchController.shared.open(pinned: true) }
+        .onDisappear { NotchController.shared.close() }
     }
 
     private func row(_ w: HomeWidget, shown: Bool) -> some View {
@@ -259,6 +261,10 @@ private struct AppearanceSettings: View {
             }
         }
         .formStyle(.grouped)
+        // Live preview: the notch panel stays open while you're here, so every change
+        // shows at once instead of the next time you hover the notch.
+        .onAppear { NotchController.shared.open(pinned: true) }
+        .onDisappear { NotchController.shared.close() }
     }
 
     private func exportTheme() {
