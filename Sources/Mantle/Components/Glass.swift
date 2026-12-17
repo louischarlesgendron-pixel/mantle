@@ -11,13 +11,14 @@ extension View {
     /// The real macOS 26 Liquid Glass when the SDK and the system have it, otherwise a
     /// close stand-in: thin material, a soft top highlight and a hairline rim.
     @ViewBuilder
-    func mantleGlass<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
+    func mantleGlass<S: Shape>(in shape: S, tint: Color? = nil, clear: Bool = false) -> some View {
         #if compiler(>=6.2)
         if PreviewRenderer.isRendering {
             // Offscreen renders can't sample the desktop, so paint an approximation.
             self.modifier(PaintedGlass(shape: shape))
         } else if #available(macOS 26.0, *) {
-            self.glassEffect(tint.map { Glass.regular.tint($0) } ?? .regular, in: shape)
+            let base: Glass = clear ? .clear : .regular
+            self.glassEffect(tint.map { base.tint($0) } ?? base, in: shape)
         } else {
             self.modifier(GlassFallback(shape: shape, tint: tint))
         }
@@ -106,4 +107,25 @@ struct PaintedGlass<S: Shape>: ViewModifier {
             .overlay(shape.stroke(LinearGradient(colors: [.white.opacity(dark ? 0.45 : 0.9), .white.opacity(dark ? 0.08 : 0.4)],
                                                  startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
     }
+}
+
+
+/// Control Center's look: white "vibrant" text and symbols on see-through glass, in light
+/// and dark mode alike; modules are a faint frosted layer with a bright rim; anything that
+/// is on turns solid white with an accent-colored symbol.
+private struct NativeLookKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var nativeLook: Bool {
+        get { self[NativeLookKey.self] }
+        set { self[NativeLookKey.self] = newValue }
+    }
+}
+
+/// Tuning for the native look, so variants can be compared side by side (debug hook "look").
+enum NativeLookTuning {
+    /// Darkening over the panel's glass so white text always reads: [light Mac, dark Mac].
+    nonisolated(unsafe) static var dim: (light: Double, dark: Double) = (0.16, 0.30)
+    nonisolated(unsafe) static var clearGlass = true
+    nonisolated(unsafe) static var moduleFill: Double = 0.10
+    nonisolated(unsafe) static var rim: Double = 0.55
 }

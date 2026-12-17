@@ -76,6 +76,48 @@ enum DebugHooks {
         case "snippet-remove": if let i = parts.dropFirst().first.flatMap(Int.init), model.snippets.items.indices.contains(i) { let id = model.snippets.items[i].id; model.mutateSnippets { $0.remove(id) } }
         case "shelf-add": if parts.count > 1 { model.addToShelf([URL(fileURLWithPath: parts[1])]) }
         case "shelf-clear": model.mutateShelf { $0.clear() }
+        case "filedrag": NotchController.shared.openForFileDrop()
+        case "forceclick": NotchController.shared.forceClick()
+        case "openmode": if parts.count > 1, let m = NotchOpenMode(rawValue: parts[1]) { model.settings.notchOpenMode = m }
+        case "hud-hover": HUDController.shared.setHovered(parts.dropFirst().first == "on")
+        case "hud-click": HUDController.shared.activate()
+        case "ask-permission": model.askPermission(.accessibility, for: "Window layouts")
+        case "appearance":
+            // appearance:<system|light|dark> on a copy of the current theme.
+            if parts.count > 1, let a = AppearancePreference(rawValue: parts[1]) {
+                var t = model.settings.theme
+                if Theme.preset(named: t.name) != nil { t.name = "Custom" }
+                t.appearance = a
+                model.settings.customTheme = t
+                model.settings.themeName = t.name
+            }
+        case "look":
+            // look:<lightDim>,<darkDim>,<clear 0|1>,<moduleFill>,<rim> to compare variants.
+            if parts.count > 1 {
+                let v = parts[1].split(separator: ",").compactMap { Double($0) }
+                if v.count == 5 {
+                    NativeLookTuning.dim = (v[0], v[1]); NativeLookTuning.clearGlass = v[2] == 1
+                    NativeLookTuning.moduleFill = v[3]; NativeLookTuning.rim = v[4]
+                    NotchController.shared.close()
+                }
+            }
+        case "panel-frame":
+            // Writes where the open panel is on screen, for cropping captures.
+            if parts.count > 1, let g = NotchController.shared.geometry {
+                let f = g.expandedFrame(size: NotchController.shared.openSize)
+                let top = g.screen.maxY - f.maxY
+                try? "\(Int(f.minX - g.screen.minX)) \(Int(top)) \(Int(f.width)) \(Int(f.height))".write(toFile: parts[1], atomically: true, encoding: .utf8)
+            }
+        case "hud-frame":
+            // Where the notice is on screen (top-left origin, points), padded for its growth.
+            if parts.count > 1, let scr = NSScreen.main {
+                let f = HUDController.shared.capsuleFrame.insetBy(dx: -40, dy: -24)
+                try? "\(Int(f.minX - scr.frame.minX)) \(Int(scr.frame.maxY - f.maxY)) \(Int(f.width)) \(Int(f.height))".write(toFile: parts[1], atomically: true, encoding: .utf8)
+            }
+        case "ask-permission-screen": model.askPermission(.screenRecording, for: "Copy text")
+        case "emptypanel": OpenMotion.emptyPanel = parts.dropFirst().first == "on"
+        case "slowmo": if let f = parts.dropFirst().first.flatMap(Double.init) { OpenMotion.slowMotion = f }
+        case "motion": if let m = parts.dropFirst().first.flatMap({ OpenMotion.variants[$0] }) { OpenMotion.current = m }
         case "dump": dump()
         default: break
         }
@@ -104,6 +146,10 @@ enum DebugHooks {
             "cpu": model.cpu.total,
             "home": model.settings.homeLayout.items.map(\.rawValue),
             "editing": model.editingHome,
+            "fileDragOpen": NotchController.shared.fileDragOpen,
+            "hudHovered": HUDController.shared.hovered,
+            "hudHasAction": HUDController.shared.message?.action != nil,
+            "openMode": model.settings.notchOpenMode.rawValue,
             "settingsFrame": SettingsWindowController.shared.window.map { NSStringFromRect($0.frame) } ?? "",
             "timerActive": model.countdown.isActive,
             "snippets": model.snippets.items.map(\.label),

@@ -158,12 +158,22 @@ private struct GeneralSettings: View {
                 }
             }
             Section("Notch") {
-                Toggle("Open Mantle by resting the pointer on the notch", isOn: $model.settings.notchPanelEnabled)
-                LabeledContent("Open after") {
-                    Slider(value: $model.settings.notchOpenDelay, in: 0...1, step: 0.05)
-                    Text("\(Int(model.settings.notchOpenDelay * 1000)) ms").monospacedDigit().frame(width: 60, alignment: .trailing)
+                Toggle("Open Mantle from the notch", isOn: $model.settings.notchPanelEnabled)
+                Picker("Open by", selection: $model.settings.notchOpenMode) {
+                    ForEach(NotchOpenMode.allCases) { Text($0.title).tag($0) }
                 }
+                .pickerStyle(.radioGroup)
                 .disabled(!model.settings.notchPanelEnabled)
+                if model.settings.notchOpenMode == .hover {
+                    LabeledContent("Open after") {
+                        Slider(value: $model.settings.notchOpenDelay, in: 0...1, step: 0.05)
+                        Text("\(Int(model.settings.notchOpenDelay * 1000)) ms").monospacedDigit().frame(width: 60, alignment: .trailing)
+                    }
+                    .disabled(!model.settings.notchPanelEnabled)
+                } else {
+                    Text("Click anywhere on the black notch to open Mantle. Dragging a file onto the notch still opens the file shelf.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if NSScreen.screens.allSatisfy({ $0.safeAreaInsets.top == 0 }) {
                     Text("No screen with a notch is connected right now.").font(.caption).foregroundStyle(.secondary)
                 }

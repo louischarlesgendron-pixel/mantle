@@ -9,6 +9,13 @@ extension AppModel {
 
     func capture(_ kind: CaptureKind) {
         NotchController.shared.close()
+        // Without Screen Recording, macOS hands back only the wallpaper: ask first instead
+        // of failing with "no text found".
+        if !CGPreflightScreenCaptureAccess() {
+            CGRequestScreenCaptureAccess()
+            let name = kind == .text ? "Copy text" : kind == .qr ? "Scan QR" : "Screenshot"
+            return askPermission(.screenRecording, for: name)
+        }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("mantle-capture-\(UUID().uuidString).png")
         Task.detached(priority: .userInitiated) {
             // Let the panel get out of the way first.
@@ -52,7 +59,14 @@ extension AppModel {
             }
             pasteboard.write(text: text)
             let preview = text.replacingOccurrences(of: "\n", with: " ")
-            HUDController.shared.show(HUDMessage(title: "Copied text", detail: String(preview.prefix(48)) + (preview.count > 48 ? "…" : ""), symbol: "text.viewfinder"))
+            HUDController.shared.show(HUDMessage(title: "Text copied to your clipboard",
+                                                 detail: String(preview.prefix(44)) + (preview.count > 44 ? "…" : ""),
+                                                 symbol: "text.viewfinder",
+                                                 action: { [weak self] in
+                                                     self?.pasteboard.write(text: text)
+                                                     HUDController.shared.show(HUDMessage(title: "Copied again", detail: String(preview.prefix(44)), symbol: "doc.on.doc"))
+                                                 },
+                                                 actionHint: "Click to copy it again"))
         case .qr:
             guard let text else {
                 return showToast("No QR code found there", detail: "Select the whole code", warning: true)
@@ -60,7 +74,9 @@ extension AppModel {
             pasteboard.write(text: text)
             let isLink = URL(string: text).map { $0.scheme == "http" || $0.scheme == "https" } ?? false
             HUDController.shared.show(HUDMessage(title: isLink ? "Copied link from QR code" : "Copied QR code",
-                                                 detail: String(text.prefix(48)), symbol: "qrcode.viewfinder"))
+                                                 detail: String(text.prefix(48)), symbol: "qrcode.viewfinder",
+                                                 action: isLink ? { if let u = URL(string: text) { NSWorkspace.shared.open(u) } } : nil,
+                                                 actionHint: isLink ? "Click to open the link" : nil))
         }
     }
 }

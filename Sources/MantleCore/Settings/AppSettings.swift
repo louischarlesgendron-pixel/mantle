@@ -124,6 +124,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var notchPanelEnabled: Bool = true
     /// Seconds the pointer must rest on the notch before the panel opens.
     public var notchOpenDelay: Double = 0.06
+    /// Open by resting the pointer on the notch, or only when you click it.
+    public var notchOpenMode: NotchOpenMode = .hover
     /// The overall look and layout of the panel.
     public var panelStyle: PanelStyle = .glassList
     /// Colors picked with the color picker, newest first.
@@ -168,6 +170,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let delay = v(.notchOpenDelay, d.notchOpenDelay)
         notchOpenDelay = delay == 0.15 ? d.notchOpenDelay : min(max(delay, 0), 1)
         panelStyle = v(.panelStyle, d.panelStyle)
+        notchOpenMode = v(.notchOpenMode, d.notchOpenMode)
         colorHistory = v(.colorHistory, d.colorHistory)
         homeLayout = v(.homeLayout, d.homeLayout)
     }
@@ -195,4 +198,16 @@ public struct AppSettings: Codable, Equatable, Sendable {
         e.outputFormatting = [.sortedKeys, .prettyPrinted]
         return (try? e.encode(self)) ?? Data()
     }
+}
+
+
+/// How the notch panel opens.
+public enum NotchOpenMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// Rest the pointer on the notch.
+    case hover
+    /// Click the black notch.
+    case click
+
+    public var id: String { rawValue }
+    public var title: String { self == .hover ? "Hover over the notch" : "Click the notch" }
 }

@@ -11,6 +11,13 @@ import MantleCore
 struct NotchRootView: View {
     @ObservedObject var notch: NotchController
     @EnvironmentObject private var model: AppModel
+    /// The Mac's own light or dark mode (read before the panel forces its own scheme).
+    @Environment(\.colorScheme) private var systemScheme
+
+    /// Glass List on a glass theme gets Control Center's native look.
+    private var native: Bool {
+        model.settings.panelStyle == .glassList && [.liquidGlass, .ultraThin, .thin].contains(model.theme.material)
+    }
 
     static let openSpring = Animation.spring(response: 0.5, dampingFraction: 0.66)
     static let closeSpring = Animation.spring(response: 0.3, dampingFraction: 0.92)
@@ -22,9 +29,11 @@ struct NotchRootView: View {
             if style == .island { island(theme) } else { glassNotch(theme) }
         }
         .environment(\.theme, theme)
-        // Island is always black. Otherwise follow the theme, and with no theme preference,
-        // the Mac's own light or dark mode (forcing dark here made it look grey on a light Mac).
-        .modifier(ForcedScheme(scheme: style == .island ? .dark : theme.colorScheme))
+        .environment(\.nativeLook, native)
+        // Island is always black, and the native look always uses white vibrant content
+        // (as Control Center does in light mode too). Otherwise follow the theme, and with
+        // no theme preference, the Mac's own mode.
+        .modifier(ForcedScheme(scheme: style == .island || native ? .dark : theme.colorScheme))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(notch.isOpen ? Self.openSpring : Self.closeSpring, value: notch.isOpen)
     }
@@ -32,7 +41,8 @@ struct NotchRootView: View {
     /// Nothing at all while closed (see `contentMounted`).
     @ViewBuilder
     private var panel: some View {
-        if notch.contentMounted { PanelView(inNotch: true) } else { Color.clear }
+        if OpenMotion.emptyPanel { Color.red.opacity(0.4) }
+        else if notch.contentMounted { PanelView(inNotch: true) } else { Color.clear }
     }
 
     private var notchSize: CGSize { notch.geometry?.notch.size ?? NotchGeometry.standInSize }
@@ -41,27 +51,52 @@ struct NotchRootView: View {
         let open = notch.isOpen
         let full = notch.openSize
         let closed = CGSize(width: notchSize.width + 2 * NotchController.earRadius, height: notchSize.height)
-        let shape = NotchShape(earRadius: NotchController.earRadius,
-                               bottomRadius: open ? theme.panelCornerRadius + 6 : notchSize.height / 3)
+        let t = OpenMotion.current.slowed(OpenMotion.slowMotion)
+        // One shape, animated by progress: its bottom corners start at the notch's own
+        // corners and travel outward (width leads) and down (height follows). The glass,
+        // the contents and the rim are all cut by it, so the panel visibly grows out of
+        // the notch. (Animating frame sizes here never interpolated; a shape always does.)
+        let shape = RevealShape(progress: open ? 1 : 0, closed: closed, open: full,
+                                earRadius: NotchController.earRadius,
+                                closedRadius: min(10, notchSize.height / 3),
+                                openRadius: theme.panelCornerRadius + 6,
+                                widthLead: t.widthLead)
 
         return panel
             .frame(width: theme.panelWidth, height: full.height - notchSize.height)
             .padding(.top, notchSize.height)
+            // The contents settle in just behind the edges: a touch small and soft first.
             .opacity(open ? 1 : 0)
-            .scaleEffect(open ? 1 : 0.82, anchor: .top)
-            .animation(open ? .spring(response: 0.5, dampingFraction: 0.62).delay(0.06) : .easeOut(duration: 0.1), value: open)
-            // Width: looser spring, so the sides overshoot a touch and settle (the wobble).
-            .frame(width: open ? full.width : closed.width, alignment: .top)
-            .animation(open ? .spring(response: 0.46, dampingFraction: 0.55) : .spring(response: 0.28, dampingFraction: 0.9), value: open)
-            // Height: a little slower and firmer, so it pours down after the sides spread.
-            .frame(height: open ? full.height : closed.height, alignment: .top)
-            .animation(open ? .spring(response: 0.56, dampingFraction: 0.7) : .spring(response: 0.3, dampingFraction: 0.92), value: open)
-            .background { Color.clear.mantleGlass(in: shape) }
+            .blur(radius: open ? 0 : t.contentBlur)
+            .scaleEffect(open ? 1 : t.contentScale, anchor: .top)
+            .animation(open ? .spring(response: t.contentResponse, dampingFraction: t.contentDamping).delay(t.contentDelay)
+                            : .easeOut(duration: 0.12), value: open)
+            .frame(width: full.width, height: full.height, alignment: .top)
+            .background { glassBackground(shape, theme) }
             .clipShape(shape)
+            .overlay {
+                // A lit rim traces the moving edge, so the growth reads even on clear glass.
+                if native {
+                    shape.stroke(LinearGradient(colors: [.white.opacity(0.10), .white.opacity(0.42), .white.opacity(0.18)],
+                                                startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                }
+            }
+            .animation(open ? .spring(response: t.shapeResponse, dampingFraction: t.shapeDamping)
+                            : .spring(response: 0.3 * OpenMotion.slowMotion, dampingFraction: 0.95), value: open)
             .shadow(color: .black.opacity(open ? 0.2 : 0), radius: 24, y: 12)
-            .opacity(open ? 1 : 0)
-            .animation(open ? .easeOut(duration: 0.08) : .easeIn(duration: 0.18).delay(0.12), value: open)
+            .animation(.easeOut(duration: 0.25), value: open)
             .allowsHitTesting(open)
+    }
+
+    @ViewBuilder
+    private func glassBackground<S: Shape>(_ shape: S, _ theme: Theme) -> some View {
+        if native {
+            let dark = (theme.colorScheme ?? systemScheme) == .dark
+            let dim = dark ? NativeLookTuning.dim.dark : NativeLookTuning.dim.light
+            Color.clear.mantleGlass(in: shape, tint: Color.black.opacity(dim), clear: NativeLookTuning.clearGlass)
+        } else {
+            Color.clear.mantleGlass(in: shape)
+        }
     }
 
     private func island(_ theme: Theme) -> some View {
@@ -93,5 +128,66 @@ struct ForcedScheme: ViewModifier {
     var scheme: ColorScheme?
     func body(content: Content) -> some View {
         if let scheme { content.environment(\.colorScheme, scheme) } else { content }
+    }
+}
+
+
+/// The opening motion's springs. `current` is what ships; checks can swap in variants.
+struct OpenMotion {
+    /// The shape's spring, and how far ahead the width runs of the height (0 = together).
+    var shapeResponse = 0.48, shapeDamping = 0.82, widthLead = 0.35
+    var contentResponse = 0.36, contentDamping = 0.9, contentDelay = 0.04
+    var contentScale = 0.97, contentBlur = 3.0
+
+    nonisolated(unsafe) static var current = OpenMotion()
+    /// Checks record the opening slowed down to see every step (1 = real speed).
+    nonisolated(unsafe) static var slowMotion = 1.0
+    /// Checks only: draw a plain fill instead of the contents, to time the shape alone.
+    nonisolated(unsafe) static var emptyPanel = false
+
+    func slowed(_ f: Double) -> OpenMotion {
+        guard f != 1 else { return self }
+        var m = self
+        m.shapeResponse *= f; m.contentResponse *= f; m.contentDelay *= f
+        return m
+    }
+
+    /// Variants compared while tuning (debug hook "motion:<name>").
+    static let variants: [String: OpenMotion] = [
+        "smooth": OpenMotion(),
+        "together": OpenMotion(widthLead: 0),
+        "bouncy": OpenMotion(shapeResponse: 0.5, shapeDamping: 0.68, widthLead: 0.35, contentDamping: 0.78),
+        "corners": OpenMotion(shapeResponse: 0.52, shapeDamping: 0.85, widthLead: 0.6, contentDelay: 0.08),
+    ]
+}
+
+/// The panel's outline at any point of the opening. Progress 0 is the closed notch (its
+/// bottom corners at the hardware notch's corners), 1 the open panel. The width runs ahead
+/// of the height by `widthLead`, so the corners first slide outward, then pour down.
+struct RevealShape: Shape {
+    var progress: CGFloat
+    var closed: CGSize
+    var open: CGSize
+    var earRadius: CGFloat
+    var closedRadius: CGFloat
+    var openRadius: CGFloat
+    var widthLead: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        // The spring may overshoot past 1: let the size follow (a soft bounce) but not the corners.
+        let p = progress
+        let lead = max(0, min(widthLead, 0.9))
+        let pw = lead > 0 ? min(p / (1 - lead), max(1, p)) : p       // width finishes early
+        let ph = p <= lead * 0.4 ? 0 : (p - lead * 0.4) / (1 - lead * 0.4) // height starts a bit later
+        let w = closed.width + (open.width - closed.width) * pw
+        let h = closed.height + (open.height - closed.height) * max(0, ph)
+        let r = closedRadius + (openRadius - closedRadius) * max(0, min(1, p))
+        let frame = CGRect(x: rect.midX - w / 2, y: rect.minY, width: w, height: max(h, closed.height))
+        return NotchShape(earRadius: earRadius, bottomRadius: r).path(in: frame)
     }
 }

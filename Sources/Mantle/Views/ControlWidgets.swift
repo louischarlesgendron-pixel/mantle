@@ -107,10 +107,58 @@ struct GlassSlider: View {
     var onSymbolTap: (() -> Void)?
 
     @State private var dragging: Double?
+    @Environment(\.nativeLook) private var native
 
     var body: some View {
+        if native { nativeBody } else { classicBody }
+    }
+
+    /// Control Center (macOS 26): small symbol, a thin white line, a bigger symbol.
+    private var nativeBody: some View {
         let shown = dragging ?? value
-        GeometryReader { g in
+        return HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 20)
+                .contentTransition(.symbolEffect(.replace))
+                .contentShape(Rectangle())
+                .onTapGesture { onSymbolTap?() }
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.22)).frame(height: dragging == nil ? 5 : 8)
+                    Capsule().fill(Color.white)
+                        .frame(width: max(5, g.size.width * shown), height: dragging == nil ? 5 : 8)
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { v in
+                        let x = min(1, max(0, v.location.x / g.size.width))
+                        dragging = x
+                        onChange(x)
+                    }
+                    .onEnded { _ in dragging = nil })
+            }
+            Image(systemName: maxSymbol)
+                .font(.system(size: 16, weight: .semibold))
+                .frame(width: 24)
+        }
+        .foregroundStyle(.white)
+        .frame(height: 30)
+        .animation(.spring(response: 0.25, dampingFraction: 0.8), value: dragging == nil)
+        .animation(dragging == nil ? .smooth(duration: 0.2) : nil, value: shown)
+    }
+
+    /// The symbol at the loud / bright end.
+    private var maxSymbol: String {
+        if symbol.hasPrefix("speaker") { return "speaker.wave.3.fill" }
+        if symbol.hasPrefix("sun") { return "sun.max.fill" }
+        return symbol
+    }
+
+    private var classicBody: some View {
+        let shown = dragging ?? value
+        return GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(scheme == .dark ? 0.12 : 0.08))
                 Capsule().fill(scheme == .dark ? Color.white.opacity(0.9) : Color.white)
