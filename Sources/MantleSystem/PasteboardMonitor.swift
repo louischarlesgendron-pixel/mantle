@@ -14,8 +14,10 @@ public final class PasteboardMonitor {
     public var shouldRecord: (_ types: [String], _ sourceBundleID: String?) -> Bool = { _, _ in true }
     /// Set by the app; returns cleaned text to put back on the clipboard, or nil.
     public var transformText: ((String) -> String?)?
-    /// Where copied images are saved as PNG files. Nil means images aren't recorded.
+    /// Where copied images are saved as PNG files (and read back from when re-copied).
     public var imageDirectory: URL?
+    /// Record new image copies. Off doesn't affect images already in history.
+    public var recordImages = true
 
     private var lastChangeCount: Int
     private var timer: Timer?
@@ -56,7 +58,7 @@ public final class PasteboardMonitor {
         let source = NSWorkspace.shared.frontmostApplication
         guard shouldRecord(types, source?.bundleIdentifier) else { return nil }
         guard var item = PasteboardMonitor.read(pasteboard, sourceApp: source?.localizedName,
-                                                imageDirectory: imageDirectory) else { return nil }
+                                                imageDirectory: recordImages ? imageDirectory : nil) else { return nil }
 
         if item.kind == .text || item.kind == .link, let transformed = transformText?(item.content) {
             write(text: transformed)
