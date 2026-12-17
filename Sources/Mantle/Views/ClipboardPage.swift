@@ -104,7 +104,7 @@ private struct ClipRow: View {
             if item.kind == .link, let cleaned = model.urlCleaner.cleanedClipboardText(item.content) {
                 Button("Copy Clean Link") {
                     model.pasteboard.write(text: cleaned)
-                    model.showToast("Copied clean link")
+                    model.showToast("Copied clean link", page: .clipboard)
                 }
             }
             Divider()

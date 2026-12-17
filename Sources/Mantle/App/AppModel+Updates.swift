@@ -58,7 +58,7 @@ extension AppModel {
                 if userInitiated {
                     // Asking explicitly shows even a skipped version.
                     if latest > current { updateState = .available(release); offer(release) }
-                    else { updateState = .upToDate; showToast("Mantle is up to date", detail: "Version \(currentVersionText)") }
+                    else { updateState = .upToDate; showToast("Mantle is up to date", detail: "Version \(currentVersionText)", settings: "general") }
                 } else if UpdateCheckPolicy.shouldOffer(latest: latest, current: current, skipped: settings.skippedVersion) {
                     updateState = .available(release)
                     offer(release)
@@ -67,13 +67,13 @@ extension AppModel {
                 settings.lastUpdateCheck = Date()
                 if userInitiated {
                     updateState = .upToDate
-                    showToast("Mantle is up to date", detail: "No newer version has been published")
+                    showToast("Mantle is up to date", detail: "No newer version has been published", settings: "general")
                 }
             } catch {
                 // Silent checks stay silent: a flaky network isn't worth a notice.
                 if userInitiated {
                     updateState = .failed(error.localizedDescription)
-                    showToast("Couldn't check for updates", detail: error.localizedDescription, warning: true)
+                    showToast("Couldn't check for updates", detail: error.localizedDescription, warning: true, settings: "general")
                 }
             }
         }
@@ -104,7 +104,7 @@ extension AppModel {
                 try updater.installAndRelaunch(newApp: app)
             } catch {
                 updateState = .failed(error.localizedDescription)
-                showToast("Update failed", detail: error.localizedDescription, warning: true)
+                showToast("Update failed", detail: error.localizedDescription, warning: true, settings: "general")
             }
         }
     }

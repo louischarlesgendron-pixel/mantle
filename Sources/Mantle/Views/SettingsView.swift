@@ -316,7 +316,7 @@ private struct GeneralSettings: View {
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try model.settings.encoded().write(to: url, options: .atomic) }
-        catch { model.showToast("Export failed: \(error.localizedDescription)") }
+        catch { model.showToast("Export failed: \(error.localizedDescription)", settings: "general") }
     }
 
     private func importSettings() {
@@ -325,11 +325,11 @@ private struct GeneralSettings: View {
         guard panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url) else { return }
         // Any other JSON used to decode as "all defaults" and wipe your settings silently.
         guard let s = AppSettings.decodeExport(data) else {
-            model.showToast("That file isn't a Mantle settings export. Nothing changed.", warning: true)
+            model.showToast("That file isn't a Mantle settings export. Nothing changed.", warning: true, settings: "general")
             return
         }
         model.settings = s
-        model.showToast("Settings imported")
+        model.showToast("Settings imported", settings: "general")
     }
 }
 
@@ -422,7 +422,7 @@ private struct AppearanceSettings: View {
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try ThemeFile.save(model.settings.theme, to: url) }
-        catch { model.showToast("Export failed: \(error.localizedDescription)") }
+        catch { model.showToast("Export failed: \(error.localizedDescription)", settings: "appearance") }
     }
 
     private func importTheme() {
@@ -435,7 +435,7 @@ private struct AppearanceSettings: View {
             model.settings.customTheme = t
             model.settings.themeName = t.name
         } catch {
-            model.showToast("That file isn't a valid theme: \(error.localizedDescription)")
+            model.showToast("That file isn't a valid theme: \(error.localizedDescription)", settings: "appearance")
         }
     }
 }

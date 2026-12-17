@@ -52,10 +52,10 @@ extension AppModel {
             let pb = NSPasteboard.general
             pb.clearContents()
             pb.setData(png, forType: .png)
-            HUDController.shared.show(HUDMessage(title: "Screenshot copied", detail: "Paste it anywhere", symbol: "camera.viewfinder"))
+            HUDController.shared.show(HUDMessage(title: "Screenshot copied", detail: "Paste it anywhere", symbol: "camera.viewfinder", page: .clipboard))
         case .text:
             guard let text, !text.isEmpty else {
-                return showToast("No text found there", detail: "Try selecting a larger area", warning: true)
+                return showToast("No text found there", detail: "Try selecting a larger area", warning: true, page: .clipboard)
             }
             pasteboard.write(text: text)
             let preview = text.replacingOccurrences(of: "\n", with: " ")
@@ -64,19 +64,19 @@ extension AppModel {
                                                  symbol: "text.viewfinder",
                                                  action: { [weak self] in
                                                      self?.pasteboard.write(text: text)
-                                                     HUDController.shared.show(HUDMessage(title: "Copied again", detail: String(preview.prefix(44)), symbol: "doc.on.doc"))
+                                                     HUDController.shared.show(HUDMessage(title: "Copied again", detail: String(preview.prefix(44)), symbol: "doc.on.doc", page: .clipboard))
                                                  },
                                                  actionHint: "Click to copy it again"))
         case .qr:
             guard let text else {
-                return showToast("No QR code found there", detail: "Select the whole code", warning: true)
+                return showToast("No QR code found there", detail: "Select the whole code", warning: true, page: .clipboard)
             }
             pasteboard.write(text: text)
             let isLink = URL(string: text).map { $0.scheme == "http" || $0.scheme == "https" } ?? false
             HUDController.shared.show(HUDMessage(title: isLink ? "Copied link from QR code" : "Copied QR code",
                                                  detail: String(text.prefix(48)), symbol: "qrcode.viewfinder",
                                                  action: isLink ? { if let u = URL(string: text) { NSWorkspace.shared.open(u) } } : nil,
-                                                 actionHint: isLink ? "Click to open the link" : nil))
+                                                 actionHint: isLink ? "Click to open the link" : nil, page: .clipboard))
         }
     }
 }

@@ -471,13 +471,13 @@ final class AppModel: ObservableObject {
 
     func cleanClipboardLink() {
         guard let text = pasteboard.pasteboard.string(forType: .string) else {
-            return showToast("No link on the clipboard")
+            return showToast("No link on the clipboard", page: .clipboard)
         }
         if let cleaned = urlCleaner.cleanedClipboardText(text) {
             pasteboard.write(text: cleaned)
             showToast("Link cleaned", page: .clipboard)
         } else {
-            showToast(urlCleaner.clean(text) == nil ? "No link on the clipboard" : "Link was already clean")
+            showToast(urlCleaner.clean(text) == nil ? "No link on the clipboard" : "Link was already clean", page: .clipboard)
         }
     }
 
@@ -523,7 +523,7 @@ final class AppModel: ObservableObject {
         } catch WindowManagerError.notTrusted {
             askPermission(.accessibility, for: "Window layouts")
         } catch {
-            showToast(String(describing: error))
+            showToast(String(describing: error), page: .windows)
         }
     }
 
@@ -575,7 +575,7 @@ final class AppModel: ObservableObject {
                         } else if missing == .accessibility {
                             self.askPermission(.accessibility, for: action.title)
                         } else {
-                            self.showToast(message, warning: true)
+                            self.showToast(message, warning: true, page: .tools)
                         }
                     }
                     self.objectWillChange.send()
@@ -737,7 +737,7 @@ final class AppModel: ObservableObject {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
-            showToast("Launch at login: \(error.localizedDescription)")
+            showToast("Launch at login: \(error.localizedDescription)", settings: "general")
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
@@ -787,23 +787,18 @@ final class AppModel: ObservableObject {
                                              actionHint: "Click to allow Mantle in System Settings"))
     }
 
+    /// `page` / `settings`: where a click on the notice takes you (default: the panel's home).
     func showToast(_ text: String, detail: String? = nil, symbol: String? = nil, warning: Bool = false,
-                   page: PanelPage? = nil) {
+                   page: PanelPage? = nil, settings: String? = nil) {
         toast = text
         HUDController.shared.show(HUDMessage(title: text, detail: detail,
                                              symbol: symbol ?? (warning ? "exclamationmark" : "checkmark"),
-                                             tint: warning ? .orange : nil, page: page))
+                                             tint: warning ? .orange : nil, page: page, settingsSection: settings))
     }
 
-    /// Opens the notch panel on a page (from a notice, the command bar...).
+    /// Opens the notch panel on a page (.overview: its home), from a notice, the command bar...
     func openPage(_ page: PanelPage) {
-        let notch = NotchController.shared
-        guard notch.isAvailable else { return }
-        requestedPage = page
-        // Mounted (open, or still closing): tell the live panel; otherwise it reads
-        // requestedPage when it appears.
-        if notch.isOpen || notch.contentMounted { NotificationCenter.default.post(name: .mantleOpenPage, object: page) }
-        notch.open(pinned: true)
+        NotchController.shared.openPage(page)
     }
 
     // MARK: Colors
@@ -839,7 +834,8 @@ final class AppModel: ObservableObject {
     /// A page the panel must open on next (a file dragged onto the notch opens the shelf).
     var requestedPage: PanelPage?
     func pageToRestore() -> PanelPage? {
-        if let r = requestedPage { requestedPage = nil; return r }
+        // .overview asks for the home screen, over the page you were last on.
+        if let r = requestedPage { requestedPage = nil; return r == .overview ? nil : r }
         guard let last = lastPage, Date().timeIntervalSince(last.at) < 15 else { return nil }
         return last.page
     }
@@ -871,9 +867,9 @@ final class AppModel: ObservableObject {
         if let app = NSRunningApplication(processIdentifier: p.pid) {
             app.terminate()
         } else if !ProcessSampler.terminate(p.pid) {
-            return showToast("Couldn't quit \(p.name)", detail: "It belongs to the system", warning: true)
+            return showToast("Couldn't quit \(p.name)", detail: "It belongs to the system", warning: true, page: .activity)
         }
-        showToast("Asked \(p.name) to quit", symbol: "xmark", page: .tools)
+        showToast("Asked \(p.name) to quit", symbol: "xmark", page: .activity)
     }
 }
 

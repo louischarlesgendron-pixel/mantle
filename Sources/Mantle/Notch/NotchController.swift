@@ -94,6 +94,20 @@ final class NotchController: ObservableObject {
     }
     func close() { pinned = false; tracker.force(.closed); setOpen(false) }
 
+    /// Opens the panel on `page` (nil: its home) and keeps it open until you click away.
+    func openPage(_ page: PanelPage?) {
+        guard window != nil else { return }
+        let target = page == .overview ? nil : page
+        AppModel.shared.requestedPage = target ?? .overview
+        // Mounted (open, or still closing): tell the live panel; otherwise it reads
+        // requestedPage when it appears.
+        if isOpen || contentMounted {
+            if let target { NotificationCenter.default.post(name: .mantleOpenPage, object: target) }
+            else { AppModel.shared.requestedPage = nil; NotificationCenter.default.post(name: .mantleGoBack, object: nil) }
+        }
+        open(pinned: true)
+    }
+
     // MARK: Building
 
     private func notchScreen() -> NSScreen? {
