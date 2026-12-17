@@ -536,6 +536,7 @@ struct GlassListHome: View {
     @Environment(\.theme) private var theme
     @Environment(\.colorScheme) private var scheme
     @Environment(\.nativeLook) private var nativeLook
+    @Environment(\.frostedLight) private var frostedLight
     var open: (PanelPage) -> Void
     private let gap: CGFloat = 10
     @State private var drag = HomeDragState()
@@ -696,7 +697,9 @@ struct GlassListHome: View {
                 .foregroundStyle(isOn ? Color.white : accent)
                 .frame(width: size, height: size)
                 .background(Circle().fill(isOn ? accent : (scheme == .dark ? Color.white.opacity(0.12) : Color.white)))
-                .overlay(Circle().stroke(Color.primary.opacity(isOn || scheme == .dark ? 0 : 0.06), lineWidth: 0.5))
+                .overlay(Circle().stroke(Color.primary.opacity(isOn || scheme == .dark ? 0 : (frostedLight ? 0.1 : 0.06)), lineWidth: 0.5))
+                // On white frosted glass a white disc needs a hint of depth to stand out.
+                .shadow(color: .black.opacity(frostedLight && scheme == .light ? 0.08 : 0), radius: 3, y: 1)
                 .contentTransition(.symbolEffect(.replace))
         }
     }
@@ -940,8 +943,31 @@ private struct GlassTile<S: Shape>: ViewModifier {
     let shape: S
     let highlighted: Bool
 
+    @Environment(\.frostedLight) private var frosted
+
     func body(content: Content) -> some View {
-        if native { nativeBody(content) } else { classicBody(content) }
+        if native { nativeBody(content) } else if frosted && scheme == .light { frostedBody(content) } else { classicBody(content) }
+    }
+
+    /// Glass List on light frosted glass: a milky module with a glossy top sheen, a rim lit
+    /// at the top-left that falls to a faint dark edge at the bottom-right, and a soft drop
+    /// shadow, so each module reads as a raised piece of glass on the white panel.
+    private func frostedBody(_ content: Content) -> some View {
+        content
+            .background {
+                ZStack {
+                    shape.fill(Color.white.opacity(highlighted ? 0.8 : 0.5))
+                    shape.fill(LinearGradient(colors: [.white.opacity(0.6), .white.opacity(0)],
+                                              startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.55)))
+                }
+                .shadow(color: .black.opacity(0.07), radius: 6, y: 2)
+            }
+            .overlay(shape.stroke(LinearGradient(stops: [
+                .init(color: .white, location: 0),
+                .init(color: .white.opacity(0.35), location: 0.5),
+                .init(color: .black.opacity(0.09), location: 1),
+            ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
+            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: highlighted)
     }
 
     /// Control Center module: a faint frosted layer and a bright rim that catches the light

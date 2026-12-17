@@ -43,6 +43,7 @@ struct NotchRootView: View {
         }
         .environment(\.theme, theme)
         .environment(\.nativeLook, native)
+        .environment(\.frostedLight, frostedLight)
         // Brighter secondary and tertiary text than the system's grey, so labels such as
         // "User", "Memory" or "of 995 GB" stay readable on light wallpapers too.
         .modifier(NativeTextLevels(on: native))
@@ -206,6 +207,15 @@ struct NotchRootView: View {
                 .frame(width: size.width, height: size.height, alignment: .top)
                 .clipShape(shape)
         }
+    }
+}
+
+private struct FrostedLightKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// Glass List's light frosted look is on (light mode only): modules get a glossy rim.
+    var frostedLight: Bool {
+        get { self[FrostedLightKey.self] }
+        set { self[FrostedLightKey.self] = newValue }
     }
 }
 
