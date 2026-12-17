@@ -185,6 +185,14 @@ final class PasteboardIntegrationTests: XCTestCase {
         XCTAssertNotNil(pb.data(forType: .png))
         XCTAssertNil(monitor.poll())
 
+        // Turning capture off keeps saved pictures usable, and stops new ones.
+        monitor.recordImages = false
+        XCTAssertTrue(monitor.copy(item))
+        pb.clearContents()
+        pb.setData(tiff, forType: .tiff)
+        XCTAssertNil(monitor.poll())
+        monitor.recordImages = true
+
         // A picture whose file was deleted can't be copied back.
         try FileManager.default.removeItem(at: dir.appendingPathComponent(name))
         XCTAssertFalse(monitor.copy(item))

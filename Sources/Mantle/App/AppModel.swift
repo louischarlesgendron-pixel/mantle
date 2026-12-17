@@ -432,7 +432,8 @@ final class AppModel: ObservableObject {
         guard settings.enabledFeatures.contains(.clipboard) || settings.autoCleanCopiedLinks
             || settings.autoClear.enabled else { return }
         let ownID = Bundle.main.bundleIdentifier
-        pasteboard.imageDirectory = settings.clipboardKeepImages ? Self.clipboardImagesDirectory : nil
+        pasteboard.imageDirectory = Self.clipboardImagesDirectory
+        pasteboard.recordImages = settings.clipboardKeepImages
         pasteboard.shouldRecord = { [weak self] types, source in
             guard let self else { return false }
             return MainActor.assumeIsolated {
