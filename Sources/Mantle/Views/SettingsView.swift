@@ -6,6 +6,9 @@ import MantleSystem
 final class SettingsTab: ObservableObject {
     static let shared = SettingsTab()
     @Published var selected = "general"
+    /// An ignored-app bundle ID typed but not yet added. Kept here, above the section
+    /// switch, so moving to another section and back doesn't lose it.
+    @Published var ignoredAppDraft = ""
 }
 
 /// One Settings section: shown as a row in the sidebar.
@@ -382,7 +385,7 @@ private struct AppearanceSettings: View {
 
 private struct ClipboardSettings: View {
     @EnvironmentObject private var model: AppModel
-    @State private var newApp = ""
+    @ObservedObject private var drafts = SettingsTab.shared
 
     var body: some View {
         Form {
@@ -416,11 +419,11 @@ private struct ClipboardSettings: View {
                     }
                 }
                 HStack {
-                    TextField("com.example.app", text: $newApp)
+                    TextField("com.example.app", text: $drafts.ignoredAppDraft)
                     Button("Add") {
-                        let id = newApp.trimmingCharacters(in: .whitespaces)
+                        let id = drafts.ignoredAppDraft.trimmingCharacters(in: .whitespaces)
                         if !id.isEmpty { model.settings.clipboardExcludedApps.insert(id) }
-                        newApp = ""
+                        drafts.ignoredAppDraft = ""
                     }
                 }
             }
