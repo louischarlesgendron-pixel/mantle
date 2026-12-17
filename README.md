@@ -10,7 +10,7 @@ Requires macOS 14 Sonoma or newer. Built and tested on Apple Silicon.
 | Feature | What you get | Permission |
 | --- | --- | --- |
 | System monitor | CPU (with history graph), memory like Activity Monitor, startup disk, network speed, local IP, battery health and cycles. Optional readouts in the menu bar. | None |
-| Fans and temperatures | Every SMC temperature sensor grouped into CPU, GPU, memory, storage and battery. Live fan RPM. Fan control: Automatic, Fixed %, or Quiet, Balanced and Cool curves. | Reading: none. Changing fans: the fan helper (see below) |
+| Fans and temperatures | Every SMC temperature sensor grouped into CPU, GPU, memory, storage and battery. Live fan RPM. Fan control with profiles Automatic, Quiet, Balanced, Cool, Max and Manual. Show speeds in RPM or %, and set each fan's manual speed separately. | Reading: none. Changing fans: the fan helper (see below) |
 | Clipboard history | Text, links and files. Search (ignores case and accents), pin, delete, click to paste back. Floating picker on ⌃⌥V. Paste as plain text. Auto-clear after a delay or on sleep and lock. Never records password-manager copies. | Accessibility, only for paste-into-app |
 | Clean links | Strips `utm_*`, `fbclid`, `gclid`, YouTube `si` and other trackers, on demand (⇧⌃⌥L) or automatically on copy. | None |
 | Window snapping | Halves, quarters, thirds, two-thirds, maximize, almost maximize, center, move to next or previous display, restore. Optional gap between windows. | Accessibility |
@@ -43,6 +43,57 @@ All of them can be changed or cleared in **Settings > Shortcuts** (click, then p
 
 ## Install
 
+Open Terminal and run:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/louischarlesgendron-pixel/mantle/main/scripts/install.sh | bash
+```
+
+This downloads the latest release, checks its checksum and signature, puts `Mantle.app` in
+`/Applications` (or `~/Applications` if that isn't writable), and opens it. It never asks for
+your password. Requires macOS 14 Sonoma or newer. Look for the grid icon in the menu bar.
+To install a specific version: `MANTLE_VERSION=1.2.3` before `bash` in the command above.
+To start Mantle at login: **Settings > General > Open Mantle at login**.
+
+## Updating
+
+Mantle checks for new versions itself: **Settings > General > Updates**. Or run the install
+command again; it replaces the app and keeps your settings.
+
+## Uninstall
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/louischarlesgendron-pixel/mantle/main/scripts/uninstall.sh | bash
+```
+
+Add `-s -- --purge` after `bash` to also remove settings, clipboard history and notes. From a
+clone, run `./scripts/uninstall.sh` or `./scripts/uninstall.sh --purge`.
+
+If you installed the fan helper, the script prints the `sudo` commands to remove it.
+
+## Releasing (maintainer)
+
+Releases are signed with a Developer ID certificate and notarized by Apple, so they open with no
+Gatekeeper warning. One-time setup on the Mac that publishes:
+
+1. Xcode > Settings > Accounts, select the Cipher and Row team, **Manage Certificates**, click
+   **+**, choose **Developer ID Application**. Only the account holder can do this.
+2. Create an app-specific password at account.apple.com, then run
+   `xcrun notarytool store-credentials mantle-notary --apple-id <apple id email> --team-id <TEAM ID>`.
+
+Then, from a clean `main`:
+
+```sh
+./scripts/release.sh 0.2.0 --publish
+```
+
+That sets the version, builds, signs, notarizes, staples, zips, pushes the tag and creates the
+GitHub release with `Mantle.zip` and `Mantle.zip.sha256`. Without `--publish` it builds
+everything in `build/release/` and prints the commands to publish by hand. It also prints the
+version and sha256 for the Homebrew cask template in `packaging/homebrew/mantle.rb`.
+
+## Build from source
+
 You need full Xcode (free on the Mac App Store). The Command Line Tools alone can't build it,
 because SwiftUI's `@State` macros ship only with Xcode. The build script uses Xcode automatically
 even if `xcode-select` points at the Command Line Tools. For plain `swift build` / `swift test`
@@ -51,7 +102,7 @@ in a terminal, run once: `sudo xcode-select -s /Applications/Xcode.app`.
 ```sh
 git clone https://github.com/louischarlesgendron-pixel/mantle.git
 cd mantle
-./scripts/install.sh
+./scripts/install-from-source.sh
 ```
 
 That builds `build/Mantle.app`, copies it to `/Applications` and opens it. Look for the
@@ -66,13 +117,13 @@ Fix it once with a free Apple ID:
 
 1. Open Xcode > Settings > Accounts, add your Apple ID.
 2. Select it, click **Manage Certificates**, click **+**, choose **Apple Development**.
-3. Run `./scripts/install.sh` again. The script finds that certificate automatically
+3. Run `./scripts/install-from-source.sh` again. The script finds that certificate automatically
    (`security find-identity -v -p codesigning` lists it). Grant Accessibility one last time.
 
 ### Gatekeeper
 
 An app you build yourself on your own Mac is not quarantined, so Gatekeeper doesn't block it.
-If you instead download the zipped app from a GitHub Actions run, macOS will say it "can't be
+Releases from the install command are notarized, so they open normally. If you instead download the zipped app from a GitHub Actions run, macOS will say it "can't be
 opened". Then either right-click the app > **Open** > **Open**, or run:
 
 ```sh
@@ -109,13 +160,6 @@ Apple Silicon fans stop completely when the Mac is cool. A curve point at 0% the
 "let macOS decide" (fan can stay off), not "minimum RPM".
 
 `swift run MantleDiag` prints a read-only report of every sensor and fan key on your Mac.
-
-### Uninstall
-
-```sh
-./scripts/uninstall.sh                       # app, settings, clipboard history, notes
-sudo ./scripts/uninstall-fan-helper.sh       # if you installed it
-```
 
 ## Make it look like yours
 
@@ -203,3 +247,7 @@ Accessibility or Automation permission, no battery, and no fans:
 
 The geometry, decisions and safety rules behind all of those are unit tested. The last step
 of talking to the hardware is checked on your Mac.
+
+## License
+
+MIT, see `LICENSE`.

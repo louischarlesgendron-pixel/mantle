@@ -9,6 +9,10 @@
 # Signing: if CODESIGN_IDENTITY is not set, the first "Apple Development" identity in your
 # keychain is used. With one, macOS keeps Accessibility permission across rebuilds.
 # Without one the app is ad-hoc signed and you must re-allow Accessibility after each rebuild.
+# Release builds (scripts/release.sh) pass a "Developer ID Application" identity explicitly and get
+# the hardened runtime plus a secure timestamp, which notarization requires.
+#
+# Optional env: VERSION (CFBundleShortVersionString), BUILD_NUMBER (CFBundleVersion).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -43,6 +47,10 @@ if [[ -n "${BUILD_NUMBER:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
 fi
 
+if [[ -n "${VERSION:-}" ]]; then
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
+fi
+
 IDENTITY="${CODESIGN_IDENTITY:-}"
 if [[ -z "$IDENTITY" ]]; then
   IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $2; exit}')"
@@ -54,7 +62,13 @@ if [[ -z "$IDENTITY" ]]; then
 else
   echo "==> Signing with: $IDENTITY"
 fi
-codesign --force --sign "$IDENTITY" "$APP/Contents/Helpers/app.mantle.fanhelper"
-codesign --force --sign "$IDENTITY" "$APP"
+if [[ "$IDENTITY" == *"Developer ID Application"* ]]; then
+  # Hardened runtime + secure timestamp: required for notarization.
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP/Contents/Helpers/app.mantle.fanhelper"
+  codesign --force --options runtime --timestamp --entitlements Resources/Mantle.entitlements --sign "$IDENTITY" "$APP"
+else
+  codesign --force --sign "$IDENTITY" "$APP/Contents/Helpers/app.mantle.fanhelper"
+  codesign --force --sign "$IDENTITY" "$APP"
+fi
 codesign --verify --strict "$APP"
 echo "==> Done: $APP"
