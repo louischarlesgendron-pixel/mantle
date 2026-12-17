@@ -649,6 +649,8 @@ final class AppModel: ObservableObject {
             case .cleanClipboardURL:
                 guard enabled.contains(.cleanURL) else { continue }
                 center.register(combo) { [weak self] in self?.cleanClipboardLink() }
+            case .commandBar:
+                center.register(combo) { CommandBarController.shared.toggle() }
             }
         }
     }
