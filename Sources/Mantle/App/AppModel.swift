@@ -238,6 +238,8 @@ final class AppModel: ObservableObject {
         n.alertsOn = enabled.contains(.alerts) && settings.alertRules.contains { $0.enabled }
         n.alertsWatchTemperature = n.alertsOn && settings.alertRules.contains { $0.metric == .temperature && $0.enabled }
         if case .curve = settings.fanMode { n.fanCurve = true }
+        // Keep reading the fans until a saved fixed speed is actually in force.
+        if case .fixed = settings.fanMode, lastFanTargets == nil, fanHelperVersion != nil { n.fanCurve = true }
         n.watchingProcesses = processWatchers > 0 && panelVisible
         return n
     }
@@ -316,7 +318,12 @@ final class AppModel: ObservableObject {
                     self.set(\.temperatures, temps)
                     self.set(\.fans, fans)
                     self.evaluateAlerts()
-                    if case .curve = self.settings.fanMode { self.applyFanMode() }
+                    switch self.settings.fanMode {
+                    case .curve: self.applyFanMode()
+                    // A fixed speed that isn't in force yet (launch, a failed try, fans read late).
+                    case .fixed where self.lastFanTargets == nil: self.applyFanMode(force: true)
+                    default: break
+                    }
                 }
             }
         }
@@ -390,16 +397,12 @@ final class AppModel: ObservableObject {
                     ? self.urlCleaner.cleanedClipboardText(text) : nil
             }
         }
-        // Auto-clear times from the latest copy of any kind. (An empty clipboard is the
-        // auto-clear itself, which mustn't restart the countdown.)
-        pasteboard.onChange = { [weak self] in
-            guard let self, !(self.pasteboard.pasteboard.types ?? []).isEmpty else { return }
-            self.lastCopyDate = Date()
+        pasteboard.onAnyChange = { [weak self] in
+            MainActor.assumeIsolated { () -> Void in self?.lastCopyDate = Date() }
         }
         pasteboard.onCopy = { [weak self] item in
             guard let self else { return }
             MainActor.assumeIsolated { () -> Void in
-                self.lastCopyDate = Date()
                 guard self.settings.enabledFeatures.contains(.clipboard) else { return }
                 if self.clipboard.add(item) { self.scheduleClipboardSave() }
             }
@@ -585,7 +588,16 @@ final class AppModel: ObservableObject {
 
     func refreshFanHelper() {
         fanClient.checkVersion { [weak self] version in
-            DispatchQueue.main.async { MainActor.assumeIsolated { () -> Void in self?.fanHelperVersion = version } }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { () -> Void in
+                    guard let self else { return }
+                    let wasUnknown = self.fanHelperVersion == nil
+                    self.fanHelperVersion = version
+                    // A saved fixed speed or curve is applied once the helper answers (at launch,
+                    // or after it's installed), not only when the setting next changes.
+                    if wasUnknown, version != nil { self.applyFanMode(force: true) }
+                }
+            }
         }
     }
 
@@ -596,17 +608,27 @@ final class AppModel: ObservableObject {
             return
         }
         let targets = FanPlanner.targets(mode: settings.fanMode, fans: fans, hottestCelsius: hottestCPU)
+        // Fans not read yet: nothing to aim at. Try again on the next sample.
+        if let targets, targets.isEmpty { return }
         // Skip tiny changes so the helper isn't hammered every two seconds.
         if !force, let targets, let last = lastFanTargets, Set(targets.keys) == Set(last.keys),
            targets.allSatisfy({ abs($0.value - (last[$0.key] ?? 0)) < 100 }) { return }
-        if targets == nil && lastFanTargets == nil && settings.fanMode == .automatic { return }
+        // Nothing forced now and nothing forced before: no need to tell the helper again. (A curve
+        // resting at 0% used to send "automatic" to the root helper on every sample.)
+        if targets == nil && lastFanTargets == nil && (!force || settings.fanMode == .automatic) { return }
         guard fanHelperVersion != nil || targets == nil else {
             fanError = "Install the fan helper to change fan speeds (see Settings > Fans)."
             return
         }
         lastFanTargets = targets
         fanClient.apply(targets: targets) { [weak self] error in
-            DispatchQueue.main.async { MainActor.assumeIsolated { () -> Void in self?.fanError = error } }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { () -> Void in
+                    self?.fanError = error
+                    // Forget what failed, so the next sample tries again instead of thinking it's set.
+                    if error != nil { self?.lastFanTargets = nil }
+                }
+            }
         }
     }
 
@@ -638,6 +660,8 @@ final class AppModel: ObservableObject {
             case .cleanClipboardURL:
                 guard enabled.contains(.cleanURL) else { continue }
                 center.register(combo) { [weak self] in self?.cleanClipboardLink() }
+            case .commandBar:
+                center.register(combo) { CommandBarController.shared.toggle() }
             }
         }
     }

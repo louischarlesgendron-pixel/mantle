@@ -462,12 +462,7 @@ private struct ShortcutSettings: View {
                         Spacer()
                         ShortcutRecorder(combo: Binding(
                             get: { model.settings.shortcuts[action.storageKey] },
-                            set: {
-                                model.settings.shortcuts[action.storageKey] = $0
-                                // Remember a deliberate delete, or the default would return on relaunch.
-                                if $0 == nil { model.settings.clearedShortcuts.insert(action.storageKey) }
-                                else { model.settings.clearedShortcuts.remove(action.storageKey) }
-                            }))
+                            set: { model.settings.shortcuts[action.storageKey] = $0 }))
                     }
                 }
             }

@@ -36,7 +36,8 @@ public struct CountdownTimer: Equatable, Sendable {
     }
 
     public mutating func pause(at now: Date = Date()) {
-        // At 0:00 it is finishing, not pausable (pausing then left it stuck, silent, at 0:00).
+        // Already at zero (the Mac slept through the end, say): leave it running so the next
+        // check reports it finished, instead of parking it at "Paused 0:00" forever.
         guard let r = remaining(at: now), isRunning, r > 0 else { return }
         pausedRemaining = r
         endsAt = nil
@@ -49,7 +50,7 @@ public struct CountdownTimer: Equatable, Sendable {
     }
 
     public mutating func add(_ seconds: TimeInterval, at now: Date = Date()) {
-        if let p = pausedRemaining { pausedRemaining = p + seconds; duration += seconds }
+        if let p = pausedRemaining { pausedRemaining = max(0, p + seconds); duration = max(1, duration + seconds) }
         else if let e = endsAt { endsAt = e.addingTimeInterval(seconds); duration = max(duration, e.addingTimeInterval(seconds).timeIntervalSince(now)) }
     }
 

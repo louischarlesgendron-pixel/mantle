@@ -19,4 +19,22 @@ final class CountdownTimerTests: XCTestCase {
         XCTAssertFalse(t.finished(at: t0.addingTimeInterval(1261)), "reports done only once")
         XCTAssertFalse(t.isActive)
     }
+
+    func testPauseAfterTheEndStillFinishes() {
+        let t0 = Date(timeIntervalSince1970: 1000)
+        var t = CountdownTimer()
+        t.start(60, at: t0)
+        t.pause(at: t0.addingTimeInterval(120)) // slept through the end
+        XCTAssertFalse(t.isPaused)
+        XCTAssertTrue(t.finished(at: t0.addingTimeInterval(121)))
+    }
+
+    func testSubtractingFromAPausedTimerNeverGoesNegative() {
+        let t0 = Date(timeIntervalSince1970: 1000)
+        var t = CountdownTimer()
+        t.start(60, at: t0)
+        t.pause(at: t0.addingTimeInterval(30))
+        t.add(-300, at: t0.addingTimeInterval(31))
+        XCTAssertEqual(t.remaining(at: t0.addingTimeInterval(32)), 0)
+    }
 }
