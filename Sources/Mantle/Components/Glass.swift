@@ -10,15 +10,19 @@ extension Theme {
 extension View {
     /// The real macOS 26 Liquid Glass when the SDK and the system have it, otherwise a
     /// close stand-in: thin material, a soft top highlight and a hairline rim.
+    ///
+    /// Always the regular variant, never `Glass.clear`: clear glass is drawn frosted while
+    /// its window isn't focused, but turns almost fully see-through the moment the window
+    /// becomes key (a click on Back, a text field, ...), so the panel suddenly looked washed
+    /// out and different. Regular glass looks the same focused or not.
     @ViewBuilder
-    func mantleGlass<S: Shape>(in shape: S, tint: Color? = nil, clear: Bool = false) -> some View {
+    func mantleGlass<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
         #if compiler(>=6.2)
         if PreviewRenderer.isRendering {
             // Offscreen renders can't sample the desktop, so paint an approximation.
             self.modifier(PaintedGlass(shape: shape))
         } else if #available(macOS 26.0, *) {
-            let base: Glass = clear ? .clear : .regular
-            self.glassEffect(tint.map { base.tint($0) } ?? base, in: shape)
+            self.glassEffect(tint.map { Glass.regular.tint($0) } ?? .regular, in: shape)
         } else {
             self.modifier(GlassFallback(shape: shape, tint: tint))
         }
@@ -126,9 +130,6 @@ enum NativeLookTuning {
     /// Darkening over the panel's glass so white text always reads: [light Mac, dark Mac].
     /// Almost none: like Control Center, the space between modules is just blurred desktop.
     nonisolated(unsafe) static var dim: (light: Double, dark: Double) = (0.16, 0.30)
-    /// Clear glass barely blurs, so text behind the panel stayed sharp and fought with ours.
-    /// Regular glass always blurs it away.
-    nonisolated(unsafe) static var clearGlass = true
     nonisolated(unsafe) static var moduleFill: Double = 0.10
     /// Modules carry the contrast: a grey-glass shade under white text, like Control Center's.
     nonisolated(unsafe) static var moduleShade: Double = 0.0

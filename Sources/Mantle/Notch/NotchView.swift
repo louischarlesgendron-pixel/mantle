@@ -109,7 +109,7 @@ struct NotchRootView: View {
                 case 2: .dark
                 default: systemScheme
             }
-            Color.clear.mantleGlass(in: shape, tint: dim > 0 ? Color.black.opacity(dim) : nil, clear: NativeLookTuning.clearGlass)
+            Color.clear.mantleGlass(in: shape, tint: dim > 0 ? Color.black.opacity(dim) : nil)
                 .environment(\.colorScheme, glassScheme)
                 // Morphing live glass from one appearance to the other made it render solid
                 // black for a few seconds (seen in captures). Build a fresh layer instead.

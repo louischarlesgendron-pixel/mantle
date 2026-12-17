@@ -25,6 +25,14 @@ enum DebugHooks {
         case "open": NotchController.shared.open(pinned: true)
         case "close": NotchController.shared.close()
         case "back": NotificationCenter.default.post(name: .mantleGoBack, object: nil)
+        // What a real click can do that the hooks above don't: make Mantle the active app
+        // and the panel the key window.
+        case "activate":
+            NSApp.activate(ignoringOtherApps: true)
+            NSApp.windows.first { $0 is NotchWindow }?.makeKey()
+        case "deactivate": NSApp.hide(nil); NSApp.unhide(nil)
+        case "activate-app": NSApp.activate(ignoringOtherApps: true)
+        case "make-key": NSApp.windows.first { $0 is NotchWindow }?.makeKey()
         case "page":
             if let p = parts.dropFirst().first.flatMap(PanelPage.init(rawValue:)) {
                 NotificationCenter.default.post(name: .mantleOpenPage, object: p)
@@ -106,7 +114,7 @@ enum DebugHooks {
             if parts.count > 1 {
                 let v = parts[1].split(separator: ",").compactMap { Double($0) }
                 if v.count >= 5 {
-                    NativeLookTuning.dim = (v[0], v[1]); NativeLookTuning.clearGlass = v[2] == 1
+                    NativeLookTuning.dim = (v[0], v[1])  // v[2] (clear glass) is gone: see mantleGlass
                     NativeLookTuning.moduleFill = v[3]; NativeLookTuning.rim = v[4]
                     if v.count > 5 { NativeLookTuning.moduleShade = v[5] }
                     if v.count > 6 { NativeLookTuning.glassScheme = Int(v[6]) }

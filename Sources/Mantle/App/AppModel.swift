@@ -113,6 +113,17 @@ final class AppModel: ObservableObject {
     private var observers: [NSObjectProtocol] = []
 
     private static let settingsKey = "settings.v1"
+
+    /// Where settings live. A test copy (MANTLE_SUPPORT_DIR set) keeps them in its own
+    /// throwaway defaults file, so it can never read or overwrite your real settings, even
+    /// when it runs as an app bundle with Mantle's real bundle id.
+    static let settingsDefaults: UserDefaults = {
+        if let dir = ProcessInfo.processInfo.environment["MANTLE_SUPPORT_DIR"], !dir.isEmpty,
+           let d = UserDefaults(suiteName: URL(fileURLWithPath: dir).appendingPathComponent("settings").path) {
+            return d
+        }
+        return .standard
+    }()
     private let clipboardStore: JSONFileStore<ClipboardHistory>
     private let notesStore: JSONFileStore<Scratchpad>
     let snippetsStore: JSONFileStore<SnippetList>
@@ -129,7 +140,7 @@ final class AppModel: ObservableObject {
     }
 
     private init() {
-        let loaded = UserDefaults.standard.data(forKey: Self.settingsKey).map(AppSettings.decode) ?? AppSettings()
+        let loaded = Self.settingsDefaults.data(forKey: Self.settingsKey).map(AppSettings.decode) ?? AppSettings()
         settings = loaded
         theme = loaded.theme
         clipboardStore = JSONFileStore(url: Self.supportDirectory.appendingPathComponent("clipboard.json"))
@@ -158,13 +169,13 @@ final class AppModel: ObservableObject {
         settingsSaveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled, let self else { return }
-            UserDefaults.standard.set(self.settings.encoded(), forKey: Self.settingsKey)
+            Self.settingsDefaults.set(self.settings.encoded(), forKey: Self.settingsKey)
         }
     }
 
     func saveSettingsNow() {
         settingsSaveTask?.cancel()
-        UserDefaults.standard.set(settings.encoded(), forKey: Self.settingsKey)
+        Self.settingsDefaults.set(settings.encoded(), forKey: Self.settingsKey)
     }
 
     // MARK: Lifecycle
