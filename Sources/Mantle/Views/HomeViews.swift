@@ -460,6 +460,7 @@ struct GlassListHome: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.nativeLook) private var nativeLook
     var open: (PanelPage) -> Void
     private let gap: CGFloat = 10
 
@@ -486,10 +487,11 @@ struct GlassListHome: View {
         case .pillsBesideCard(let pills, let card):
             HStack(alignment: .top, spacing: gap) {
                 if !pills.isEmpty {
-                    VStack(spacing: gap) { ForEach(pills) { w in editable(w) { widget(w, f) } } }
-                        .frame(maxWidth: .infinity)
+                    // The pills share the card's height evenly, so there's no gap under them.
+                    VStack(spacing: gap) { ForEach(pills) { w in editable(w) { widget(w, f) }.frame(maxHeight: .infinity) } }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                editable(card) { widget(card, f) }.frame(maxWidth: .infinity)
+                editable(card) { widget(card, f) }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .fixedSize(horizontal: false, vertical: true)
         case .pills(let pills):
@@ -497,6 +499,7 @@ struct GlassListHome: View {
                 ForEach(pills) { w in editable(w) { widget(w, f) } }
                 if pills.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
             }
+            .fixedSize(horizontal: false, vertical: true)
         case .wide(let w):
             editable(w) { widget(w, f) }
         case .tiles(let tiles):
@@ -639,19 +642,32 @@ struct GlassListHome: View {
     private var accent: Color { theme.accentColor }
 
     /// Round glyph: accent with a white symbol when on, otherwise a plain disc with an accent symbol.
+    @ViewBuilder
     private func glyph(_ symbol: String, isOn: Bool, size: CGFloat = 38) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: size * 0.42, weight: .semibold))
-            .foregroundStyle(isOn ? Color.white : accent)
-            .frame(width: size, height: size)
-            .background(Circle().fill(isOn ? accent : (scheme == .dark ? Color.white.opacity(0.12) : Color.white)))
-            .overlay(Circle().stroke(Color.primary.opacity(isOn || scheme == .dark ? 0 : 0.06), lineWidth: 0.5))
-            .contentTransition(.symbolEffect(.replace))
+        if nativeLook {
+            // Control Center: off is a frosted disc with a white symbol; on is solid white
+            // with the symbol in the accent color.
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.42, weight: .semibold))
+                .foregroundStyle(isOn ? accent : Color.white)
+                .frame(width: size, height: size)
+                .background(Circle().fill(isOn ? Color.white : Color.white.opacity(0.16)))
+                .contentTransition(.symbolEffect(.replace))
+                .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isOn)
+        } else {
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.42, weight: .semibold))
+                .foregroundStyle(isOn ? Color.white : accent)
+                .frame(width: size, height: size)
+                .background(Circle().fill(isOn ? accent : (scheme == .dark ? Color.white.opacity(0.12) : Color.white)))
+                .overlay(Circle().stroke(Color.primary.opacity(isOn || scheme == .dark ? 0 : 0.06), lineWidth: 0.5))
+                .contentTransition(.symbolEffect(.replace))
+        }
     }
 
     private func pill(_ symbol: String, _ title: String, _ subtitle: String, isOn: Bool,
                       act: (() -> Void)?, open: @escaping () -> Void) -> some View {
-        let shape = Capsule(style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 31, style: .continuous) // a capsule at its usual 62 pt; stays rounded when stretched
         return HStack(spacing: 10) {
             if let act {
                 Button(action: act) { glyph(symbol, isOn: isOn) }.buttonStyle(PressStyle()).help(title)
@@ -669,7 +685,7 @@ struct GlassListHome: View {
             .buttonStyle(PressStyle())
         }
         .padding(.leading, 10).padding(.trailing, 14)
-        .frame(height: 62)
+        .frame(minHeight: 62, maxHeight: .infinity)
         .glassTile(shape)
     }
 
@@ -770,6 +786,8 @@ struct GlassListHome: View {
                     .contentTransition(.symbolEffect(.replace))
                 if let live { live } else {
                     Text(t.title).font(theme.font(0.8)).lineLimit(1).minimumScaleFactor(0.75)
+                        // On a white (on) tile the label turns dark, like Control Center.
+                        .foregroundStyle(nativeLook && t.isOn ? Color.black.opacity(0.85) : Color.primary)
                 }
             }
             .frame(maxWidth: .infinity).frame(height: 64)
@@ -876,12 +894,32 @@ extension View {
 private struct GlassTile<S: Shape>: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.theme) private var theme
+    @Environment(\.nativeLook) private var native
     let shape: S
     let highlighted: Bool
 
     func body(content: Content) -> some View {
+        if native { nativeBody(content) } else { classicBody(content) }
+    }
+
+    /// Control Center module: a faint frosted layer and a bright rim that catches the light
+    /// on the top-left and bottom-right edges. On: solid white.
+    private func nativeBody(_ content: Content) -> some View {
+        let rim = NativeLookTuning.rim
+        return content
+            .background(shape.fill(highlighted ? Color.white.opacity(0.94) : Color.white.opacity(NativeLookTuning.moduleFill)))
+            .overlay(shape.stroke(LinearGradient(stops: [
+                .init(color: .white.opacity(rim), location: 0),
+                .init(color: .white.opacity(rim * 0.18), location: 0.45),
+                .init(color: .white.opacity(rim * 0.12), location: 0.6),
+                .init(color: .white.opacity(rim * 0.55), location: 1),
+            ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
+            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: highlighted)
+    }
+
+    private func classicBody(_ content: Content) -> some View {
         let dark = scheme == .dark
-        content
+        return content
             // Light enough to let the glass behind show through, like Control Center's modules.
             .background(shape.fill(dark ? Color.white.opacity(highlighted ? 0.18 : 0.07) : Color.white.opacity(highlighted ? 0.7 : 0.38)))
             .overlay(shape.stroke(LinearGradient(colors: [Color.white.opacity(dark ? 0.16 : 0.75), Color.white.opacity(dark ? 0.04 : 0.25)],
@@ -912,7 +950,9 @@ private struct DragToMove: ViewModifier {
 
     private func drop(_ names: [String], before target: HomeWidget?) -> Bool {
         guard let moved = names.first.flatMap(HomeWidget.init(rawValue:)) else { return false }
-        model.settings.homeLayout.move(moved, before: target)
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
+            model.settings.homeLayout.move(moved, before: target)
+        }
         return true
     }
 }

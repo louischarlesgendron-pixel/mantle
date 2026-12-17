@@ -123,6 +123,11 @@ struct ShelfPage: View {
                 }
             }
         }
+        // The whole page takes the drop, not only the dashed box: a file dragged onto the
+        // notch opens this page under the pointer, wherever it lands.
+        .frame(maxWidth: .infinity, minHeight: 220, alignment: .top)
+        .contentShape(Rectangle())
+        .modifier(ShelfDrop(targeted: $targeted))
     }
 
     private var dropZone: some View {
@@ -140,7 +145,8 @@ struct ShelfPage: View {
             .foregroundStyle(targeted ? theme.accentColor : Color.primary.opacity(0.2)))
         .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
             .fill(targeted ? theme.accentColor.opacity(0.1) : .clear))
-        .modifier(ShelfDrop(targeted: $targeted))
+        .scaleEffect(targeted ? 1.02 : 1)
+        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: targeted)
     }
 
     private func fileCell(_ item: ShelfItem) -> some View {

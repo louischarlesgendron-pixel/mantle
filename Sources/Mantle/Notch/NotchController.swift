@@ -43,7 +43,7 @@ final class NotchController: ObservableObject {
     func start() {
         AppModel.shared.$settings
             // Panel width is part of the key: a new width needs a window of the new size.
-            .map { [$0.notchPanelEnabled ? 1 : 0, $0.notchOpenDelay, $0.theme.panelWidth] }
+            .map { [$0.notchPanelEnabled ? 1 : 0, $0.notchOpenDelay, $0.theme.panelWidth, $0.notchOpenMode == .click ? 1 : 0] }
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.rebuild() }
@@ -113,8 +113,18 @@ final class NotchController: ObservableObject {
     /// Clicking anywhere outside the panel, or pressing Esc, closes it.
     private func installMonitors() {
         let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
-        if let m = NSEvent.addGlobalMonitorForEvents(matching: moves, handler: { [weak self] _ in
-            MainActor.assumeIsolated { () -> Void in self?.poll() }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: moves, handler: { [weak self] event in
+            MainActor.assumeIsolated { () -> Void in
+                if event.type == .leftMouseDragged { self?.checkFileDrag() }
+                self?.poll()
+            }
+        }) { monitors.append(m) }
+        // Force click (a firm press on the trackpad) on the home screen starts editing it.
+        if let m = NSEvent.addLocalMonitorForEvents(matching: [.pressure], handler: { [weak self] event in
+            if event.stage == 2, event.window is NotchWindow {
+                MainActor.assumeIsolated { () -> Void in self?.forceClick() }
+            }
+            return event
         }) { monitors.append(m) }
         if let m = NSEvent.addLocalMonitorForEvents(matching: moves, handler: { [weak self] event in
             MainActor.assumeIsolated { () -> Void in self?.poll() }
@@ -127,10 +137,19 @@ final class NotchController: ObservableObject {
             return nil
         }) { monitors.append(m) }
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
-        if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] _ in
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] event in
             MainActor.assumeIsolated { () -> Void in
-                // A global event never lands in our own windows, so it is always outside.
-                if self?.isOpen == true { self?.close() }
+                guard let self else { return }
+                // Remember the drag pasteboard as it was before this press, so only a drag
+                // that starts now (with files) counts as dragging files.
+                self.dragCountAtPress = NSPasteboard(name: .drag).changeCount
+                // A global event never lands in our own windows, so it is always outside...
+                if self.isOpen { return self.close() }
+                // ...except the notch itself, which our closed window lets clicks through.
+                if event.type == .leftMouseDown, AppModel.shared.settings.notchOpenMode == .click,
+                   self.notchClickZone.contains(NSEvent.mouseLocation) {
+                    self.open()
+                }
             }
         }) { monitors.append(m) }
         if let m = NSEvent.addLocalMonitorForEvents(matching: [.keyDown], handler: { [weak self] event in
@@ -173,13 +192,50 @@ final class NotchController: ObservableObject {
 
     private var shrinkTask: Task<Void, Never>?
 
+    /// The black notch plus a little margin, where a click opens the panel in click mode.
+    var notchClickZone: CGRect {
+        guard let g = geometry else { return .zero }
+        return g.notch.insetBy(dx: -8, dy: -2)
+    }
+
+    private var dragCountAtPress = NSPasteboard(name: .drag).changeCount
+    /// A file drag reached the notch: open right on the shelf so it can be dropped there.
+    @Published private(set) var fileDragOpen = false
+
+    private func checkFileDrag() {
+        guard !isOpen, let geometry else { return }
+        let pb = NSPasteboard(name: .drag)
+        guard pb.changeCount != dragCountAtPress,
+              pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]),
+              geometry.hoverZone().contains(NSEvent.mouseLocation) else { return }
+        openForFileDrop()
+    }
+
+    func openForFileDrop() {
+        AppModel.shared.requestedPage = .shelf
+        fileDragOpen = true
+        if isOpen { NotificationCenter.default.post(name: .mantleOpenPage, object: PanelPage.shelf) }
+        tracker.force(.open)
+        setOpen(true)
+    }
+
+    func forceClick() {
+        let model = AppModel.shared
+        guard isOpen, model.currentPage == "overview", !model.editingHome else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { model.editingHome = true }
+    }
+
     private func poll() {
         guard let geometry, !pinned else { return updateTimer() }
         let p = NSEvent.mouseLocation
         let panel = geometry.expandedFrame(size: openSize)
         // While a button is held (dragging a slider, selecting text) the panel stays open.
         let holding = isOpen && NSEvent.pressedMouseButtons != 0
-        let state = tracker.update(inHoverZone: geometry.hoverZone().contains(p),
+        // In click mode, hovering never opens it (but it still closes once you leave).
+        let clickMode = AppModel.shared.settings.notchOpenMode == .click
+        let inZone = geometry.hoverZone().contains(p) && (!clickMode || isOpen)
+        let state = tracker.update(inHoverZone: inZone,
                                    inPanel: holding || panel.contains(p),
                                    now: ProcessInfo.processInfo.systemUptime)
         setOpen(state == .open)
@@ -213,13 +269,20 @@ final class NotchController: ObservableObject {
         if open {
             contentMounted = true
         } else {
+            fileDragOpen = false
             unmountTask = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(700))
                 guard !Task.isCancelled, let self, !self.isOpen else { return }
                 self.contentMounted = false
             }
         }
-        isOpen = open
+        // An explicit animation: changes coming from an AppKit event handler weren't picked
+        // up by the views' implicit animations, so the panel used to pop open at full size.
+        let t = OpenMotion.current.slowed(OpenMotion.slowMotion)
+        withAnimation(open ? .spring(response: t.shapeResponse, dampingFraction: t.shapeDamping)
+                           : .spring(response: 0.3 * OpenMotion.slowMotion, dampingFraction: 0.95)) {
+            isOpen = open
+        }
         updateTimer()
         guard let window else { return }
         window.ignoresMouseEvents = !open

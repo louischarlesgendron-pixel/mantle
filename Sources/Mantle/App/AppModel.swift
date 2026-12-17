@@ -475,8 +475,7 @@ final class AppModel: ObservableObject {
         do {
             try windows.perform(action, pid: frontIsSelf ? lastExternalPID : nil)
         } catch WindowManagerError.notTrusted {
-            AccessibilityPermission.request()
-            showToast("Allow Mantle in Accessibility settings, then try again")
+            askPermission(.accessibility, for: "Window layouts")
         } catch {
             showToast(String(describing: error))
         }
@@ -519,7 +518,14 @@ final class AppModel: ObservableObject {
             do { try work(); message = nil } catch { message = String(describing: error) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { () -> Void in
-                    if let message { self.showToast(message) }
+                    if let message {
+                        // -1743: macOS hasn't let Mantle control System Events / Finder yet.
+                        if message.contains("1743") || message.lowercased().contains("not allowed") || message.lowercased().contains("not authorized") {
+                            self.askPermission(.automation, for: action.title)
+                        } else {
+                            self.showToast(message, warning: true)
+                        }
+                    }
                     self.objectWillChange.send()
                 }
             }
@@ -664,6 +670,15 @@ final class AppModel: ObservableObject {
     // MARK: Toast
 
     /// Shows a short glass confirmation under the notch. Warnings get an orange "!" instead of a check.
+    /// "Allow Mantle in …": grows when hovered, and a click opens that exact Settings pane.
+    func askPermission(_ p: Permission, for feature: String) {
+        toast = "Allow Mantle in \(p.name)"
+        HUDController.shared.show(HUDMessage(title: "\(feature) needs \(p.name) access",
+                                             symbol: "lock.fill", tint: .orange,
+                                             action: { p.openSettings() },
+                                             actionHint: "Click to allow Mantle in System Settings"))
+    }
+
     func showToast(_ text: String, detail: String? = nil, symbol: String? = nil, warning: Bool = false) {
         toast = text
         HUDController.shared.show(HUDMessage(title: text, detail: detail,
@@ -701,7 +716,10 @@ final class AppModel: ObservableObject {
     /// back to the page you were on; later it starts at home.
     private var lastPage: (page: PanelPage, at: Date)?
     func rememberPage(_ p: PanelPage?) { lastPage = p.map { ($0, Date()) } }
+    /// A page the panel must open on next (a file dragged onto the notch opens the shelf).
+    var requestedPage: PanelPage?
     func pageToRestore() -> PanelPage? {
+        if let r = requestedPage { requestedPage = nil; return r }
         guard let last = lastPage, Date().timeIntervalSince(last.at) < 15 else { return nil }
         return last.page
     }
