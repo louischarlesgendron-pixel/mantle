@@ -58,7 +58,15 @@ final class NotchController: ObservableObject {
     /// Pinned stays open whatever the pointer does, until `close()`.
     private var pinned = false
 
-    func open(pinned: Bool = false) { self.pinned = pinned; tracker.force(.open); setOpen(true) }
+    /// Whether there's a notch panel to open (a notch screen, and the panel turned on).
+    var isAvailable: Bool { window != nil }
+
+    func open(pinned: Bool = false) {
+        // No window (no notch, or the panel is off): opening would only leave "open" and
+        // "pinned" stuck, which later stops hover from working.
+        guard window != nil else { return }
+        self.pinned = pinned; tracker.force(.open); setOpen(true)
+    }
     func close() { pinned = false; tracker.force(.closed); setOpen(false) }
 
     // MARK: Building
@@ -181,6 +189,10 @@ final class NotchController: ObservableObject {
     private func teardown() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
+        // A rebuild (screen or settings change) starts closed and unpinned; a pin left over
+        // would make the new panel ignore hover until something closed it.
+        pinned = false
+        unmountTask?.cancel()
         shrinkTask?.cancel()
         timer?.invalidate()
         timer = nil
@@ -252,7 +264,9 @@ final class NotchController: ObservableObject {
 
     func forceClick() {
         let model = AppModel.shared
-        guard isOpen, model.currentPage == "overview", !model.editingHome else { return }
+        // Only the Glass List home has an edit mode to show.
+        guard isOpen, model.currentPage == "overview", !model.editingHome,
+              model.settings.panelStyle == .glassList else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { model.editingHome = true }
     }
