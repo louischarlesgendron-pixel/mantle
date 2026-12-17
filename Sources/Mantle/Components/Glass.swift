@@ -13,7 +13,10 @@ extension View {
     @ViewBuilder
     func mantleGlass<S: Shape>(in shape: S, tint: Color? = nil) -> some View {
         #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
+        if PreviewRenderer.isRendering {
+            // Offscreen renders can't sample the desktop, so paint an approximation.
+            self.modifier(PaintedGlass(shape: shape))
+        } else if #available(macOS 26.0, *) {
             self.glassEffect(tint.map { Glass.regular.tint($0) } ?? .regular, in: shape)
         } else {
             self.modifier(GlassFallback(shape: shape, tint: tint))
@@ -88,5 +91,19 @@ struct NotchShape: Shape {
         p.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY), control: CGPoint(x: rect.maxX - e, y: rect.minY))
         p.closeSubpath()
         return p
+    }
+}
+
+/// What previews draw instead of Liquid Glass.
+struct PaintedGlass<S: Shape>: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    let shape: S
+    func body(content: Content) -> some View {
+        let dark = scheme == .dark
+        content
+            .background(shape.fill(dark ? Color.white.opacity(0.13) : Color(white: 0.96).opacity(0.82)))
+            .background(shape.fill(LinearGradient(colors: [.white.opacity(0.16), .clear], startPoint: .top, endPoint: .center)))
+            .overlay(shape.stroke(LinearGradient(colors: [.white.opacity(dark ? 0.45 : 0.9), .white.opacity(dark ? 0.08 : 0.4)],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
     }
 }

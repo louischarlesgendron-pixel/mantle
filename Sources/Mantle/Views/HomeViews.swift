@@ -1,0 +1,902 @@
+import SwiftUI
+import MantleCore
+import MantleSystem
+
+/// The pages you can open from a home screen.
+enum PanelPage: String, Hashable, CaseIterable, Identifiable {
+    case overview, system, activity, colors, timer, fans, clipboard, windows, notes, tools
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .overview: return "Overview"
+        case .system: return "System"
+        case .activity: return "Activity"
+        case .colors: return "Colors"
+        case .timer: return "Timer"
+        case .fans: return "Fans & Temperatures"
+        case .clipboard: return "Clipboard"
+        case .windows: return "Windows"
+        case .notes: return "Notes"
+        case .tools: return "More Tools"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .overview: return "square.grid.2x2.fill"
+        case .system: return "cpu"
+        case .activity: return "chart.bar.xaxis"
+        case .colors: return "eyedropper"
+        case .timer: return "timer"
+        case .fans: return "fan"
+        case .clipboard: return "doc.on.clipboard"
+        case .windows: return "rectangle.split.2x1"
+        case .notes: return "note.text"
+        case .tools: return "wrench.and.screwdriver"
+        }
+    }
+
+    /// The feature that has to be on for this page to exist.
+    var feature: FeatureID? {
+        switch self {
+        case .overview, .tools: return nil
+        case .system, .activity: return .system
+        case .colors: return .colorPicker
+        case .timer: return .toggles
+        case .fans: return .fans
+        case .clipboard: return .clipboard
+        case .windows: return .windows
+        case .notes: return .scratchpad
+        }
+    }
+
+    @ViewBuilder
+    var content: some View {
+        switch self {
+        case .overview: EmptyView()
+        case .system: SystemPage()
+        case .activity: ActivityPage()
+        case .colors: ColorsPage()
+        case .timer: TimerPage()
+        case .fans: FansPage()
+        case .clipboard: ClipboardPage(compactRows: false)
+        case .windows: WindowsPage()
+        case .notes: ScratchpadPage()
+        case .tools: ToolsPage()
+        }
+    }
+}
+
+/// Short live summaries shared by all three home screens.
+@MainActor
+struct HomeFacts {
+    let model: AppModel
+
+    func on(_ f: FeatureID) -> Bool { model.settings.enabledFeatures.contains(f) }
+
+    var keepAwakeSubtitle: String {
+        guard model.keepAwakeActive else { return "Off" }
+        if let left = model.keepAwakeRemaining { return "On · \(Format.countdown(seconds: left)) left" }
+        return "On until you stop it"
+    }
+
+    func toggleKeepAwake() {
+        if model.keepAwakeActive { model.stopKeepAwake() } else { model.startKeepAwake(.indefinite) }
+    }
+
+    var lastClip: String {
+        if PreviewRenderer.isRendering { return "Last thing you copied" }
+        guard let first = model.clipboard.items.first else { return "Nothing copied yet" }
+        return first.preview.replacingOccurrences(of: "\n", with: " ")
+    }
+
+    var windowsSubtitle: String { model.accessibilityGranted ? "Snap the front window" : "Needs permission" }
+
+    var noteSubtitle: String {
+        if PreviewRenderer.isRendering { return "Your first line" }
+        let text = model.scratchpad.selected.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let line = text.split(separator: "\n").first else { return "Empty" }
+        return String(line)
+    }
+
+    var appsSubtitle: String {
+        let n = model.runningApps.count
+        return n == 0 ? "Quit apps, utilities" : "\(n) apps open"
+    }
+
+    var temperature: Double? { model.hottestCPU }
+    var fanRPM: Double? { model.fans.isEmpty ? nil : model.fans.map(\.currentRPM).max() }
+}
+
+// MARK: - Control Center
+
+/// Glass tiles laid out the way Control Center does it: features as pills on the left,
+/// live numbers on the right, one-tap switches in a row of circles, and details on tap.
+struct ControlCenterHome: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.theme) private var theme
+    var open: (PanelPage) -> Void
+    private let gap: CGFloat = 10
+
+    var body: some View {
+        let f = HomeFacts(model: model)
+        VStack(spacing: gap) {
+            HStack(alignment: .top, spacing: gap) {
+                VStack(spacing: gap) {
+                    if f.on(.keepAwake) {
+                        FeaturePill(symbol: model.keepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer",
+                                    title: "Keep Awake", subtitle: f.keepAwakeSubtitle, isOn: model.keepAwakeActive,
+                                    act: f.toggleKeepAwake, open: { open(.tools) })
+                    }
+                    if f.on(.clipboard) {
+                        FeaturePill(symbol: "doc.on.clipboard", title: "Clipboard", subtitle: f.lastClip,
+                                    open: { open(.clipboard) })
+                    }
+                    if f.on(.windows) {
+                        FeaturePill(symbol: "rectangle.split.2x1", title: "Windows", subtitle: f.windowsSubtitle,
+                                    open: { open(.windows) })
+                    }
+                }
+                if f.on(.system) {
+                    InfoModule(title: "System", symbol: "cpu", open: { open(.system) }) {
+                        systemGauges(f)
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+
+            switchesRow(f)
+
+            HStack(alignment: .top, spacing: gap) {
+                if f.on(.fans) {
+                    InfoModule(title: "Fans", symbol: "fan", open: { open(.fans) }) {
+                        bigNumber(f.fanRPM.map { "\(Int($0))" } ?? "–", unit: "rpm")
+                        Text(fanModeName).font(theme.font(0.78)).foregroundStyle(.secondary)
+                    }
+                }
+                if f.on(.system) {
+                    InfoModule(title: "Network", symbol: "network", open: { open(.system) }) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label(Format.rate(model.network.inPerSecond), systemImage: "arrow.down")
+                            Label(Format.rate(model.network.outPerSecond), systemImage: "arrow.up")
+                                .foregroundStyle(.secondary)
+                        }
+                        .font(theme.font(0.85, weight: .medium)).monospacedDigit().lineLimit(1)
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: gap) {
+                if f.on(.scratchpad) {
+                    FeaturePill(symbol: "note.text", title: "Notes", subtitle: f.noteSubtitle, open: { open(.notes) })
+                }
+                FeaturePill(symbol: "square.grid.3x3", title: "More Tools", subtitle: f.appsSubtitle,
+                            open: { open(.tools) })
+            }
+        }
+        .onAppear { model.refreshRunningApps() }
+    }
+
+    private var fanModeName: String {
+        switch model.settings.fanMode {
+        case .automatic: return "Automatic"
+        case .fixed(let p): return "Fixed \(Int(p))%"
+        case .curve(let c): return "\(String(describing: c).capitalized) curve"
+        }
+    }
+
+    private func bigNumber(_ value: String, unit: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(value).font(theme.font(1.5, weight: .semibold)).monospacedDigit()
+            Text(unit).font(theme.font(0.8)).foregroundStyle(.secondary)
+        }
+    }
+
+    private func systemGauges(_ f: HomeFacts) -> some View {
+        let cols = [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)]
+        return LazyVGrid(columns: cols, spacing: 8) {
+            MiniGauge(fraction: model.cpu.total, value: Format.percent(model.cpu.total), label: "CPU")
+            MiniGauge(fraction: model.memory?.usedFraction ?? 0,
+                      value: model.memory.map { Format.percent($0.usedFraction) } ?? "–", label: "Memory",
+                      tint: (model.memory?.usedFraction ?? 0) > 0.85 ? .orange : nil)
+            MiniGauge(fraction: (f.temperature ?? 0) / 100, value: f.temperature.map(Format.celsius) ?? "–",
+                      label: "CPU temp", tint: (f.temperature ?? 0) >= 85 ? .red : nil)
+            if let b = model.battery {
+                MiniGauge(fraction: Double(b.percent) / 100, value: "\(b.percent)%",
+                          label: b.isCharging ? "Charging" : "Battery",
+                          tint: b.percent <= 15 && !b.isPluggedIn ? .red : .green)
+            } else if let d = model.disk {
+                MiniGauge(fraction: d.usedFraction, value: Format.percent(d.usedFraction), label: "Disk")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func switchesRow(_ f: HomeFacts) -> some View {
+        let actions: [QuickAction] = f.on(.toggles) ? [.toggleDarkMode, .toggleDesktopIcons, .lockScreen, .sleepDisplay] : []
+        if !actions.isEmpty || f.on(.colorPicker) || f.on(.cleanURL) {
+            HStack(spacing: 0) {
+                ForEach(actions) { a in
+                    RoundButton(symbol: a.symbol, help: a.title, isOn: a.isToggle && model.isOn(a)) { model.run(a) }
+                    Spacer(minLength: 0)
+                }
+                if f.on(.colorPicker) {
+                    RoundButton(symbol: "eyedropper", help: "Pick a color") { model.pickColor() }
+                    Spacer(minLength: 0)
+                }
+                if f.on(.cleanURL) {
+                    RoundButton(symbol: "link", help: "Clean the link on the clipboard") { model.cleanClipboardLink() }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Island
+
+/// Black and compact, like a Dynamic Island: a row of tabs and one page at a time.
+struct IslandHome: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.theme) private var theme
+    @Binding var tab: PanelPage
+
+    var body: some View {
+        VStack(spacing: 10) {
+            tabs
+            if tab == .overview {
+                overview
+                    .transition(.opacity)
+            } else {
+                tab.content
+                    .transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.2), value: tab)
+    }
+
+    private var tabs: some View {
+        let f = HomeFacts(model: model)
+        let pages = PanelPage.allCases.filter { $0.feature.map(f.on) ?? true }
+        return HStack(spacing: 4) {
+            ForEach(pages) { p in
+                Button { tab = p } label: {
+                    Image(systemName: p.symbol)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(tab == p ? .white : .secondary)
+                        .frame(maxWidth: .infinity, minHeight: 30)
+                        .background(Capsule().fill(tab == p ? theme.accentColor : .clear))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PressStyle())
+                .help(p.title)
+            }
+        }
+        .padding(4)
+        .background(Capsule().fill(Color.white.opacity(0.08)))
+    }
+
+    private var overview: some View {
+        let f = HomeFacts(model: model)
+        return VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                stat("CPU", Format.percent(model.cpu.total))
+                stat("Memory", model.memory.map { Format.percent($0.usedFraction) } ?? "–")
+                stat("Temp", f.temperature.map(Format.celsius) ?? "–")
+                if let b = model.battery { stat(b.isCharging ? "Charging" : "Battery", "\(b.percent)%") }
+            }
+            if f.on(.keepAwake) {
+                FeaturePill(symbol: model.keepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer",
+                            title: "Keep Awake", subtitle: f.keepAwakeSubtitle, isOn: model.keepAwakeActive,
+                            height: 50, act: f.toggleKeepAwake, open: { tab = .tools })
+            }
+            if f.on(.clipboard) {
+                VStack(spacing: 4) {
+                    ForEach(Array(model.clipboard.items.prefix(3).enumerated()), id: \.element.id) { i, item in
+                        Button { model.copyClip(item, paste: false) } label: {
+                            HStack {
+                                Image(systemName: "doc.on.doc").foregroundStyle(.secondary)
+                                Text(PreviewRenderer.isRendering ? "Copied item \(i + 1)"
+                                     : item.preview.replacingOccurrences(of: "\n", with: " ")).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .font(theme.font(0.85))
+                            .padding(.horizontal, 12).frame(height: 32)
+                            .tileSurface(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressStyle())
+                        .help("Copy again")
+                    }
+                }
+            }
+            if f.on(.toggles) {
+                HStack {
+                    ForEach([QuickAction.toggleDarkMode, .toggleDesktopIcons, .lockScreen, .sleepDisplay]) { a in
+                        RoundButton(symbol: a.symbol, help: a.title, isOn: a.isToggle && model.isOn(a), size: 44) { model.run(a) }
+                        if a != .sleepDisplay { Spacer(minLength: 0) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func stat(_ label: String, _ value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(theme.font(1.15, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(theme.font(0.72)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 9)
+        .tileSurface(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+// MARK: - Classic list
+
+/// A grouped list like System Settings: status first, then features, then switches.
+struct ClassicHome: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.theme) private var theme
+    var open: (PanelPage) -> Void
+
+    var body: some View {
+        let f = HomeFacts(model: model)
+        VStack(alignment: .leading, spacing: 14) {
+            if f.on(.system) {
+                group("Status") {
+                    row("cpu", .blue, "Processor", Format.percent(model.cpu.total)) { open(.system) }
+                    if let m = model.memory {
+                        row("memorychip", .green, "Memory", "\(Format.memory(m.used)) of \(Format.memory(m.total))") { open(.system) }
+                    }
+                    if let b = model.battery {
+                        row(b.isCharging ? "battery.100.bolt" : "battery.75", .green, "Battery", "\(b.percent)%") { open(.system) }
+                    }
+                    if f.on(.fans) {
+                        row("thermometer.medium", .orange, "Temperature", f.temperature.map(Format.celsius) ?? "–") { open(.fans) }
+                    }
+                }
+            }
+            group("Features") {
+                if f.on(.clipboard) { row("doc.on.clipboard", .purple, "Clipboard", f.lastClip) { open(.clipboard) } }
+                if f.on(.windows) { row("rectangle.split.2x1", .indigo, "Windows", f.windowsSubtitle) { open(.windows) } }
+                if f.on(.scratchpad) { row("note.text", .yellow, "Notes", f.noteSubtitle) { open(.notes) } }
+                if f.on(.fans) {
+                    row("fan", .teal, "Fans", f.fanRPM.map { "\(Int($0)) rpm" } ?? "–") { open(.fans) }
+                }
+                row("square.grid.3x3", .gray, "More Tools", f.appsSubtitle) { open(.tools) }
+            }
+            if f.on(.keepAwake) || f.on(.toggles) {
+                group("Switches") {
+                    if f.on(.keepAwake) {
+                        switchRow("cup.and.saucer", .brown, "Keep Awake", isOn: model.keepAwakeActive) { _ in f.toggleKeepAwake() }
+                    }
+                    if f.on(.toggles) {
+                        ForEach([QuickAction.toggleDarkMode, .toggleDesktopIcons, .toggleHiddenFiles]) { a in
+                            switchRow(a.symbol, .gray, a.title, isOn: model.isOn(a)) { _ in model.run(a) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func group<C: View>(_ title: String, @ViewBuilder _ rows: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(theme.font(0.8, weight: .semibold)).foregroundStyle(.secondary).padding(.leading, 8)
+            VStack(spacing: 0) { rows() }
+                .padding(.vertical, 2)
+                .tileSurface(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    private func icon(_ symbol: String, _ color: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+            .frame(width: 22, height: 22)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(color.gradient))
+    }
+
+    private func row(_ symbol: String, _ color: Color, _ title: String, _ value: String,
+                     action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                icon(symbol, color)
+                Text(title)
+                Spacer(minLength: 8)
+                Text(value).foregroundStyle(.secondary).lineLimit(1).monospacedDigit()
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 10).frame(height: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowStyle())
+    }
+
+    private func switchRow(_ symbol: String, _ color: Color, _ title: String, isOn: Bool,
+                           set: @escaping (Bool) -> Void) -> some View {
+        HStack(spacing: 10) {
+            icon(symbol, color)
+            Text(title)
+            Spacer()
+            if PreviewRenderer.isRendering {
+                // Offscreen renders can't draw AppKit switches; draw a look-alike.
+                Capsule().fill(isOn ? theme.accentColor : Color.primary.opacity(0.2))
+                    .frame(width: 32, height: 18)
+                    .overlay(alignment: isOn ? .trailing : .leading) { Circle().fill(.white).padding(2) }
+            } else {
+                Toggle("", isOn: Binding(get: { isOn }, set: set)).toggleStyle(.switch).labelsHidden().controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 10).frame(height: 36)
+    }
+}
+
+/// List rows highlight while pressed, like a macOS list.
+private struct RowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(configuration.isPressed ? 0.1 : 0)).padding(.horizontal, 3))
+    }
+}
+
+// MARK: - Glass list (Control Center's look, the list's clarity)
+
+/// The everyday layout, read top to bottom by how often you reach for things:
+///  1. the two features you toggle or reach for most, next to the Mac's vitals;
+///  2. window snapping (the three you use most, the rest one tap away);
+///  3. one-tap tools, then system switches;
+///  4. the fan, then battery and the panel's own controls at the very bottom.
+/// White tiles on light glass in light mode, smoked tiles in dark mode, following the Mac.
+struct GlassListHome: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.theme) private var theme
+    @Environment(\.colorScheme) private var scheme
+    var open: (PanelPage) -> Void
+    private let gap: CGFloat = 10
+
+    var body: some View {
+        let f = HomeFacts(model: model)
+        let editing = model.editingHome
+        let shown = model.settings.homeLayout.items.filter { w in w.feature.map(f.on) ?? true }
+        VStack(spacing: gap) {
+            ForEach(Array(HomeLayout.rows(for: shown).enumerated()), id: \.offset) { _, row in
+                rowView(row, f)
+            }
+            if editing { addTray(f) }
+            footer
+        }
+        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: model.settings.homeLayout)
+        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: editing)
+    }
+
+    // MARK: Layout
+
+    @ViewBuilder
+    private func rowView(_ row: HomeLayout.Row, _ f: HomeFacts) -> some View {
+        switch row {
+        case .pillsBesideCard(let pills, let card):
+            HStack(alignment: .top, spacing: gap) {
+                if !pills.isEmpty {
+                    VStack(spacing: gap) { ForEach(pills) { w in editable(w) { widget(w, f) } } }
+                        .frame(maxWidth: .infinity)
+                }
+                editable(card) { widget(card, f) }.frame(maxWidth: .infinity)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        case .pills(let pills):
+            HStack(spacing: gap) {
+                ForEach(pills) { w in editable(w) { widget(w, f) } }
+                if pills.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+            }
+        case .wide(let w):
+            editable(w) { widget(w, f) }
+        case .tiles(let tiles):
+            HStack(spacing: gap) {
+                ForEach(tiles) { w in editable(w) { widget(w, f) } }
+                // Short rows keep quarter-width tiles instead of stretching.
+                ForEach(0..<(4 - tiles.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func widget(_ w: HomeWidget, _ f: HomeFacts) -> some View {
+        switch w {
+        case .keepAwake:
+            pill(model.keepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer", "Keep Awake",
+                 f.keepAwakeSubtitle, isOn: model.keepAwakeActive, act: f.toggleKeepAwake, open: { open(.tools) })
+        case .clipboard:
+            pill("doc.on.clipboard", "Clipboard", f.lastClip, isOn: false, act: nil, open: { open(.clipboard) })
+        case .system: systemCard(f)
+        case .windows: windowsRow
+        case .fans: fanCard(f)
+        case .nowPlaying: NowPlayingCard(controller: model.nowPlaying)
+        case .sound: SoundRow()
+        case .display: BrightnessRow()
+        default: tile(w)
+        }
+    }
+
+    private func tile(_ w: HomeWidget) -> some View {
+        let t: Tool
+        switch w {
+        case .colors: t = Tool(w.symbol, w.title) { open(.colors) }
+        case .notes: t = Tool(w.symbol, w.title) { open(.notes) }
+        case .timer:
+            t = Tool(model.countdown.isActive ? "timer.circle.fill" : "timer", w.title,
+                     isOn: model.countdown.isActive) { open(.timer) }
+        case .quitApps: t = Tool(w.symbol, w.title) { open(.tools) }
+        case .cleanLink: t = Tool(w.symbol, w.title) { model.cleanClipboardLink() }
+        case .darkMode: t = Tool(QuickAction.toggleDarkMode.symbol, w.title, isOn: model.isOn(.toggleDarkMode)) { model.run(.toggleDarkMode) }
+        case .desktopIcons: t = Tool(w.symbol, w.title, isOn: model.isOn(.toggleDesktopIcons)) { model.run(.toggleDesktopIcons) }
+        case .lock: t = Tool(w.symbol, w.title) { model.run(.lockScreen) }
+        case .sleepDisplay: t = Tool(w.symbol, w.title) { model.run(.sleepDisplay) }
+        case .activity: t = Tool(w.symbol, w.title) { open(.activity) }
+        default: t = Tool(w.symbol, w.title) {}
+        }
+        return tileButton(t, live: w == .timer ? AnyView(TimerTileLabel()) : nil)
+    }
+
+    // MARK: Editing
+
+    /// In edit mode a widget wiggles, shows a remove badge, and can be dragged onto another
+    /// to move it there. Its own buttons are switched off so a drag never fires them.
+    @ViewBuilder
+    private func editable<V: View>(_ w: HomeWidget, @ViewBuilder _ content: () -> V) -> some View {
+        if model.editingHome {
+            content()
+                .allowsHitTesting(false)
+                .overlay(alignment: .topLeading) {
+                    Button { model.settings.homeLayout.remove(w) } label: {
+                        Image(systemName: "minus").font(.system(size: 10, weight: .heavy)).foregroundStyle(.white)
+                            .frame(width: 20, height: 20)
+                            .background(Circle().fill(Color.red))
+                            .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
+                    }
+                    .buttonStyle(PressStyle())
+                    .offset(x: -6, y: -6)
+                    .help("Remove \(w.title)")
+                }
+                .modifier(Wiggle(seed: w.rawValue.hashValue))
+                .modifier(DragToMove(widget: w))
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+        } else {
+            content()
+        }
+    }
+
+    /// Everything you could add, one tap each.
+    private func addTray(_ f: HomeFacts) -> some View {
+        let hidden = model.settings.homeLayout.hidden.filter { w in w.feature.map(f.on) ?? true }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Add to Home").font(theme.font(0.95, weight: .semibold))
+                Spacer()
+                Button("Reset") { model.settings.homeLayout = .standard }
+                    .buttonStyle(.plain).font(theme.font(0.82)).foregroundStyle(.secondary)
+                    .help("Go back to the standard layout")
+            }
+            if hidden.isEmpty {
+                Text("Everything is on your home screen. Drag a widget onto another to move it.")
+                    .font(theme.font(0.82)).foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
+                    ForEach(hidden) { w in
+                        Button { model.settings.homeLayout.add(w) } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "plus.circle.fill").foregroundStyle(.green)
+                                Image(systemName: w.symbol).frame(width: 16)
+                                Text(w.title).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .font(theme.font(0.85))
+                            .padding(.horizontal, 10).frame(height: 32)
+                            .glassTile(Capsule(style: .continuous))
+                        }
+                        .buttonStyle(PressStyle())
+                        .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                Text("Drag a widget onto another to move it.").font(theme.font(0.78)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .glassTile(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .modifier(DragToMove(widget: nil))
+    }
+
+    // MARK: Pieces
+
+    private struct Tool: Identifiable {
+        let symbol: String, title: String
+        var isOn = false
+        let action: () -> Void
+        var id: String { title }
+        init(_ symbol: String, _ title: String, isOn: Bool = false, action: @escaping () -> Void) {
+            self.symbol = symbol; self.title = title; self.isOn = isOn; self.action = action
+        }
+    }
+
+    private var accent: Color { theme.accentColor }
+
+    /// Round glyph: accent with a white symbol when on, otherwise a plain disc with an accent symbol.
+    private func glyph(_ symbol: String, isOn: Bool, size: CGFloat = 38) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.42, weight: .semibold))
+            .foregroundStyle(isOn ? Color.white : accent)
+            .frame(width: size, height: size)
+            .background(Circle().fill(isOn ? accent : (scheme == .dark ? Color.white.opacity(0.12) : Color.white)))
+            .overlay(Circle().stroke(Color.primary.opacity(isOn || scheme == .dark ? 0 : 0.06), lineWidth: 0.5))
+            .contentTransition(.symbolEffect(.replace))
+    }
+
+    private func pill(_ symbol: String, _ title: String, _ subtitle: String, isOn: Bool,
+                      act: (() -> Void)?, open: @escaping () -> Void) -> some View {
+        let shape = Capsule(style: .continuous)
+        return HStack(spacing: 10) {
+            if let act {
+                Button(action: act) { glyph(symbol, isOn: isOn) }.buttonStyle(PressStyle()).help(title)
+            } else {
+                glyph(symbol, isOn: isOn)
+            }
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(theme.font(1.0, weight: .semibold)).lineLimit(1)
+                    Text(subtitle).font(theme.font(0.85)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+        }
+        .padding(.leading, 10).padding(.trailing, 14)
+        .frame(height: 62)
+        .glassTile(shape)
+    }
+
+    /// Each line opens the apps behind that number; the title opens the full System page.
+    private func systemCard(_ f: HomeFacts) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { open(.system) } label: {
+                HStack {
+                    Text("System").font(theme.font(1.0, weight: .semibold))
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("System details")
+            meterButton("CPU", Format.percent(model.cpu.total), model.cpu.total, .cpu)
+            if let m = model.memory {
+                meterButton("Memory", Format.memory(m.used), m.usedFraction, .memory)
+            }
+            if let g = model.gpu {
+                meterButton("GPU", Format.percent(g), g, .gpu)
+            }
+            if let t = f.temperature {
+                Button { open(.fans) } label: {
+                    meter("CPU temp", Format.celsius(t) + "C", t / 100, tint: t >= 85 ? .red : nil).contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle()).help("Temperatures and fans")
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .glassTile(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private func meterButton(_ label: String, _ value: String, _ fraction: Double, _ ranking: ProcessRanking) -> some View {
+        Button {
+            model.activityRanking = ranking
+            open(.activity)
+        } label: {
+            meter(label, value, fraction).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .help("See which apps use the \(label == "Memory" ? "memory" : label)")
+    }
+
+    private func meter(_ label: String, _ value: String, _ fraction: Double, tint: Color? = nil) -> some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text(label).font(theme.font(0.85))
+                Spacer()
+                Text(value).font(theme.font(0.85, weight: .semibold)).monospacedDigit()
+            }
+            bar(fraction, tint: tint)
+        }
+    }
+
+    private func bar(_ fraction: Double, tint: Color? = nil) -> some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.1))
+                Capsule().fill(tint ?? Color.primary.opacity(0.85))
+                    .frame(width: max(5, g.size.width * min(1, max(0, fraction.isFinite ? fraction : 0))))
+            }
+        }
+        .frame(height: 5)
+        .animation(.smooth(duration: 0.5), value: fraction)
+    }
+
+    /// The three snaps people use most, plus the full set one tap away.
+    private var windowsRow: some View {
+        HStack(spacing: gap) {
+            ForEach([SnapAction.leftHalf, .rightHalf, .maximize]) { a in
+                Button { model.snap(a) } label: {
+                    Image(systemName: a.symbol).font(.system(size: 17, weight: .semibold))
+                        .frame(width: 58, height: 58)
+                        .glassTile(Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PressStyle())
+                .help(a.title)
+            }
+            Button { open(.windows) } label: {
+                Text("More layouts").font(theme.font(1.0, weight: .semibold))
+                    .frame(maxWidth: .infinity).frame(height: 58)
+                    .glassTile(Capsule(style: .continuous))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(PressStyle())
+        }
+    }
+
+    private func tileButton(_ t: Tool, live: AnyView? = nil) -> some View {
+        Button(action: t.action) {
+            VStack(spacing: 6) {
+                Image(systemName: t.symbol).font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(t.isOn ? accent : Color.primary)
+                    .contentTransition(.symbolEffect(.replace))
+                if let live { live } else {
+                    Text(t.title).font(theme.font(0.8)).lineLimit(1).minimumScaleFactor(0.75)
+                }
+            }
+            .frame(maxWidth: .infinity).frame(height: 64)
+            .glassTile(RoundedRectangle(cornerRadius: 20, style: .continuous), highlighted: t.isOn)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .help(t.title)
+    }
+
+    private func fanCard(_ f: HomeFacts) -> some View {
+        let fan = model.fans.max { $0.currentRPM < $1.currentRPM }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Button { open(.fans) } label: {
+                    Text("Fan").font(theme.font(1.0, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Menu {
+                    Button("Automatic") { model.settings.fanMode = .automatic }
+                    Button("Quiet") { model.settings.fanMode = .curve(.quiet) }
+                    Button("Balanced") { model.settings.fanMode = .curve(.balanced) }
+                    Button("Cool") { model.settings.fanMode = .curve(.cool) }
+                    Divider()
+                    Button("Fan details…") { open(.fans) }
+                } label: {
+                    Text(fanModeName).font(theme.font(0.85, weight: .semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(Capsule().fill(Color.primary.opacity(0.08)))
+                }
+                .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).fixedSize()
+                .help(model.fanHelperVersion == nil ? "Changing fan speed needs the fan helper" : "Fan mode")
+            }
+            HStack(spacing: 10) {
+                Image(systemName: "fan").font(.system(size: 13)).foregroundStyle(.secondary)
+                bar(fan?.fraction ?? 0, tint: accent)
+                Text(fan.map { "\(Int($0.currentRPM)) rpm" } ?? "–").font(theme.font(0.85))
+                    .foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .glassTile(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private var fanModeName: String {
+        switch model.settings.fanMode {
+        case .automatic: return "Automatic"
+        case .fixed(let p): return "Fixed \(Int(p))%"
+        case .curve(let c): return String(describing: c).capitalized
+        }
+    }
+
+    /// Battery on the left; the panel's own controls bottom right, out of the way.
+    private var footer: some View {
+        HStack(spacing: 16) {
+            if let b = model.battery {
+                Text(batteryText(b)).font(theme.font(0.88)).foregroundStyle(.secondary).monospacedDigit()
+            }
+            Spacer()
+            if model.editingHome {
+                Button { model.editingHome = false } label: {
+                    Text("Done").font(theme.font(0.9, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 5)
+                        .background(Capsule().fill(accent))
+                }
+                .buttonStyle(PressStyle())
+                .keyboardShortcut(.defaultAction)
+            } else {
+                Button { model.editingHome = true } label: {
+                    Image(systemName: "square.grid.2x2").font(.system(size: 14, weight: .medium))
+                }
+                .buttonStyle(PressStyle()).help("Edit Home: add, remove and move widgets")
+            }
+            Button { SettingsWindowController.shared.show() } label: {
+                Image(systemName: "gearshape").font(.system(size: 14, weight: .medium))
+            }
+            .buttonStyle(PressStyle()).help("Settings")
+            Button { NSApp.terminate(nil) } label: {
+                Image(systemName: "power").font(.system(size: 14, weight: .medium))
+            }
+            .buttonStyle(PressStyle()).help("Quit Mantle")
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 6).padding(.top, 2)
+    }
+
+    private func batteryText(_ b: BatteryInfo) -> String {
+        var s = "Battery \(b.percent)%"
+        if b.isCharging { s += " · Charging" }
+        else if !b.isPluggedIn, let m = b.minutesRemaining { s += " · \(Format.duration(minutes: m))" }
+        else if b.isPluggedIn { s += " · Plugged in" }
+        return s
+    }
+}
+
+extension View {
+    /// Control Center module: near-white on light glass, smoked on dark glass.
+    func glassTile<S: Shape>(_ shape: S, highlighted: Bool = false) -> some View {
+        modifier(GlassTile(shape: shape, highlighted: highlighted))
+    }
+}
+
+private struct GlassTile<S: Shape>: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.theme) private var theme
+    let shape: S
+    let highlighted: Bool
+
+    func body(content: Content) -> some View {
+        let dark = scheme == .dark
+        content
+            // Light enough to let the glass behind show through, like Control Center's modules.
+            .background(shape.fill(dark ? Color.white.opacity(highlighted ? 0.18 : 0.07) : Color.white.opacity(highlighted ? 0.7 : 0.38)))
+            .overlay(shape.stroke(LinearGradient(colors: [Color.white.opacity(dark ? 0.16 : 0.75), Color.white.opacity(dark ? 0.04 : 0.25)],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 0.6))
+            .shadow(color: .black.opacity(dark ? 0 : 0.04), radius: 4, y: 1)
+    }
+}
+
+/// Drag a widget and drop it on another to put it there (nil: drop at the end).
+/// Left out of offscreen previews, which can't draw drag areas.
+private struct DragToMove: ViewModifier {
+    @EnvironmentObject private var model: AppModel
+    let widget: HomeWidget?
+
+    func body(content: Content) -> some View {
+        if PreviewRenderer.isRendering {
+            content
+        } else if let widget {
+            content
+                .draggable(widget.rawValue) {
+                    Label(widget.title, systemImage: widget.symbol).padding(8).background(.regularMaterial, in: Capsule())
+                }
+                .dropDestination(for: String.self) { names, _ in drop(names, before: widget) }
+        } else {
+            content.dropDestination(for: String.self) { names, _ in drop(names, before: nil) }
+        }
+    }
+
+    private func drop(_ names: [String], before target: HomeWidget?) -> Bool {
+        guard let moved = names.first.flatMap(HomeWidget.init(rawValue:)) else { return false }
+        model.settings.homeLayout.move(moved, before: target)
+        return true
+    }
+}

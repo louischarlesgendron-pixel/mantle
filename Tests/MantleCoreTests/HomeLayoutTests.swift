@@ -1,0 +1,51 @@
+import XCTest
+@testable import MantleCore
+
+final class HomeLayoutTests: XCTestCase {
+    func testStandardLayoutRows() {
+        let rows = HomeLayout.rows(for: HomeLayout.standard.items)
+        XCTAssertEqual(rows.first, .pillsBesideCard(pills: [.keepAwake, .clipboard], card: .system))
+        XCTAssertEqual(rows[1], .wide(.nowPlaying))
+        XCTAssertTrue(rows.contains(.tiles([.colors, .notes, .timer, .quitApps])))
+        XCTAssertTrue(rows.contains(.tiles([.darkMode, .lock, .sleepDisplay, .cleanLink])))
+        XCTAssertEqual(rows.last, .wide(.fans))
+    }
+
+    func testTilesWrapByFourAndPillsPair() {
+        let rows = HomeLayout.rows(for: [.colors, .notes, .timer, .lock, .activity, .keepAwake, .clipboard])
+        XCTAssertEqual(rows, [.tiles([.colors, .notes, .timer, .lock]), .tiles([.activity]), .pills([.keepAwake, .clipboard])])
+        XCTAssertEqual(HomeLayout.rows(for: [.system]), [.pillsBesideCard(pills: [], card: .system)])
+    }
+
+    func testAddRemoveMove() {
+        var l = HomeLayout.standard
+        l.remove(.timer)
+        XCTAssertFalse(l.contains(.timer))
+        XCTAssertTrue(l.hidden.contains(.timer))
+        l.add(.activity) // joins the other tiles, not the end
+        XCTAssertEqual(l.items[l.items.firstIndex(of: .activity)! + 1], .fans)
+        l.move(.fans, before: .keepAwake)
+        XCTAssertEqual(l.items.first, .fans)
+        l.move(.fans, before: nil)
+        XCTAssertEqual(l.items.last, .fans)
+        l.add(.fans)
+        XCTAssertEqual(l.items.filter { $0 == .fans }.count, 1)
+    }
+
+    func testListMoveMatchesSwiftUISemantics() {
+        var l = HomeLayout(items: [.colors, .notes, .timer])
+        l.move(fromOffsets: [0], toOffset: 3)
+        XCTAssertEqual(l.items, [.notes, .timer, .colors])
+        l.move(fromOffsets: [2], toOffset: 0)
+        XCTAssertEqual(l.items, [.colors, .notes, .timer])
+    }
+
+    func testDecodingSkipsUnknownWidgetsAndOldSettingsGetTheStandardLayout() throws {
+        let l = try JSONDecoder().decode(HomeLayout.self, from: Data(#"{"items":["lock","gone","lock","timer"]}"#.utf8))
+        XCTAssertEqual(l.items, [.lock, .timer])
+        XCTAssertEqual(AppSettings.decode(Data("{}".utf8)).homeLayout, .standard)
+        var s = AppSettings()
+        s.homeLayout.remove(.fans)
+        XCTAssertEqual(AppSettings.decode(s.encoded()).homeLayout, s.homeLayout)
+    }
+}

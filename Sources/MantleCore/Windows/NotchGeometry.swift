@@ -35,10 +35,14 @@ public struct NotchGeometry: Equatable, Sendable {
         return NotchGeometry(notch: rect, isHardware: false, screen: screen)
     }
 
-    /// Area that opens the panel when the pointer rests in it: the notch, a bit wider,
-    /// and down to the bottom of the menu bar.
-    public func hoverZone(padding: CGFloat = 10) -> CGRect {
-        notch.insetBy(dx: -padding, dy: 0).intersection(screen)
+    /// Area that opens the panel when the pointer rests in it: the notch, a bit wider and a
+    /// little lower. It also reaches past the top edge: when you push the pointer to the top
+    /// of the screen it sits exactly on `screen.maxY`, which `CGRect.contains` treats as
+    /// outside a rect that ends there. That made the panel ignore you until you nudged the
+    /// pointer down.
+    public func hoverZone(padding: CGFloat = 16, below: CGFloat = 4) -> CGRect {
+        CGRect(x: notch.minX - padding, y: notch.minY - below,
+               width: notch.width + 2 * padding, height: notch.height + below + 2)
     }
 
     /// Frame of the opened panel: centred on the notch, its top flush with the top of
@@ -89,6 +93,10 @@ public struct NotchHoverTracker: Sendable {
         }
         return state
     }
+
+    /// True while a delay is running (about to open or about to close): the caller must
+    /// keep feeding positions until it settles, even if the pointer stops moving.
+    public var isSettling: Bool { since != nil }
 
     /// Open or close right away (a click, a shortcut, a test).
     public mutating func force(_ newState: State) {

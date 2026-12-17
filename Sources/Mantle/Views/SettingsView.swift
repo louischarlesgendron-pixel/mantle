@@ -7,6 +7,7 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
+            HomeSettings().tabItem { Label("Home", systemImage: "square.grid.2x2") }
             AppearanceSettings().tabItem { Label("Appearance", systemImage: "paintbrush") }
             ClipboardSettings().tabItem { Label("Clipboard", systemImage: "doc.on.clipboard") }
             ShortcutSettings().tabItem { Label("Shortcuts", systemImage: "keyboard") }
@@ -15,6 +16,61 @@ struct SettingsView: View {
             PermissionSettings().tabItem { Label("Permissions", systemImage: "lock.shield") }
         }
         .frame(width: 560, height: 520)
+    }
+}
+
+// MARK: Home
+
+/// What the panel's home screen shows, and in what order. The same as Edit in the panel.
+private struct HomeSettings: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Form {
+            Section {
+                List {
+                    ForEach(model.settings.homeLayout.items) { w in
+                        row(w, shown: true)
+                    }
+                    .onMove { model.settings.homeLayout.move(fromOffsets: $0, toOffset: $1) }
+                }
+                .frame(minHeight: 230)
+            } header: {
+                Text("On Home")
+            } footer: {
+                Text("Drag to reorder. Small tiles sit four to a row; Keep Awake and Clipboard sit beside System. You can also click the grid button at the bottom of the panel to edit it there.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            if !model.settings.homeLayout.hidden.isEmpty {
+                Section("Not on Home") {
+                    ForEach(model.settings.homeLayout.hidden) { w in row(w, shown: false) }
+                }
+            }
+            Section {
+                Button("Reset to Standard Layout") { model.settings.homeLayout = .standard }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func row(_ w: HomeWidget, shown: Bool) -> some View {
+        let featureOff = w.feature.map { !model.settings.enabledFeatures.contains($0) } ?? false
+        return HStack {
+            Image(systemName: w.symbol).frame(width: 22).foregroundStyle(.secondary)
+            Text(w.title)
+            if featureOff {
+                Text("feature off in General").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                if shown { model.settings.homeLayout.remove(w) } else { model.settings.homeLayout.add(w) }
+            } label: {
+                Image(systemName: shown ? "minus.circle.fill" : "plus.circle.fill")
+                    .foregroundStyle(shown ? .red : .green)
+            }
+            .buttonStyle(.plain)
+            .help(shown ? "Remove from Home" : "Add to Home")
+        }
     }
 }
 
@@ -143,6 +199,16 @@ private struct AppearanceSettings: View {
 
     var body: some View {
         Form {
+            Section {
+                Picker("Layout", selection: $model.settings.panelStyle) {
+                    ForEach(PanelStyle.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text(model.settings.panelStyle.summary)
+                    .font(.callout).foregroundStyle(.secondary)
+            } header: {
+                Text("Panel Style")
+            }
             Section("Theme") {
                 Picker("Preset", selection: Binding(
                     get: { model.settings.themeName },

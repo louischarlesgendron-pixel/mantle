@@ -46,6 +46,15 @@ final class NotchTests: XCTestCase {
         XCTAssertTrue(g.hoverZone().contains(CGPoint(x: g.notch.minX - 5, y: g.notch.midY)))
     }
 
+    /// Pushing the pointer against the top edge parks it exactly on the screen's top line.
+    func testPointerPinnedToTheTopEdgeCounts() {
+        let g = NotchGeometry.make(screen: screen, safeAreaTop: 32, leftAreaWidth: 663, rightAreaWidth: 664)
+        XCTAssertTrue(g.hoverZone().contains(CGPoint(x: g.notch.midX, y: screen.maxY)))
+        XCTAssertTrue(g.hoverZone().contains(CGPoint(x: g.notch.minX - 12, y: screen.maxY)))
+        XCTAssertFalse(g.hoverZone().contains(CGPoint(x: g.notch.midX, y: screen.maxY - 60)))
+        XCTAssertFalse(g.hoverZone().contains(CGPoint(x: 100, y: screen.maxY)))
+    }
+
     func testOpensOnlyAfterRestingOnTheNotch() {
         var t = NotchHoverTracker(openDelay: 0.15, closeDelay: 0.35)
         XCTAssertEqual(t.update(inHoverZone: true, inPanel: false, now: 0), .closed)
@@ -84,7 +93,14 @@ final class NotchTests: XCTestCase {
     func testNotchSettingsDecodeWithDefaultsAndClamp() {
         let old = AppSettings.decode(Data("{}".utf8))
         XCTAssertTrue(old.notchPanelEnabled)
-        XCTAssertEqual(old.notchOpenDelay, 0.15)
+        XCTAssertEqual(old.notchOpenDelay, 0.06)
+        XCTAssertEqual(AppSettings.decode(Data(#"{"notchOpenDelay": 0.15}"#.utf8)).notchOpenDelay, 0.06,
+                       "the old sluggish default is upgraded")
+        XCTAssertEqual(AppSettings.decode(Data(#"{"notchOpenDelay": 0.4}"#.utf8)).notchOpenDelay, 0.4)
+        XCTAssertEqual(old.panelStyle, .glassList)
+        XCTAssertEqual(AppSettings.decode(Data(#"{"panelStyle": "island"}"#.utf8)).panelStyle, .island)
+        XCTAssertEqual(AppSettings.decode(Data(#"{"panelStyle": "bogus"}"#.utf8)).panelStyle, .glassList)
+        XCTAssertEqual(AppSettings.decode(Data(#"{"panelStyle": "controlCenter"}"#.utf8)).panelStyle, .controlCenter)
         let wild = AppSettings.decode(Data(#"{"notchOpenDelay": 9, "notchPanelEnabled": false}"#.utf8))
         XCTAssertFalse(wild.notchPanelEnabled)
         XCTAssertEqual(wild.notchOpenDelay, 1)

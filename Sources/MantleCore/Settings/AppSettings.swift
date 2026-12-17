@@ -62,6 +62,39 @@ public enum MenuBarReadout: String, Codable, CaseIterable, Sendable, Identifiabl
     }
 }
 
+/// The panel's overall design. Each one has its own layout, not just different colors.
+public enum PanelStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// Control Center's glass with the clarity of a list: gauges up top, then grouped glass
+    /// rows with a value and a chevron, and switches that light up.
+    case glassList
+    /// Glass tiles like macOS Control Center: an overview of everything, tap a tile for details.
+    case controlCenter
+    /// Black, compact and dense, like a Dynamic Island growing out of the notch, with tabs.
+    case island
+    /// A grouped list like System Settings: one row per feature, with values and switches.
+    case classic
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .glassList: return "Glass List"
+        case .controlCenter: return "Control Center"
+        case .island: return "Island"
+        case .classic: return "Classic List"
+        }
+    }
+
+    public var summary: String {
+        switch self {
+        case .glassList: return "Glass like Control Center, laid out as an easy list."
+        case .controlCenter: return "Glass tiles, like Control Center. Tap a tile for details."
+        case .island: return "Black and compact, grows out of the notch. Tabs along the top."
+        case .classic: return "A tidy list like System Settings, with switches and values."
+        }
+    }
+}
+
 /// All user settings. Stored as one JSON blob; any key missing from older saves
 /// falls back to its default, so updates never wipe settings.
 public struct AppSettings: Codable, Equatable, Sendable {
@@ -90,7 +123,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// Hovering over the camera notch opens the panel under it.
     public var notchPanelEnabled: Bool = true
     /// Seconds the pointer must rest on the notch before the panel opens.
-    public var notchOpenDelay: Double = 0.15
+    public var notchOpenDelay: Double = 0.06
+    /// The overall look and layout of the panel.
+    public var panelStyle: PanelStyle = .glassList
+    /// Colors picked with the color picker, newest first.
+    public var colorHistory = ColorHistory()
+    public var homeLayout = HomeLayout.standard
 
     public init() {}
 
@@ -126,7 +164,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
         alertRules = AlertRule.defaults.map { def in rules.first { $0.metric == def.metric } ?? def }
         fanMode = v(.fanMode, d.fanMode)
         notchPanelEnabled = v(.notchPanelEnabled, d.notchPanelEnabled)
-        notchOpenDelay = min(max(v(.notchOpenDelay, d.notchOpenDelay), 0), 1)
+        // 0.15 was the old default and felt sluggish; bring saves that never changed it along.
+        let delay = v(.notchOpenDelay, d.notchOpenDelay)
+        notchOpenDelay = delay == 0.15 ? d.notchOpenDelay : min(max(delay, 0), 1)
+        panelStyle = v(.panelStyle, d.panelStyle)
+        colorHistory = v(.colorHistory, d.colorHistory)
+        homeLayout = v(.homeLayout, d.homeLayout)
     }
 
     public var theme: Theme {

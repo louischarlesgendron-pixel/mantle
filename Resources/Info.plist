@@ -27,7 +27,7 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Mantle uses this for the Dark Mode, Lock Screen and Empty Trash quick toggles.</string>
+    <string>Mantle uses this for the Dark Mode and Lock Screen toggles, and to show and control what Spotify or Music is playing.</string>
     <key>NSHumanReadableCopyright</key>
     <string>Personal build.</string>
 </dict>
