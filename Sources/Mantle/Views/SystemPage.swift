@@ -71,7 +71,7 @@ struct SystemPage: View {
                         StatRow(label: "Local IP", value: ip)
                         Button {
                             model.pasteboard.write(text: ip)
-                            model.showToast("Copied \(ip)")
+                            model.showToast("Copied \(ip)", page: .system)
                         } label: { Image(systemName: "doc.on.doc") }
                             .buttonStyle(.borderless)
                     }

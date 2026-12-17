@@ -81,12 +81,7 @@ extension AppModel {
         let notchAvailable = NotchController.shared.isAvailable
         for p in PanelPage.allCases where notchAvailable && p != .overview && (p.feature.map(on.contains) ?? true) {
             add("page." + p.rawValue, "Open " + p.title, p.symbol, subtitle: "In the notch panel", keywords: ["page", "show"]) {
-                AppModel.shared.requestedPage = p
-                let notch = NotchController.shared
-                // Mounted (open, or still closing): tell the live panel; otherwise it reads
-                // requestedPage when it appears.
-                if notch.isOpen || notch.contentMounted { NotificationCenter.default.post(name: .mantleOpenPage, object: p) }
-                notch.open(pinned: true)
+                AppModel.shared.openPage(p)
             }
         }
         add("settings", "Open Settings", "gearshape", keywords: ["preferences"]) { SettingsWindowController.shared.show() }

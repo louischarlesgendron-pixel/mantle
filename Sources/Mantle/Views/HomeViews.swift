@@ -914,6 +914,7 @@ struct GlassListHome: View {
             if let b = model.battery {
                 Text(batteryText(b)).font(theme.font(0.88)).foregroundStyle(.secondary).monospacedDigit()
             }
+            UpdatePill()
             Spacer()
             if model.editingHome {
                 Button { model.editingHome = false } label: {

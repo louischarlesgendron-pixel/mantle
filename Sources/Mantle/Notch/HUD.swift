@@ -18,6 +18,8 @@ struct HUDMessage: Equatable, Identifiable {
     var action: (() -> Void)?
     /// Shown under the title when there's an action, e.g. "Click to open Settings".
     var actionHint: String?
+    /// The panel page this notice is about. With no other action, a click opens it.
+    var page: PanelPage?
 
     static func == (a: HUDMessage, b: HUDMessage) -> Bool { a.id == b.id }
 }
@@ -62,18 +64,26 @@ final class HUDController: ObservableObject {
     /// The last messages, newest first. Used by checks to prove a HUD was really shown.
     private(set) var log: [HUDMessage] = []
 
-    func show(_ m: HUDMessage, for seconds: Double? = nil) {
+    func show(_ message: HUDMessage, for seconds: Double? = nil) {
+        var m = message
+        // Every notice about something in the panel can be clicked to go there.
+        var linksToPage = false
+        if m.action == nil, let page = m.page, NotchController.shared.isAvailable {
+            m.action = { AppModel.shared.openPage(page) }
+            if m.actionHint == nil { m.actionHint = "Click to open \(page.title)" }
+            linksToPage = true
+        }
         log.insert(m, at: 0)
         if log.count > 20 { log.removeLast() }
         ensureWindow()
-        message = m
+        self.message = m
         hovered = false
         position()
         // Only a notice you can click takes clicks; the rest let them through.
         window?.ignoresMouseEvents = m.action == nil
         window?.orderFrontRegardless()
         withAnimation(.spring(response: 0.45, dampingFraction: 0.58)) { visible = true }
-        shownFor = seconds ?? (m.action == nil ? 2.2 : 5)
+        shownFor = seconds ?? (m.action == nil ? 2.2 : linksToPage ? 3.5 : 5)
         scheduleHide()
         updateHoverTimer()
     }
@@ -125,7 +135,8 @@ final class HUDController: ObservableObject {
     var capsuleFrame: CGRect {
         guard let w = window else { return .zero }
         let f = w.frame
-        return CGRect(x: f.midX - 190, y: f.maxY - notchHeight - 8 - 56, width: 380, height: 56)
+        let s = noticeSize
+        return CGRect(x: f.midX - s.width / 2, y: f.maxY - notchHeight - 8 - s.height, width: s.width, height: s.height)
     }
 
     private func trackHover() {
@@ -143,6 +154,11 @@ final class HUDController: ObservableObject {
     // window both were cut off at the window's straight edges, which showed as a glossy
     // rectangle around the notice.
     private static let size = CGSize(width: 560, height: 180)
+    /// Very long notices are capped (and truncated) so they always fit the window above.
+    static let maxNoticeWidth: CGFloat = 440
+
+    /// The notice's measured size, so hover tracking matches what's drawn.
+    var noticeSize = CGSize(width: 380, height: 56)
 
     private func ensureWindow() {
         guard window == nil else { return }
@@ -205,6 +221,12 @@ private struct HUDView: View {
                     }
                 }
                 .padding(.leading, 8).padding(.trailing, 18).padding(.vertical, 8)
+                .background {
+                    GeometryReader { g in
+                        Color.clear.onAppear { hud.noticeSize = g.size }
+                            .onChange(of: g.size) { _, s in hud.noticeSize = s }
+                    }
+                }
                 .background { Color.clear.mantleGlass(in: Capsule(style: .continuous)) }
                 .overlay {
                     if hud.hovered { Capsule(style: .continuous).stroke((m.tint ?? theme.accentColor).opacity(0.55), lineWidth: 1.2) }
@@ -216,6 +238,9 @@ private struct HUDView: View {
                 .scaleEffect(hud.visible ? 1 : 0.4, anchor: .top)
                 .offset(y: hud.visible ? 0 : -30)
                 .opacity(hud.visible ? 1 : 0)
+                // Caps very long notices (their text truncates) while short ones still hug
+                // their text: the cap only limits the width offered to the capsule.
+                .frame(maxWidth: HUDController.maxNoticeWidth)
                 .padding(.top, hud.notchHeight + 8)
                 .id(m.id)
             }

@@ -166,7 +166,7 @@ struct ScratchpadPage: View {
                 Spacer()
                 Button("Copy Note") {
                     model.pasteboard.write(text: model.scratchpad.selected.text)
-                    model.showToast("Note copied")
+                    model.showToast("Note copied", page: .notes)
                 }
                 .buttonStyle(.borderless)
                 .font(theme.font(0.85))

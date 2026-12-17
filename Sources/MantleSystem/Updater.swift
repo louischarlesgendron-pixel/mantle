@@ -14,6 +14,7 @@ public enum UpdateError: LocalizedError {
     case signature(String)
     case cannotInstallHere
     case installFailed(String)
+    case builtElsewhere
 
     public var errorDescription: String? {
         switch self {
@@ -26,6 +27,8 @@ public enum UpdateError: LocalizedError {
         case .signature(let m): return "The downloaded app failed its signature check: \(m)"
         case .cannotInstallHere: return "Mantle can only update itself when it runs as Mantle.app. This looks like a development build."
         case .installFailed(let m): return "Couldn't install the update: \(m). Your current Mantle was left as it was."
+        case .builtElsewhere:
+            return "This Mantle was built from source with a different signature, so it can't verify the release. Reinstall with the install command (curl …/install.sh | bash), or run git pull and ./scripts/install-from-source.sh."
         }
     }
 }
@@ -170,7 +173,10 @@ public final class Updater: NSObject, @unchecked Sendable {
         let status = SecStaticCodeCheckValidity(code, flags, requirement)
         guard status == errSecSuccess else {
             let why = SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)"
-            throw UpdateError.signature(requirement == nil ? why : "not signed by the same team as this Mantle (\(why))")
+            if requirement == nil { throw UpdateError.signature(why) }
+            // This copy is signed by a developer team the release isn't (usually a copy built
+            // from source with someone's own certificate). Say how to update it instead.
+            throw UpdateError.builtElsewhere
         }
     }
 

@@ -132,6 +132,7 @@ struct PanelView: View {
                 Text(style == .island ? islandTab.title : "Mantle").font(theme.font(1.1, weight: .bold))
             }
             Spacer()
+            if style != .glassList { UpdatePill() }  // Glass List shows it in its footer
             Button { SettingsWindowController.shared.show() } label: {
                 Image(systemName: "gearshape.fill").font(.system(size: 12, weight: .semibold))
                     .frame(width: 28, height: 28)
