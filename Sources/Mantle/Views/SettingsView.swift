@@ -158,6 +158,60 @@ private struct HomeSettings: View {
     }
 }
 
+// MARK: Updates
+
+private struct UpdatesSection: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Section("Updates") {
+            LabeledContent("Version") { Text("\(model.currentVersionText) (build \(model.currentBuildText))").foregroundStyle(.secondary) }
+            HStack {
+                Button("Check for Updates") { model.checkForUpdates(userInitiated: true) }
+                    .disabled(busy)
+                statusView
+                Spacer()
+            }
+            if case .available(let release) = model.updateState {
+                let v = release.version?.description ?? release.tagName
+                HStack {
+                    Button("Install \(v) and Relaunch") { model.installUpdate(release) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!release.isInstallable)
+                    Button("Skip This Version") { model.skipUpdate(release) }
+                    Spacer()
+                    Link("Release notes", destination: release.htmlURL)
+                }
+                if !release.isInstallable {
+                    Text("This release has no downloadable build yet.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Toggle("Check for updates automatically", isOn: $model.settings.autoCheckUpdates)
+        }
+    }
+
+    private var busy: Bool {
+        switch model.updateState {
+        case .checking, .downloading, .installing: return true
+        default: return false
+        }
+    }
+
+    @ViewBuilder private var statusView: some View {
+        switch model.updateState {
+        case .idle: EmptyView()
+        case .checking: ProgressView().controlSize(.small); Text("Checking…").foregroundStyle(.secondary)
+        case .available(let r): Text("Mantle \(r.version?.description ?? r.tagName) is available").foregroundStyle(.secondary)
+        case .downloading(let p):
+            ProgressView(value: p).frame(width: 120)
+            Text("Downloading \(Int(p * 100))%").foregroundStyle(.secondary)
+        case .installing: ProgressView().controlSize(.small); Text("Installing…").foregroundStyle(.secondary)
+        case .upToDate: Text("Mantle is up to date").foregroundStyle(.secondary)
+        case .failed(let m): Text(m).foregroundStyle(.red).lineLimit(3).font(.caption)
+        }
+    }
+}
+
 // MARK: General
 
 private struct GeneralSettings: View {
@@ -234,6 +288,7 @@ private struct GeneralSettings: View {
                 Toggle("Open Mantle at login", isOn: Binding(
                     get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
             }
+            UpdatesSection()
             Section("Backup") {
                 HStack {
                     Button("Export Settings…") { exportSettings() }

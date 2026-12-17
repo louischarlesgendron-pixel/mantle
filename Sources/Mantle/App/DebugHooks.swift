@@ -6,7 +6,7 @@ import MantleSystem
 /// Off unless the app is started with MANTLE_DEBUG_HOOKS=1. Commands arrive as distributed
 /// notifications named "app.mantle.debug" whose object is the command:
 ///   open | close | page:<name> | activity:<cpu|memory|gpu|energy> | pick:<RRGGBB>
-///   copycolor:<index>:<format> | style:<style> | dump
+///   copycolor:<index>:<format> | style:<style> | update-check | dump
 /// `dump` writes the app's state as JSON to $MANTLE_DEBUG_OUT.
 @MainActor
 enum DebugHooks {
@@ -133,6 +133,7 @@ enum DebugHooks {
         case "emptypanel": OpenMotion.emptyPanel = parts.dropFirst().first == "on"
         case "slowmo": if let f = parts.dropFirst().first.flatMap(Double.init) { OpenMotion.slowMotion = f }
         case "motion": if let m = parts.dropFirst().first.flatMap({ OpenMotion.variants[$0] }) { OpenMotion.current = m }
+        case "update-check": model.checkForUpdates(userInitiated: true)
         case "dump": dump()
         default: break
         }
@@ -173,6 +174,7 @@ enum DebugHooks {
             "volume": model.volume ?? -1,
             "outputs": model.outputs.map(\.name),
             "brightness": model.brightness ?? -1,
+            "updateState": String(describing: model.updateState),
         ]
         if let data = try? JSONSerialization.data(withJSONObject: state, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: URL(fileURLWithPath: path))
