@@ -149,8 +149,8 @@ struct ForcedScheme: ViewModifier {
 /// The opening motion's springs. `current` is what ships; checks can swap in variants.
 struct OpenMotion {
     /// The shape's spring, and how far ahead the width runs of the height (0 = together).
-    var shapeResponse = 0.48, shapeDamping = 0.82, widthLead = 0.35
-    var contentResponse = 0.36, contentDamping = 0.9, contentDelay = 0.04
+    var shapeResponse = 0.62, shapeDamping = 0.84, widthLead = 0.35
+    var contentResponse = 0.42, contentDamping = 0.9, contentDelay = 0.08
     var contentScale = 0.97, contentBlur = 3.0
 
     nonisolated(unsafe) static var current = OpenMotion()
