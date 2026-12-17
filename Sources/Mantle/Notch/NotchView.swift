@@ -215,13 +215,13 @@ enum LightLook {
     /// On: light frosted glass with dark text. Off: the old white-text look on grey glass.
     nonisolated(unsafe) static var frosted = true
     /// White tint on the light glass. Measured on Louis's Mac, more tint reads slightly
-    /// greyer, not whiter (0.25 was the brightest of 0.25/0.45/0.65), so keep it low.
-    nonisolated(unsafe) static var whiteTint: Double = 0.25
+    /// greyer, not whiter (0 was the brightest; tiles still stand apart), so none by default.
+    nonisolated(unsafe) static var whiteTint: Double = 0
     /// Brightness of the panel's edge highlight.
     nonisolated(unsafe) static var rim: Double = 0.85
     /// The black glow under the notch, shorter and fainter than on dark glass.
-    nonisolated(unsafe) static var featherReach: CGFloat = 14
-    nonisolated(unsafe) static var featherStrength: Double = 0.55
+    nonisolated(unsafe) static var featherReach: CGFloat = 8
+    nonisolated(unsafe) static var featherStrength: Double = 0.35
 }
 
 /// Applies a color scheme only when there is one; nil leaves the system's.
