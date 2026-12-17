@@ -47,7 +47,22 @@ jobs:
           swift --version
 
       - name: Build (debug, warnings visible)
-        run: swift build
+        run: swift build 2>&1 | tee build-output.txt
+
+      - name: Show compile errors as annotations
+        # Annotations are readable without access to the job log (as from a phone, or by
+        # tools that can only see the check run).
+        if: failure()
+        run: |
+          for f in build-output.txt test-output.txt; do
+            [ -f "$f" ] || continue
+            grep -E "error:" "$f" | sort -u | head -40 | while IFS= read -r line; do
+              echo "::error::${line//$GITHUB_WORKSPACE\//}"
+            done
+            grep -E "^Test Case .* failed|XCTAssert.* failed" "$f" | head -30 | while IFS= read -r line; do
+              echo "::error::${line//$GITHUB_WORKSPACE\//}"
+            done
+          done
 
       - name: Unit and integration tests
         run: swift test 2>&1 | tee test-output.txt
