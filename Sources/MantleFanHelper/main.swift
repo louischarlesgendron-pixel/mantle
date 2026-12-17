@@ -45,12 +45,17 @@ final class FanHelper: NSObject, FanHelperProtocol, NSXPCListenerDelegate {
                 self.manual = false
                 return reply("Refused: \(why)")
             }
+            // The SMC write switches the fan to manual before it sets the target, so it may
+            // be forced even if a later step throws. Mark it manual first, so the watchdog
+            // always watches it, and hand the fans back to macOS if the write fails.
+            self.manual = true
+            self.lastHeartbeat = Date()
             do {
                 try smc.setFan(index, rpm: rpm)  // clamps to the fan's range
-                self.manual = true
-                self.lastHeartbeat = Date()
                 reply(nil)
             } catch {
+                try? smc.setAllAutomatic()
+                self.manual = false
                 reply(String(describing: error))
             }
         }
