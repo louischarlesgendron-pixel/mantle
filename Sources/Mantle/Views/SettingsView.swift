@@ -574,6 +574,23 @@ private struct FanSettings: View {
 
     var body: some View {
         Form {
+            Section {
+                FanProfilePicker()
+                    .padding(.vertical, 4)
+                LabeledContent("Show speeds in") { FanUnitToggle() }
+                ForEach(model.fans) { fan in
+                    FanRow(fan: fan).padding(.vertical, 2)
+                }
+                if model.fans.isEmpty {
+                    Text(model.smcAvailable ? "Reading fans…" : "This Mac's fans can't be read.")
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Fan Control")
+            } footer: {
+                Text("The same controls are on the Fans page in the panel. Changes apply right away.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Fan Helper") {
                 HStack {
                     Image(systemName: model.fanHelperVersion == nil ? "xmark.circle" : "checkmark.circle.fill")
@@ -600,6 +617,8 @@ private struct FanSettings: View {
             }
         }
         .formStyle(.grouped)
+        // Read fans live while this pane is on screen (counts like an open panel).
+        .background(WindowVisibilityReader { model.panelAppeared($0) })
     }
 }
 

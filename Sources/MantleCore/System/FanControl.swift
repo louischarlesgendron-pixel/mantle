@@ -46,6 +46,124 @@ public enum FanMode: Codable, Hashable, Sendable {
     case fixed(percent: Double)
     /// Percentage follows a temperature curve.
     case curve(FanCurve)
+    /// Each fan set on its own: left to macOS, or held at a speed (in % or rpm).
+    case manual([Int: FanTarget])
+
+    /// Every fan as fast as it goes.
+    public static let fullSpeed = FanMode.fixed(percent: 100)
+
+    /// The named profiles offered on screen, in order.
+    public enum Profile: String, CaseIterable, Identifiable, Sendable {
+        case automatic, quiet, balanced, cool, max, manual
+        public var id: String { rawValue }
+        public var title: String {
+            switch self {
+            case .automatic: return "Automatic"
+            case .quiet: return "Quiet"
+            case .balanced: return "Balanced"
+            case .cool: return "Cool"
+            case .max: return "Max"
+            case .manual: return "Manual"
+            }
+        }
+        public var symbol: String {
+            switch self {
+            case .automatic: return "apple.logo"
+            case .quiet: return "leaf"
+            case .balanced: return "dial.medium"
+            case .cool: return "snowflake"
+            case .max: return "wind"
+            case .manual: return "slider.horizontal.3"
+            }
+        }
+        public var detail: String {
+            switch self {
+            case .automatic: return "macOS controls the fans, as Apple ships it."
+            case .quiet: return "Fans stay off until the chip is warm, then rise gently."
+            case .balanced: return "Starts cooling a little earlier than macOS."
+            case .cool: return "Keeps the chip cooler. Louder under load, quiet at idle."
+            case .max: return "Every fan at full speed."
+            case .manual: return "Set each fan yourself, in rpm or %."
+            }
+        }
+    }
+
+    /// Which profile this mode shows as. A fixed speed other than 100% counts as manual.
+    public var profile: Profile {
+        switch self {
+        case .automatic: return .automatic
+        case .fixed(let p): return p >= 100 ? .max : .manual
+        case .manual: return .manual
+        case .curve(let c):
+            switch c {
+            case .quiet: return .quiet
+            case .cool: return .cool
+            default: return .balanced
+            }
+        }
+    }
+
+    /// A steady speed is asked for (fixed, or a manual fan not left to macOS), so it must be
+    /// re-sent until it's in force. Curves are re-planned every sample anyway.
+    public var holdsSteadySpeed: Bool {
+        switch self {
+        case .fixed: return true
+        case .manual(let t): return t.values.contains { $0 != .automatic }
+        case .automatic, .curve: return false
+        }
+    }
+
+    /// Short name for tiles and menus.
+    public var name: String {
+        switch self {
+        case .automatic: return "Automatic"
+        case .fixed(let p): return p >= 100 ? "Max" : "Fixed \(Int(p))%"
+        case .curve(let c): return c.name
+        case .manual(let t): return t.values.allSatisfy { $0 == .automatic } ? "Automatic" : "Manual"
+        }
+    }
+
+    /// The per-fan settings this mode amounts to, for editing in manual mode.
+    public func manualTargets(for fans: [FanInfo]) -> [Int: FanTarget] {
+        switch self {
+        case .manual(let t): return t
+        case .fixed(let p): return Dictionary(uniqueKeysWithValues: fans.map { ($0.index, FanTarget.percent(p)) })
+        default: return [:]
+        }
+    }
+}
+
+/// One fan's setting in manual mode.
+public enum FanTarget: Codable, Hashable, Sendable {
+    case automatic
+    case percent(Double)
+    case rpm(Double)
+
+    /// The RPM to ask for, or nil to leave the fan to macOS.
+    public func rpm(for fan: FanInfo) -> Double? {
+        switch self {
+        case .automatic: return nil
+        case .percent(let p): return fan.rpm(forPercent: p)
+        case .rpm(let r): return fan.clampedRPM(r).rounded()
+        }
+    }
+
+    /// 0...100 of the fan's range, for drawing (nil when automatic).
+    public func percent(for fan: FanInfo) -> Double? {
+        switch self {
+        case .automatic: return nil
+        case .percent(let p): return min(max(p.isFinite ? p : 0, 0), 100)
+        case .rpm(let r):
+            guard fan.maxRPM > fan.minRPM else { return 0 }
+            return (fan.clampedRPM(r) - fan.minRPM) / (fan.maxRPM - fan.minRPM) * 100
+        }
+    }
+}
+
+/// How fan speeds are shown.
+public enum FanUnit: String, Codable, CaseIterable, Sendable {
+    case rpm, percent
+    public var title: String { self == .rpm ? "RPM" : "%" }
 }
 
 /// A temperature-to-speed curve: straight lines between points.
@@ -85,9 +203,11 @@ public struct FanCurve: Codable, Hashable, Sendable {
         .init(celsius: 88, percent: 70), .init(celsius: 95, percent: 100),
     ])
 
+    // Cool used to hold 20% even at 40 °C, so fans never stopped at idle. Now it rests
+    // with macOS below 50 °C and only starts earlier and climbs faster than Balanced.
     public static let cool = FanCurve(uncheckedPoints: [
-        .init(celsius: 40, percent: 20), .init(celsius: 60, percent: 50),
-        .init(celsius: 75, percent: 85), .init(celsius: 85, percent: 100),
+        .init(celsius: 50, percent: 0), .init(celsius: 60, percent: 35),
+        .init(celsius: 72, percent: 75), .init(celsius: 82, percent: 100),
     ])
 
     private init(uncheckedPoints: [Point]) { self.points = uncheckedPoints }
@@ -165,6 +285,54 @@ public enum FanPlanner {
             // macOS had switched off, so the bottom of the curve means automatic.
             if percent <= 0 { return nil }
             return Dictionary(uniqueKeysWithValues: fans.map { ($0.index, $0.rpm(forPercent: percent)) })
+        case .manual(let perFan):
+            // Fans left out (or set to automatic) stay with macOS.
+            var out: [Int: Double] = [:]
+            for fan in fans {
+                if let rpm = perFan[fan.index]?.rpm(for: fan) { out[fan.index] = rpm }
+            }
+            return out.isEmpty ? nil : out
         }
+    }
+}
+
+/// Evens out the hottest-sensor reading so one spiky sample doesn't rev the fans up and down.
+/// Rises quickly (heat matters), falls slowly (no fan "breathing" after a burst).
+public struct TemperatureSmoother: Sendable, Equatable {
+    public private(set) var value: Double?
+    public var rise: Double
+    public var fall: Double
+
+    public init(rise: Double = 0.6, fall: Double = 0.2) {
+        self.rise = rise
+        self.fall = fall
+    }
+
+    @discardableResult
+    public mutating func add(_ sample: Double?) -> Double? {
+        guard let sample, sample.isFinite else { return value }
+        guard let v = value else { value = sample; return sample }
+        let k = sample > v ? rise : fall
+        value = v + (sample - v) * k
+        return value
+    }
+}
+
+/// Who may talk to the root fan helper: only Mantle itself, signed by the same developer team
+/// as the helper. Without this any local process could drive the fans through the root helper.
+public enum FanHelperAccess {
+    public static let appIdentifier = "app.mantle.Mantle"
+
+    /// A code-signing requirement for the connecting app, or nil when the helper has no team
+    /// (ad-hoc signed): then nobody is trusted and the helper refuses every connection.
+    public static func requirement(teamID: String?, appIdentifier: String = appIdentifier) -> String? {
+        guard let teamID, isValidTeamID(teamID) else { return nil }
+        return "identifier \"\(appIdentifier)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(teamID)\""
+    }
+
+    /// Apple team IDs are 10 upper-case letters or digits. Anything else is refused, so the
+    /// requirement string can't be bent by an odd value.
+    public static func isValidTeamID(_ s: String) -> Bool {
+        s.count == 10 && s.allSatisfy { ($0.isASCII && $0.isUppercase && $0.isLetter) || ($0.isASCII && $0.isNumber) }
     }
 }

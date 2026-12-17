@@ -7,12 +7,14 @@ import MantleCore
     func version(reply: @escaping (String) -> Void)
     func setFan(index: Int, rpm: Double, reply: @escaping (String?) -> Void)
     func setAutomatic(reply: @escaping (String?) -> Void)
+    /// Hands one fan back to macOS (version 2 and later).
+    func setFanAutomatic(index: Int, reply: @escaping (String?) -> Void)
     func heartbeat()
 }
 
 public enum FanHelperInfo {
     public static let machServiceName = "app.mantle.fanhelper"
-    public static let version = "1"
+    public static let version = "2"
     public static let installedPath = "/Library/PrivilegedHelperTools/app.mantle.fanhelper"
     public static var isInstalled: Bool { FileManager.default.fileExists(atPath: installedPath) }
 }
@@ -51,7 +53,8 @@ public final class FanHelperClient {
         p.version { done($0) }
     }
 
-    public func apply(targets: [Int: Double]?, done: @escaping (String?) -> Void) {
+    /// `automatic` lists fans to hand back to macOS while the others in `targets` are forced.
+    public func apply(targets: [Int: Double]?, automatic: [Int] = [], done: @escaping (String?) -> Void) {
         guard let p = proxy(onError: { [weak self] in self?.lastError = $0; done($0) }) else {
             return done("The fan helper isn't installed.")
         }
@@ -67,6 +70,13 @@ public final class FanHelperClient {
         for (index, rpm) in targets.sorted(by: { $0.key < $1.key }) {
             group.enter()
             p.setFan(index: index, rpm: rpm) { err in
+                lock.lock(); if firstError == nil { firstError = err }; lock.unlock()
+                group.leave()
+            }
+        }
+        for index in automatic where targets[index] == nil {
+            group.enter()
+            p.setFanAutomatic(index: index) { err in
                 lock.lock(); if firstError == nil { firstError = err }; lock.unlock()
                 group.leave()
             }

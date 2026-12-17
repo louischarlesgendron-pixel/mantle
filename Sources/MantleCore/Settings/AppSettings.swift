@@ -129,6 +129,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var colorFormat: ColorFormat = .hex
     public var alertRules: [AlertRule] = AlertRule.defaults
     public var fanMode: FanMode = .automatic
+    /// Show fan speeds in rpm or as a percentage of each fan's range.
+    public var fanUnit: FanUnit = .rpm
+    /// The last per-fan manual settings, so choosing Manual again brings them back.
+    public var lastManualFans: [Int: FanTarget] = [:]
     /// Hovering over the camera notch opens the panel under it.
     public var notchPanelEnabled: Bool = true
     /// Seconds the pointer must rest on the notch before the panel opens.
@@ -176,6 +180,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let rules: [AlertRule] = v(.alertRules, d.alertRules)
         alertRules = AlertRule.defaults.map { def in rules.first { $0.metric == def.metric } ?? def }
         fanMode = v(.fanMode, d.fanMode)
+        fanUnit = v(.fanUnit, d.fanUnit)
+        lastManualFans = v(.lastManualFans, d.lastManualFans)
         notchPanelEnabled = v(.notchPanelEnabled, d.notchPanelEnabled)
         // 0.15 was the old default and felt sluggish; bring saves that never changed it along.
         // Saves since then carry `notchOpenMode`, so a 0.15 there was chosen on purpose.

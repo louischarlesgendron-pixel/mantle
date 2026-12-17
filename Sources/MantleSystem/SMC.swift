@@ -174,6 +174,16 @@ public final class SMCClient {
         }
     }
 
+    /// Hands one fan back to macOS, leaving the others as they are.
+    public func setFanAutomatic(_ index: Int) throws {
+        if let mode = modeKey(for: index) {
+            try write(mode, bytes: [0])
+        } else if exists("FS! ") {
+            let forced = Int(number("FS! ") ?? 0) & ~(1 << index)
+            try write("FS! ", bytes: [UInt8((forced >> 8) & 0xFF), UInt8(forced & 0xFF)])
+        }
+    }
+
     /// Hands every fan back to macOS.
     public func setAllAutomatic() throws {
         var firstError: Error?

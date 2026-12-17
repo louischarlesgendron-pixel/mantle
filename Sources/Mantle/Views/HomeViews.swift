@@ -191,13 +191,7 @@ struct ControlCenterHome: View {
         .onAppear { model.refreshRunningApps() }
     }
 
-    private var fanModeName: String {
-        switch model.settings.fanMode {
-        case .automatic: return "Automatic"
-        case .fixed(let p): return "Fixed \(Int(p))%"
-        case .curve(let c): return "\(c.name) curve"
-        }
-    }
+    private var fanModeName: String { model.settings.fanMode.name }
 
     private func bigNumber(_ value: String, unit: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -879,16 +873,24 @@ struct GlassListHome: View {
                 }
                 .buttonStyle(.plain)
                 Menu {
-                    Button("Automatic") { model.settings.fanMode = .automatic }
-                    Button("Quiet") { model.settings.fanMode = .curve(.quiet) }
-                    Button("Balanced") { model.settings.fanMode = .curve(.balanced) }
-                    Button("Cool") { model.settings.fanMode = .curve(.cool) }
+                    let current = model.settings.fanMode.profile
+                    ForEach([FanMode.Profile.automatic, .quiet, .balanced, .cool, .max]) { p in
+                        Button { model.setFanProfile(p) } label: {
+                            if p == current { Label(p.title, systemImage: "checkmark") } else { Text(p.title) }
+                        }
+                    }
                     Divider()
+                    Button(current == .manual ? "Manual (open Fans page)…" : "Manual…") { open(.fans) }
                     Button("Fan details…") { open(.fans) }
                 } label: {
-                    Text(fanModeName).font(theme.font(0.85, weight: .semibold)).lineLimit(1)
-                        .padding(.horizontal, 12).padding(.vertical, 5)
-                        .background(Capsule().fill(Color.primary.opacity(0.08)))
+                    // A chevron so the pill reads as a menu (it was easy to miss without one).
+                    HStack(spacing: 4) {
+                        Text(fanModeName).font(theme.font(0.85, weight: .semibold)).lineLimit(1)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 5)
+                    .background(Capsule().fill(Color.primary.opacity(0.08)))
                 }
                 .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).fixedSize()
                 .help(model.fanHelperVersion == nil ? "Changing fan speed needs the fan helper" : "Fan mode")
@@ -904,13 +906,7 @@ struct GlassListHome: View {
         .glassTile(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
-    private var fanModeName: String {
-        switch model.settings.fanMode {
-        case .automatic: return "Automatic"
-        case .fixed(let p): return "Fixed \(Int(p))%"
-        case .curve(let c): return c.name
-        }
-    }
+    private var fanModeName: String { model.settings.fanMode.name }
 
     /// Battery on the left; the panel's own controls bottom right, out of the way.
     private var footer: some View {
