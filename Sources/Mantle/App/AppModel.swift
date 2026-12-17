@@ -43,6 +43,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var fanHelperVersion: String?
     @Published private(set) var fanError: String?
 
+    // Updates (logic in AppModel+Updates.swift; stored properties can't live in an extension).
+    @Published var updateState: UpdateState = .idle
+    let updater = Updater()
+    var updateTimer: Timer?
+
     var hottestCPU: Double? {
         let cpu = temperatures.filter { $0.group == .cpu }.map(\.celsius)
         return (cpu.isEmpty ? temperatures.map(\.celsius) : cpu).max()
@@ -169,6 +174,7 @@ final class AppModel: ObservableObject {
         observeSystem()
         if settings.enabledFeatures.contains(.alerts) { Notifier.requestPermission() }
         refreshFanHelper()
+        startUpdateChecks()
         sample()
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { () -> Void in self?.tick() }

@@ -144,6 +144,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// Colors picked with the color picker, newest first.
     public var colorHistory = ColorHistory()
     public var homeLayout = HomeLayout.standard
+    /// Look for new versions on GitHub about once a day.
+    public var autoCheckUpdates: Bool = true
+    public var lastUpdateCheck: Date? = nil
+    /// A version the person chose not to be told about again.
+    public var skippedVersion: String? = nil
 
     public init() {}
 
@@ -192,6 +197,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         notchOpenMode = v(.notchOpenMode, d.notchOpenMode)
         colorHistory = v(.colorHistory, d.colorHistory)
         homeLayout = v(.homeLayout, d.homeLayout)
+        autoCheckUpdates = v(.autoCheckUpdates, d.autoCheckUpdates)
+        lastUpdateCheck = (try? c.decodeIfPresent(Date.self, forKey: .lastUpdateCheck)) ?? nil
+        skippedVersion = (try? c.decodeIfPresent(String.self, forKey: .skippedVersion)) ?? nil
     }
 
     public var theme: Theme {
