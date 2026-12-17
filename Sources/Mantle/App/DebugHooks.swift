@@ -161,7 +161,7 @@ enum DebugHooks {
         case "update-install":
             if case .available(let release) = model.updateState { model.installUpdate(release) }
         case "dump": dump()
-        default: break
+        default: DevToolsDebug.handle(command)
         }
     }
 
@@ -169,7 +169,7 @@ enum DebugHooks {
         guard let path = ProcessInfo.processInfo.environment["MANTLE_DEBUG_OUT"] else { return }
         let model = AppModel.shared
         let top = model.activityRanking.top(model.processes, limit: 5)
-        let state: [String: Any] = [
+        var state: [String: Any] = [
             "notchOpen": NotchController.shared.isOpen,
             "mounted": NotchController.shared.contentMounted,
             "polling": NotchController.shared.isPolling,
@@ -205,6 +205,7 @@ enum DebugHooks {
             "brightness": model.brightness ?? -1,
             "updateState": String(describing: model.updateState),
         ]
+        state.merge(DevToolsDebug.state()) { a, _ in a }
         if let data = try? JSONSerialization.data(withJSONObject: state, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: URL(fileURLWithPath: path))
         }

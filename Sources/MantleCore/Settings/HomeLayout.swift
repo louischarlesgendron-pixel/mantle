@@ -10,6 +10,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
     case colors, notes, timer, quitApps, cleanLink, darkMode, desktopIcons, lock, sleepDisplay, activity
     case screenshot, copyText, scanQR
     case snippets, shelf
+    case ports, cleanup
 
     public var id: String { rawValue }
 
@@ -49,6 +50,8 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .scanQR: return "Scan QR"
         case .snippets: return "Snippets"
         case .shelf: return "File shelf"
+        case .ports: return "Ports"
+        case .cleanup: return "Clean up"
         }
     }
 
@@ -77,6 +80,8 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .scanQR: return "qrcode.viewfinder"
         case .snippets: return "text.quote"
         case .shelf: return "tray.full"
+        case .ports: return "server.rack"
+        case .cleanup: return "internaldrive"
         }
     }
 
@@ -93,7 +98,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .quitApps: return .quitApps
         case .cleanLink: return .cleanURL
         case .darkMode, .desktopIcons, .lock, .sleepDisplay: return .toggles
-        case .nowPlaying, .sound, .display, .timer, .screenshot, .copyText, .scanQR, .snippets, .shelf: return nil
+        case .nowPlaying, .sound, .display, .timer, .screenshot, .copyText, .scanQR, .snippets, .shelf, .ports, .cleanup: return nil
         }
     }
 }
@@ -109,7 +114,7 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         .colors, .notes, .timer, .quitApps,
         .darkMode, .lock, .sleepDisplay, .cleanLink,
         .screenshot, .copyText, .scanQR,
-        .snippets, .shelf,
+        .snippets, .shelf, .ports, .cleanup,
         .fans,
     ])
 

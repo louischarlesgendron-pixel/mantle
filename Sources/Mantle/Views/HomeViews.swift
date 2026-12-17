@@ -4,7 +4,7 @@ import MantleSystem
 
 /// The pages you can open from a home screen.
 enum PanelPage: String, Hashable, CaseIterable, Identifiable {
-    case overview, system, activity, colors, timer, fans, clipboard, windows, notes, snippets, shelf, tools
+    case overview, system, activity, colors, timer, fans, clipboard, windows, notes, snippets, shelf, ports, cleanup, tools
 
     var id: String { rawValue }
 
@@ -21,6 +21,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .notes: return "Notes"
         case .snippets: return "Snippets"
         case .shelf: return "File Shelf"
+        case .ports: return "Ports"
+        case .cleanup: return "Disk Cleanup"
         case .tools: return "More Tools"
         }
     }
@@ -38,6 +40,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .notes: return "note.text"
         case .snippets: return "text.quote"
         case .shelf: return "tray.full"
+        case .ports: return "server.rack"
+        case .cleanup: return "internaldrive"
         case .tools: return "wrench.and.screwdriver"
         }
     }
@@ -45,7 +49,7 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
     /// The feature that has to be on for this page to exist.
     var feature: FeatureID? {
         switch self {
-        case .overview, .tools, .snippets, .shelf: return nil
+        case .overview, .tools, .snippets, .shelf, .ports, .cleanup: return nil
         case .system, .activity: return .system
         case .colors: return .colorPicker
         case .timer: return .toggles
@@ -70,6 +74,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .notes: ScratchpadPage()
         case .snippets: SnippetsPage()
         case .shelf: ShelfPage()
+        case .ports: PortsPage()
+        case .cleanup: CleanupPage()
         case .tools: ToolsPage()
         }
     }
@@ -566,6 +572,8 @@ struct GlassListHome: View {
         case .copyText: t = Tool(w.symbol, w.title) { model.capture(.text) }
         case .scanQR: t = Tool(w.symbol, w.title) { model.capture(.qr) }
         case .snippets: t = Tool(w.symbol, w.title) { open(.snippets) }
+        case .ports: t = Tool(w.symbol, w.title) { open(.ports) }
+        case .cleanup: t = Tool(w.symbol, w.title) { open(.cleanup) }
         case .shelf:
             // Files can be dropped right on the tile, without opening the shelf.
             let n = model.shelf.items.count
