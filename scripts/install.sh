@@ -25,6 +25,10 @@ parse_tag() {
 # Allow sourcing for tests: MANTLE_INSTALL_SOURCE_ONLY=1 source scripts/install.sh
 if [[ -n "${MANTLE_INSTALL_SOURCE_ONLY:-}" ]]; then return 0 2>/dev/null || exit 0; fi
 
+# Everything runs from main(), called on the very last line, so a download cut short
+# halfway through `curl | bash` runs nothing at all instead of half the steps.
+main() {
+
 [[ "$(uname -s)" == "Darwin" ]] || die "Mantle only runs on macOS."
 MACOS_MAJOR="$(sw_vers -productVersion | cut -d. -f1)"
 (( MACOS_MAJOR >= 14 )) || die "Mantle needs macOS 14 (Sonoma) or newer. You have $(sw_vers -productVersion)."
@@ -91,3 +95,6 @@ xattr -dr com.apple.quarantine "$DEST" 2>/dev/null || true
 open "$DEST"
 say "Mantle $VERSION is installed in $DEST_DIR and running. Look for its icon in the menu bar."
 echo "    Updates: Mantle checks for them itself (Settings > General > Updates), or re-run this command."
+}
+
+main "$@"
