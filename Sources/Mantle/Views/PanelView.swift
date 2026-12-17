@@ -40,7 +40,17 @@ struct PanelView: View {
             if let p = note.object as? PanelPage { go(p) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .mantleGoBack)) { _ in
-            if page != nil { go(nil) }
+            if style == .island {
+                // Island shows pages as tabs: Back (and Esc) returns to its Overview tab.
+                if islandTab != .overview { islandTab = .overview }
+                model.currentPage = "overview"
+            } else if page != nil {
+                go(nil)
+            }
+        }
+        // Island tabs change from their own buttons too; keep Esc's notion of "inside a page" in step.
+        .onChange(of: islandTab) { _, tab in
+            if style == .island { model.currentPage = tab.rawValue }
         }
         // The notch panel exists only while open; the menu bar one stays loaded, so it
         // watches its window instead.

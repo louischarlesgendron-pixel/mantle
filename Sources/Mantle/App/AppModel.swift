@@ -222,7 +222,9 @@ final class AppModel: ObservableObject {
             sample(SamplingPlan.at(tick: 0, panelVisible: true, refreshEvery: 1, needs: samplingNeeds))
         }
         if !panelVisible {
-            processWatchers = 0; lastProcessSample = nil; processes = []
+            // Keep the watcher count: the menu-bar panel stays loaded while hidden, so its
+            // Activity page doesn't appear again to restart sampling when it reopens.
+            lastProcessSample = nil; processes = []
             set(\.editingHome, false)
         }
     }
@@ -236,7 +238,7 @@ final class AppModel: ObservableObject {
         n.alertsOn = enabled.contains(.alerts) && settings.alertRules.contains { $0.enabled }
         n.alertsWatchTemperature = n.alertsOn && settings.alertRules.contains { $0.metric == .temperature && $0.enabled }
         if case .curve = settings.fanMode { n.fanCurve = true }
-        n.watchingProcesses = processWatchers > 0
+        n.watchingProcesses = processWatchers > 0 && panelVisible
         return n
     }
 

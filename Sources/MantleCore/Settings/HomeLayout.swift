@@ -191,6 +191,8 @@ public struct HomeLayout: Codable, Equatable, Sendable {
     public enum Row: Equatable, Sendable {
         /// Pills stacked on the left, a card on the right.
         case pillsBesideCard(pills: [HomeWidget], card: HomeWidget)
+        /// A card on the left, pills stacked on the right (the card comes first in the order).
+        case cardBesidePills(card: HomeWidget, pills: [HomeWidget])
         /// Up to two pills side by side.
         case pills([HomeWidget])
         case wide(HomeWidget)
@@ -200,6 +202,7 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         public var widgets: [HomeWidget] {
             switch self {
             case .pillsBesideCard(let pills, let card): return pills + [card]
+            case .cardBesidePills(let card, let pills): return [card] + pills
             case .pills(let w), .tiles(let w): return w
             case .wide(let w): return [w]
             }
@@ -222,14 +225,41 @@ public struct HomeLayout: Codable, Equatable, Sendable {
             case .pill, .card:
                 var run: [HomeWidget] = []
                 while i < widgets.count, [.pill, .card].contains(widgets[i].size) { run.append(widgets[i]); i += 1 }
-                var pills = run.filter { $0.size == .pill }
-                for card in run.filter({ $0.size == .card }) {
-                    // A card takes up to two pills beside it, as tall as they are.
-                    let beside = Array(pills.prefix(2))
-                    pills.removeFirst(beside.count)
-                    rows.append(.pillsBesideCard(pills: beside, card: card))
+                rows += pillAndCardRows(run)
+            }
+        }
+        return rows
+    }
+
+    /// Lays out a run of pills and cards in their saved order. A card takes up to two pills
+    /// next to it, as tall as they are, on the side where they come in the order.
+    static func pillAndCardRows(_ run: [HomeWidget]) -> [Row] {
+        func pairs(_ pills: ArraySlice<HomeWidget>) -> [Row] {
+            stride(from: pills.startIndex, to: pills.endIndex, by: 2).map {
+                .pills(Array(pills[$0..<min($0 + 2, pills.endIndex)]))
+            }
+        }
+        var rows: [Row] = []
+        var i = 0
+        while i < run.count {
+            if run[i].size == .card {
+                let card = run[i]
+                i += 1
+                var beside: [HomeWidget] = []
+                while i < run.count, run[i].size == .pill, beside.count < 2 { beside.append(run[i]); i += 1 }
+                rows.append(beside.isEmpty ? .pillsBesideCard(pills: [], card: card) : .cardBesidePills(card: card, pills: beside))
+            } else {
+                var pills: [HomeWidget] = []
+                while i < run.count, run[i].size == .pill { pills.append(run[i]); i += 1 }
+                if i < run.count, run[i].size == .card {
+                    // The last two pills sit beside the card; any before them pair up above.
+                    let split = max(0, pills.count - 2)
+                    rows += pairs(pills[0..<split])
+                    rows.append(.pillsBesideCard(pills: Array(pills[split...]), card: run[i]))
+                    i += 1
+                } else {
+                    rows += pairs(pills[...])
                 }
-                stride(from: 0, to: pills.count, by: 2).forEach { rows.append(.pills(Array(pills[$0..<min($0 + 2, pills.count)]))) }
             }
         }
         return rows

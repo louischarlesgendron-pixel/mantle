@@ -135,4 +135,13 @@ final class SettingsTests: XCTestCase {
         for a in ShortcutAction.all { XCTAssertEqual(ShortcutAction(storageKey: a.storageKey), a) }
         XCTAssertNil(ShortcutAction(storageKey: "snap.nope"))
     }
+
+    func testBrightFillsAreFlaggedForWhiteText() {
+        XCTAssertTrue(RGBA(hex: "#FFFFFF")!.tooBrightForWhiteText)
+        XCTAssertTrue(RGBA(hex: "#F5F0E1")!.tooBrightForWhiteText)
+        XCTAssertFalse(RGBA(hex: "#1C1C1E")!.tooBrightForWhiteText)
+        XCTAssertFalse(RGBA(hex: "#3A3A3C")!.tooBrightForWhiteText)
+        // A faint white wash still lets the dark glass through.
+        XCTAssertFalse(RGBA(red: 1, green: 1, blue: 1, alpha: 0.1).tooBrightForWhiteText)
+    }
 }

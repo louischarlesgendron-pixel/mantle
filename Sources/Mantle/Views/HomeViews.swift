@@ -509,6 +509,13 @@ struct GlassListHome: View {
                 editable(card) { widget(card, f) }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .fixedSize(horizontal: false, vertical: true)
+        case .cardBesidePills(let card, let pills):
+            HStack(alignment: .top, spacing: gap) {
+                editable(card) { widget(card, f) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: gap) { ForEach(pills) { w in editable(w) { widget(w, f) }.frame(maxHeight: .infinity) } }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         case .pills(let pills):
             HStack(spacing: gap) {
                 ForEach(pills) { w in editable(w) { widget(w, f) } }
