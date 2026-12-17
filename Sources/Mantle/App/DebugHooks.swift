@@ -93,7 +93,7 @@ enum DebugHooks {
         case "filedrag": NotchController.shared.openForFileDrop()
         case "forceclick": NotchController.shared.forceClick()
         // What a long press ends in (the hold itself needs a real mouse; see NotchController.trackHold).
-        case "longpress": NotchController.shared.startEditing()
+        case "longpress": HoldToEdit.startEditing()
         case "openmode": if parts.count > 1, let m = NotchOpenMode(rawValue: parts[1]) { model.settings.notchOpenMode = m }
         // Shows a notification without side effects (ask-permission also triggers macOS's prompt).
         case "toast": model.showToast(parts.dropFirst().joined(separator: ":"))

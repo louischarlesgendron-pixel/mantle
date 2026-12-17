@@ -1080,7 +1080,12 @@ struct HomeEditing: ViewModifier {
             .gesture(reorderGesture, including: editing ? .all : .subviews)
             .coordinateSpace(name: "home")
             .onPreferenceChange(HomeFrameKey.self) { drag.frames = $0 }
-            .onChange(of: editing) { _, on in if !on { drag.dragging = nil } }
+            .onChange(of: editing) { _, on in
+                if !on { drag.dragging = nil; return }
+                // The notch panel never takes focus on its own, so Esc (leave editing) and
+                // Return (Done) would go to the app in front. Take keys while editing.
+                NSApp.windows.first { $0 is NotchWindow && $0.isVisible }?.makeKey()
+            }
             .animation(.spring(response: 0.38, dampingFraction: 0.78), value: model.settings.activeHomeLayout)
             .animation(.spring(response: 0.38, dampingFraction: 0.78), value: editing)
     }

@@ -178,11 +178,6 @@ final class NotchController: ObservableObject {
             MainActor.assumeIsolated { () -> Void in self?.poll() }
             return event
         }) { monitors.append(m) }
-        // Holding the button down on the home screen starts editing it, like iOS. Any mouse or
-        // trackpad can do this; force click needs a Force Touch trackpad.
-        if let m = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp], handler: { [weak self] event in
-            MainActor.assumeIsolated { () -> NSEvent? in self?.trackHold(event) ?? event }
-        }) { monitors.append(m) }
         // The mouse's own Back button (button 4) goes back too.
         if let m = NSEvent.addLocalMonitorForEvents(matching: [.otherMouseDown], handler: { event in
             guard event.buttonNumber == 3, event.window is NotchWindow else { return event }
@@ -236,7 +231,6 @@ final class NotchController: ObservableObject {
     private func teardown() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
-        cancelHold()
         // A rebuild (screen or settings change) starts closed and unpinned; a pin left over
         // would make the new panel ignore hover until something closed it.
         pinned = false
@@ -310,80 +304,7 @@ final class NotchController: ObservableObject {
         setOpen(true)
     }
 
-    func forceClick() { startEditing() }
-
-    /// Starts editing the home screen, if one is showing that can be edited.
-    @discardableResult
-    func startEditing() -> Bool {
-        let model = AppModel.shared
-        guard isOpen, model.currentPage == "overview", !model.editingHome,
-              AppSettings.homeIsEditable(model.settings.panelStyle) else { return false }
-        NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { model.editingHome = true }
-        return true
-    }
-
-    // MARK: Long press
-
-    /// How long the button must be held still. iOS uses about half a second.
-    static let holdDuration: TimeInterval = 0.5
-    /// Points the pointer may wander while holding before it counts as a drag instead.
-    static let holdSlop: CGFloat = 5
-    private var holdTimer: Timer?
-    private var holdStart: NSPoint = .zero
-    private var holdFiredForPress = false
-
-    private func trackHold(_ event: NSEvent) -> NSEvent? {
-        switch event.type {
-        case .leftMouseDown:
-            cancelHold()
-            holdFiredForPress = false
-            let model = AppModel.shared
-            guard event.window is NotchWindow, isOpen, !model.editingHome, model.currentPage == "overview",
-                  AppSettings.homeIsEditable(model.settings.panelStyle) else { return event }
-            holdStart = NSEvent.mouseLocation
-            // Common modes, so it also fires while a control is tracking the press.
-            let t = Timer(timeInterval: Self.holdDuration, repeats: false) { [weak self] _ in
-                MainActor.assumeIsolated { self?.holdElapsed() }
-            }
-            RunLoop.main.add(t, forMode: .common)
-            holdTimer = t
-        case .leftMouseDragged:
-            if holdTimer != nil, Self.distance(NSEvent.mouseLocation, holdStart) > Self.holdSlop { cancelHold() }
-        case .leftMouseUp:
-            cancelHold()
-            if holdFiredForPress {
-                holdFiredForPress = false
-                // The press that started editing must not also click what was under it (say,
-                // Lock Screen): release it far outside every control instead.
-                return Self.releasedOffscreen(event) ?? event
-            }
-        default: break
-        }
-        return event
-    }
-
-    private func holdElapsed() {
-        holdTimer = nil
-        // Still held, and still where it started (a menu or a slider drag would have moved or let go).
-        guard NSEvent.pressedMouseButtons & 1 == 1,
-              Self.distance(NSEvent.mouseLocation, holdStart) <= Self.holdSlop else { return }
-        if startEditing() { holdFiredForPress = true }
-    }
-
-    private func cancelHold() {
-        holdTimer?.invalidate()
-        holdTimer = nil
-    }
-
-    private static func distance(_ a: NSPoint, _ b: NSPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
-
-    private static func releasedOffscreen(_ event: NSEvent) -> NSEvent? {
-        NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000),
-                           modifierFlags: event.modifierFlags, timestamp: event.timestamp,
-                           windowNumber: event.windowNumber, context: nil, eventNumber: event.eventNumber,
-                           clickCount: event.clickCount, pressure: 0)
-    }
+    func forceClick() { if isOpen { HoldToEdit.startEditing() } }
 
     private func poll() {
         guard let geometry, !pinned else { return updateTimer() }
