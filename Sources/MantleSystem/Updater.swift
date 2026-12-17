@@ -33,6 +33,14 @@ public enum UpdateError: LocalizedError {
 /// Finds, downloads, verifies and installs new Mantle releases from GitHub.
 public final class Updater: NSObject, @unchecked Sendable {
     public static let repo = "louischarlesgendron-pixel/mantle"
+
+    /// GitHub's "latest release" endpoint. Test copies (debug hooks on) may point it at a local
+    /// stand-in with MANTLE_UPDATE_URL, so the whole update can be tried without publishing.
+    static var latestURL: URL {
+        let env = ProcessInfo.processInfo.environment
+        if env["MANTLE_DEBUG_HOOKS"] == "1", let s = env["MANTLE_UPDATE_URL"], let u = URL(string: s) { return u }
+        return URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!
+    }
     public static let bundleID = "app.mantle.Mantle"
 
     private let session: URLSession
@@ -53,7 +61,7 @@ public final class Updater: NSObject, @unchecked Sendable {
     }
 
     public func checkLatest() async throws -> ReleaseInfo {
-        var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest")!)
+        var req = URLRequest(url: Self.latestURL)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("Mantle-Updater", forHTTPHeaderField: "User-Agent")
         let (data, response): (Data, URLResponse)
@@ -238,7 +246,13 @@ public final class Updater: NSObject, @unchecked Sendable {
         // The path is an argument ($1), never part of the script text.
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "sleep 1; /usr/bin/open \"$1\"", "sh", app.path]
+        if ProcessInfo.processInfo.environment["MANTLE_DEBUG_HOOKS"] == "1" {
+            // A test copy relaunches with its own environment (settings folder, hooks), never
+            // as a plain `open` that would start with the real settings.
+            p.arguments = ["-c", "sleep 1; exec \"$1/Contents/MacOS/Mantle\" --notch-anywhere", "sh", app.path]
+        } else {
+            p.arguments = ["-c", "sleep 1; /usr/bin/open \"$1\"", "sh", app.path]
+        }
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice

@@ -6,7 +6,7 @@ import MantleSystem
 /// Off unless the app is started with MANTLE_DEBUG_HOOKS=1. Commands arrive as distributed
 /// notifications named "app.mantle.debug" whose object is the command:
 ///   open | close | page:<name> | activity:<cpu|memory|gpu|energy> | pick:<RRGGBB>
-///   copycolor:<index>:<format> | style:<style> | update-check | dump
+///   copycolor:<index>:<format> | style:<style> | update-check | update-install | dump
 /// `dump` writes the app's state as JSON to $MANTLE_DEBUG_OUT.
 @MainActor
 enum DebugHooks {
@@ -134,6 +134,8 @@ enum DebugHooks {
         case "slowmo": if let f = parts.dropFirst().first.flatMap(Double.init) { OpenMotion.slowMotion = f }
         case "motion": if let m = parts.dropFirst().first.flatMap({ OpenMotion.variants[$0] }) { OpenMotion.current = m }
         case "update-check": model.checkForUpdates(userInitiated: true)
+        case "update-install":
+            if case .available(let release) = model.updateState { model.installUpdate(release) }
         case "dump": dump()
         default: break
         }
