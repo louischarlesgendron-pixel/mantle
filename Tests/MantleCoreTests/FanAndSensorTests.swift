@@ -168,3 +168,72 @@ final class AlertTests: XCTestCase {
         XCTAssertFalse(e.feed(rule, value: .nan, at: t0))
     }
 }
+
+final class FanModeTests: XCTestCase {
+    private let fan0 = FanInfo(index: 0, currentRPM: 0, minRPM: 2000, maxRPM: 8000)
+    private let fan1 = FanInfo(index: 1, currentRPM: 0, minRPM: 1000, maxRPM: 5000)
+
+    func testManualTargetsPerFanInRpmOrPercent() {
+        let mode = FanMode.manual([0: .rpm(3500), 1: .percent(50)])
+        let t = FanPlanner.targets(mode: mode, fans: [fan0, fan1], hottestCelsius: 50)
+        XCTAssertEqual(t, [0: 3500, 1: 3000])
+    }
+
+    func testManualFanLeftAutomaticIsNotForced() {
+        let t = FanPlanner.targets(mode: .manual([0: .automatic, 1: .rpm(99_999)]), fans: [fan0, fan1], hottestCelsius: 50)
+        XCTAssertEqual(t, [1: 5000])  // clamped to the fan's max, fan 0 left to macOS
+        XCTAssertNil(FanPlanner.targets(mode: .manual([0: .automatic]), fans: [fan0, fan1], hottestCelsius: 50))
+    }
+
+    func testCoolCurveRestsAtIdle() {
+        // Cool used to force 20% at idle, so the fans never stopped.
+        XCTAssertNil(FanPlanner.targets(mode: .curve(.cool), fans: [fan0], hottestCelsius: 45))
+        XCTAssertNotNil(FanPlanner.targets(mode: .curve(.cool), fans: [fan0], hottestCelsius: 65))
+        XCTAssertGreaterThan(FanCurve.cool.percent(at: 65), FanCurve.balanced.percent(at: 65))
+    }
+
+    func testProfilesAndNames() {
+        XCTAssertEqual(FanMode.automatic.profile, .automatic)
+        XCTAssertEqual(FanMode.curve(.cool).profile, .cool)
+        XCTAssertEqual(FanMode.fullSpeed.profile, .max)
+        XCTAssertEqual(FanMode.fixed(percent: 40).profile, .manual)
+        XCTAssertEqual(FanMode.manual([0: .rpm(3000)]).name, "Manual")
+        XCTAssertEqual(FanMode.fixed(percent: 40).manualTargets(for: [fan0]), [0: .percent(40)])
+    }
+
+    func testManualModeSurvivesSaveAndLoad() {
+        var s = AppSettings()
+        s.fanMode = .manual([0: .rpm(3200), 1: .automatic])
+        s.fanUnit = .percent
+        let back = AppSettings.decode(s.encoded())
+        XCTAssertEqual(back.fanMode, s.fanMode)
+        XCTAssertEqual(back.fanUnit, .percent)
+    }
+
+    func testSmootherRisesFastFallsSlow() {
+        var sm = TemperatureSmoother(rise: 0.5, fall: 0.1)
+        XCTAssertEqual(sm.add(50), 50)
+        XCTAssertEqual(sm.add(90), 70)
+        XCTAssertEqual(sm.add(nil), 70)
+        XCTAssertEqual(sm.add(40)!, 67, accuracy: 1e-9)
+    }
+
+    func testHelperOnlyTrustsAValidTeam() {
+        XCTAssertNil(FanHelperAccess.requirement(teamID: nil))
+        XCTAssertNil(FanHelperAccess.requirement(teamID: "ABC\" or true"))
+        XCTAssertNil(FanHelperAccess.requirement(teamID: "abcde12345"))
+        let r = FanHelperAccess.requirement(teamID: "AB12CD34EF")
+        XCTAssertEqual(r, "identifier \"app.mantle.Mantle\" and anchor apple generic and certificate leaf[subject.OU] = \"AB12CD34EF\"")
+    }
+}
+
+final class FanSteadySpeedTests: XCTestCase {
+    func testOnlyForcedSpeedsAreHeld() {
+        XCTAssertTrue(FanMode.fixed(percent: 30).holdsSteadySpeed)
+        XCTAssertTrue(FanMode.manual([0: .rpm(3000)]).holdsSteadySpeed)
+        XCTAssertFalse(FanMode.manual([0: .automatic]).holdsSteadySpeed)
+        XCTAssertFalse(FanMode.manual([:]).holdsSteadySpeed)
+        XCTAssertFalse(FanMode.automatic.holdsSteadySpeed)
+        XCTAssertFalse(FanMode.curve(.quiet).holdsSteadySpeed)
+    }
+}

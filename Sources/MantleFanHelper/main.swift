@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import MantleCore
 import MantleSystem
 
@@ -21,7 +22,27 @@ final class FanHelper: NSObject, FanHelperProtocol, NSXPCListenerDelegate {
         smc = try? SMCClient()
     }
 
+    /// Only Mantle signed by the same team as this helper may connect (see FanHelperAccess).
+    private let callerRequirement: String? = FanHelperAccess.requirement(teamID: FanHelper.ownTeamID())
+
+    private static func ownTeamID() -> String? {
+        var code: SecCode?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return nil }
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return nil }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info)
+                == errSecSuccess, let dict = info as? [String: Any] else { return nil }
+        return dict[kSecCodeInfoTeamIdentifier as String] as? String
+    }
+
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection c: NSXPCConnection) -> Bool {
+        guard let requirement = callerRequirement else {
+            NSLog("mantle-fanhelper: refusing connection: helper is not signed with a developer team")
+            return false
+        }
+        // The system checks every message against this and drops callers that don't match.
+        c.setCodeSigningRequirement(requirement)
         c.exportedInterface = NSXPCInterface(with: FanHelperProtocol.self)
         c.exportedObject = self
         c.resume()
@@ -58,6 +79,12 @@ final class FanHelper: NSObject, FanHelperProtocol, NSXPCListenerDelegate {
                 self.manual = false
                 reply(String(describing: error))
             }
+        }
+    }
+
+    func setFanAutomatic(index: Int, reply: @escaping (String?) -> Void) {
+        queue.async {
+            do { try self.smc?.setFanAutomatic(index); reply(nil) } catch { reply(String(describing: error)) }
         }
     }
 

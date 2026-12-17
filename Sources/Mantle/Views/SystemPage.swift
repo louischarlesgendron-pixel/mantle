@@ -137,7 +137,6 @@ struct SystemPage: View {
 struct FansPage: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
-    @State private var fixedPercent: Double = 50
 
     var body: some View {
         VStack(spacing: theme.cardSpacing) {
@@ -145,6 +144,25 @@ struct FansPage: View {
                 Card("Sensors unavailable", symbol: "exclamationmark.triangle") {
                     Text("Mantle couldn't open the SMC on this Mac, so temperatures and fans can't be read.")
                         .foregroundStyle(.secondary)
+                }
+            }
+
+            Card("Fan Control", symbol: "slider.horizontal.3", trailing: AnyView(FanUnitToggle())) {
+                FanProfilePicker()
+            }
+
+            Card("Fans", symbol: "fan") {
+                if model.fans.isEmpty {
+                    Text(model.smcAvailable ? "No fans found." : "—").foregroundStyle(.secondary)
+                }
+                ForEach(model.fans) { fan in
+                    FanRow(fan: fan)
+                    if fan.index != model.fans.last?.index { Divider().opacity(0.4) }
+                }
+                if model.settings.fanMode.profile == .manual {
+                    Text("Mantle hands every fan back to macOS if it quits, stops responding, or a sensor reaches 98 °C.")
+                        .font(theme.font(0.75)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
@@ -164,77 +182,6 @@ struct FansPage: View {
                     .font(theme.font(0.95))
                 }
             }
-
-            Card("Fans", symbol: "fan") {
-                if model.fans.isEmpty {
-                    Text(model.smcAvailable ? "No fans found." : "—").foregroundStyle(.secondary)
-                }
-                ForEach(model.fans) { fan in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("Fan \(fan.index + 1)")
-                            if fan.isManual {
-                                Text("Manual").font(theme.font(0.75, weight: .semibold))
-                                    .padding(.horizontal, 6).padding(.vertical, 1)
-                                    .background(theme.accentColor.opacity(0.2), in: Capsule())
-                            }
-                            Spacer()
-                            Text("\(Int(fan.currentRPM)) rpm").monospacedDigit()
-                        }
-                        UsageBar(fraction: fan.fraction)
-                    }
-                }
-            }
-
-            Card("Fan Control", symbol: "slider.horizontal.3") {
-                Picker("Mode", selection: modeBinding) {
-                    Text("Automatic").tag(0)
-                    Text("Fixed").tag(1)
-                    Text("Quiet curve").tag(2)
-                    Text("Balanced curve").tag(3)
-                    Text("Cool curve").tag(4)
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-
-                if case .fixed(let p) = model.settings.fanMode {
-                    HStack {
-                        Slider(value: Binding(get: { p }, set: { model.settings.fanMode = .fixed(percent: $0.rounded()) }),
-                               in: 0...100)
-                        Text("\(Int(p))%").monospacedDigit().frame(width: 40, alignment: .trailing)
-                    }
-                }
-                if model.fanHelperVersion == nil {
-                    Text("Changing fan speed needs the fan helper. See Settings > Fans.")
-                        .font(theme.font(0.85)).foregroundStyle(.secondary)
-                }
-                if let err = model.fanError {
-                    Text(err).font(theme.font(0.85)).foregroundStyle(.red)
-                }
-            }
         }
-    }
-
-    private var modeBinding: Binding<Int> {
-        Binding(
-            get: {
-                switch model.settings.fanMode {
-                case .automatic: return 0
-                case .fixed: return 1
-                case .curve(let c) where c == .quiet: return 2
-                case .curve(let c) where c == .cool: return 4
-                case .curve: return 3
-                }
-            },
-            set: { tag in
-                switch tag {
-                case 1: model.settings.fanMode = .fixed(percent: fixedPercent)
-                case 2: model.settings.fanMode = .curve(.quiet)
-                case 3: model.settings.fanMode = .curve(.balanced)
-                case 4: model.settings.fanMode = .curve(.cool)
-                default: model.settings.fanMode = .automatic
-                }
-            }
-        )
     }
 }

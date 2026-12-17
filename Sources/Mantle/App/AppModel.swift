@@ -92,6 +92,10 @@ final class AppModel: ObservableObject {
     private var lastCopyDate: Date?
     private var lastExternalPID: pid_t?
     private var lastFanTargets: [Int: Double]?
+    /// Smoothed hottest-CPU reading that fan curves follow, so a one-sample spike doesn't rev the fans.
+    private var hotSmoother = TemperatureSmoother()
+    /// The installed helper is older than this app expects (re-run the install script).
+    var fanHelperOutdated: Bool { fanHelperVersion.map { $0 != FanHelperInfo.version } ?? false }
     private var saveClipboardTask: Task<Void, Never>?
     private var saveNotesTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
@@ -239,7 +243,7 @@ final class AppModel: ObservableObject {
         n.alertsWatchTemperature = n.alertsOn && settings.alertRules.contains { $0.metric == .temperature && $0.enabled }
         if case .curve = settings.fanMode { n.fanCurve = true }
         // Keep reading the fans until a saved fixed speed is actually in force.
-        if case .fixed = settings.fanMode, lastFanTargets == nil, fanHelperVersion != nil { n.fanCurve = true }
+        if settings.fanMode.holdsSteadySpeed, lastFanTargets == nil, fanHelperVersion != nil { n.fanCurve = true }
         n.watchingProcesses = processWatchers > 0 && panelVisible
         return n
     }
@@ -317,12 +321,15 @@ final class AppModel: ObservableObject {
                     self.set(\.smcAvailable, client != nil)
                     self.set(\.temperatures, temps)
                     self.set(\.fans, fans)
+                    self.hotSmoother.add(self.hottestCPU)
                     self.evaluateAlerts()
                     switch self.settings.fanMode {
                     case .curve: self.applyFanMode()
                     // A fixed speed that isn't in force yet (launch, a failed try, fans read late).
-                    case .fixed where self.lastFanTargets == nil: self.applyFanMode(force: true)
-                    default: break
+                    default:
+                        if self.settings.fanMode.holdsSteadySpeed, self.lastFanTargets == nil {
+                            self.applyFanMode(force: true)
+                        }
                     }
                 }
             }
@@ -598,7 +605,8 @@ final class AppModel: ObservableObject {
             if lastFanTargets != nil { fanClient.apply(targets: nil) { _ in } ; lastFanTargets = nil }
             return
         }
-        let targets = FanPlanner.targets(mode: settings.fanMode, fans: fans, hottestCelsius: hottestCPU)
+        let targets = FanPlanner.targets(mode: settings.fanMode, fans: fans,
+                                         hottestCelsius: hotSmoother.value ?? hottestCPU)
         // Fans not read yet: nothing to aim at. Try again on the next sample.
         if let targets, targets.isEmpty { return }
         // Skip tiny changes so the helper isn't hammered every two seconds.
@@ -612,7 +620,9 @@ final class AppModel: ObservableObject {
             return
         }
         lastFanTargets = targets
-        fanClient.apply(targets: targets) { [weak self] error in
+        // Fans this mode doesn't force go back to macOS one by one (manual mode, per fan).
+        let leftToMacOS = targets.map { t in fans.map(\.index).filter { t[$0] == nil } } ?? []
+        fanClient.apply(targets: targets, automatic: leftToMacOS) { [weak self] error in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { () -> Void in
                     self?.fanError = error
