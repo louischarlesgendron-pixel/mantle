@@ -75,13 +75,21 @@ struct NotchRootView: View {
             .animation(open ? .spring(response: t.contentResponse, dampingFraction: t.contentDamping).delay(t.contentDelay)
                             : .easeIn(duration: 0.2 * OpenMotion.slowMotion), value: open)
             .frame(width: full.width, height: full.height, alignment: .top)
-            .background { glassBackground(shape, theme) }
+            .background {
+                ZStack(alignment: .top) {
+                    glassBackground(shape, theme)
+                    notchInk(open: open, t: t)
+                }
+            }
             .clipShape(shape)
             .overlay {
                 // A lit rim traces the moving edge, so the growth reads even on clear glass.
+                // It waits for the ink to clear: a white outline around black looked pasted on.
                 if native {
                     shape.stroke(LinearGradient(colors: [.white.opacity(0.10), .white.opacity(0.42), .white.opacity(0.18)],
                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                        .opacity(open || NotchBlend.current != .ink ? 1 : 0)
+                        .animation(inkAnimation(open: open, t: t), value: open)
                 }
             }
             .animation(open ? .spring(response: t.shapeResponse, dampingFraction: t.shapeDamping)
@@ -95,6 +103,37 @@ struct NotchRootView: View {
             .animation(open ? .easeOut(duration: 0.06)
                             : .easeIn(duration: 0.12 * OpenMotion.slowMotion).delay(t.closeResponse * 0.62), value: open)
             .allowsHitTesting(open)
+    }
+
+    /// Black brought into the glass where it meets the camera notch, so the two read as one
+    /// material instead of a hard black cut-out sitting in clear glass (the notch itself can't
+    /// be hidden or recolored). Two parts, both drawn under the contents:
+    ///  - the feather: a blurred, notch-shaped black glow that dissolves into the glass below
+    ///    the notch and stays while the panel is open;
+    ///  - the ink: the whole shape starts solid black, as if the notch itself were stretching,
+    ///    and clears to glass as the panel lands. Closing darkens it back into the notch.
+    /// Only opacity animates; the blurred layer is drawn once.
+    @ViewBuilder
+    private func notchInk(open: Bool, t: OpenMotion) -> some View {
+        let blend = NotchBlend.current
+        if blend != .none {
+            ZStack(alignment: .top) {
+                NotchFeather(notch: notchSize, reach: NotchBlend.featherReach, strength: NotchBlend.featherStrength)
+                if blend == .ink {
+                    Color.black
+                        .opacity(open ? 0 : 1)
+                        .animation(inkAnimation(open: open, t: t), value: open)
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    /// Opening: hold the black while the shape leaves the notch, then clear it as it lands.
+    /// Closing: darken quickly, so the panel is black again before it slips into the notch.
+    private func inkAnimation(open: Bool, t: OpenMotion) -> Animation {
+        open ? .easeOut(duration: t.inkFade).delay(t.inkDelay)
+             : .easeIn(duration: t.inkReturn)
     }
 
     @ViewBuilder
@@ -160,6 +199,9 @@ struct OpenMotion {
     var contentScale = 0.97, contentBlur = 3.0
     /// Closing plays the opening backwards: the panel pulls up, then in, into the notch.
     var closeResponse = 0.42
+    /// The notch's black: how long it holds while opening, how long it takes to clear into
+    /// glass, and how fast it comes back on close (see `NotchBlend`).
+    var inkDelay = 0.1, inkFade = 0.34, inkReturn = 0.2
 
     nonisolated(unsafe) static var current = OpenMotion()
     /// Checks record the opening slowed down to see every step (1 = real speed).
@@ -171,6 +213,7 @@ struct OpenMotion {
         guard f != 1 else { return self }
         var m = self
         m.shapeResponse *= f; m.contentResponse *= f; m.contentDelay *= f; m.closeResponse *= f
+        m.inkDelay *= f; m.inkFade *= f; m.inkReturn *= f
         return m
     }
 
@@ -224,5 +267,45 @@ private struct NativeTextLevels: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+
+/// How the glass panel meets the black camera notch. `feather` ships (Louis's pick); the others stay for
+/// side-by-side checks (debug hook "blend:<none|feather|ink>").
+enum NotchBlend: String {
+    /// Clear glass right up to the notch's hard edge (the old look).
+    case none
+    /// A soft black glow under the notch, fading into the glass.
+    case feather
+    /// The feather, plus the panel grows out of the notch black and clears to glass.
+    case ink
+
+    nonisolated(unsafe) static var current = NotchBlend.feather
+    /// How far below and beside the notch the black dissolves, in points, and how dark it starts.
+    nonisolated(unsafe) static var featherReach: CGFloat = 26
+    nonisolated(unsafe) static var featherStrength: Double = 0.9
+}
+
+/// A blurred copy of the notch's outline, centred under the real one. The core sits behind
+/// the hardware notch; what shows is the falloff, which takes the notch's own shape (flat top,
+/// rounded bottom) instead of a generic ellipse.
+struct NotchFeather: View {
+    let notch: CGSize
+    let reach: CGFloat
+    let strength: Double
+
+    var body: some View {
+        // Taller than the notch so the blur has dark to spread past its bottom edge.
+        UnevenRoundedRectangle(bottomLeadingRadius: notch.height * 0.6,
+                               bottomTrailingRadius: notch.height * 0.6, style: .continuous)
+            .fill(Color.black.opacity(strength))
+            .frame(width: notch.width + reach * 0.5, height: notch.height + reach * 0.35)
+            .blur(radius: reach * 0.55)
+            // Room for the blur to spread without being cut at a frame edge.
+            .padding(reach)
+            .padding(.top, -reach)
+            .frame(maxWidth: .infinity, alignment: .top)
+            .drawingGroup()
     }
 }

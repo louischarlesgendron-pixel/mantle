@@ -156,6 +156,7 @@ enum DebugHooks {
             }
         case "emptypanel": OpenMotion.emptyPanel = parts.dropFirst().first == "on"
         case "slowmo": if let f = parts.dropFirst().first.flatMap(Double.init) { OpenMotion.slowMotion = f }
+        case "blend": if let b = parts.dropFirst().first.flatMap({ NotchBlend(rawValue: String($0)) }) { NotchBlend.current = b }
         case "motion": if let m = parts.dropFirst().first.flatMap({ OpenMotion.variants[$0] }) { OpenMotion.current = m }
         case "update-check": model.checkForUpdates(userInitiated: true)
         case "update-install":
