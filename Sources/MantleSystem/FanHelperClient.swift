@@ -19,6 +19,21 @@ public enum FanHelperInfo {
     public static var isInstalled: Bool { FileManager.default.fileExists(atPath: installedPath) }
 }
 
+/// What the app can tell about the helper right now.
+public enum FanHelperStatus: Equatable, Sendable {
+    /// No helper file on disk.
+    case notInstalled
+    /// The file is there but the connection failed: usually the helper is refusing this copy
+    /// of Mantle (it changed since the helper was installed), or it isn't running.
+    case installedButRefusing
+    case running(version: String)
+
+    public var version: String? {
+        if case .running(let v) = self { return v }
+        return nil
+    }
+}
+
 /// App side of the helper connection. Sends a heartbeat every few seconds while fans
 /// are in manual mode; if the app dies, the helper stops hearing it and resets the fans.
 public final class FanHelperClient {
@@ -51,6 +66,19 @@ public final class FanHelperClient {
     public func checkVersion(_ done: @escaping (String?) -> Void) {
         guard FanHelperInfo.isInstalled, let p = proxy(onError: { _ in done(nil) }) else { return done(nil) }
         p.version { done($0) }
+    }
+
+    /// Like `checkVersion`, but says why there's no answer.
+    public func checkStatus(_ done: @escaping (FanHelperStatus) -> Void) {
+        guard FanHelperInfo.isInstalled else { return done(.notInstalled) }
+        let lock = NSLock()
+        var finished = false
+        let once: (FanHelperStatus) -> Void = { status in
+            lock.lock(); let first = !finished; finished = true; lock.unlock()
+            if first { done(status) }
+        }
+        guard let p = proxy(onError: { _ in once(.installedButRefusing) }) else { return once(.installedButRefusing) }
+        p.version { once(.running(version: $0)) }
     }
 
     /// `automatic` lists fans to hand back to macOS while the others in `targets` are forced.

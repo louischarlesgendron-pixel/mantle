@@ -49,14 +49,31 @@ struct FanHelperNotice: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
 
+    private var noticeMessage: (text: String, symbol: String, tint: Color)? {
+        switch model.fanHelperStatus {
+        case .notInstalled:
+            return ("Changing fan speed needs the fan helper. Install it in Settings > Fans.", "lock", .secondary)
+        case .installedButRefusing:
+            return ("The fan helper needs your OK again for this copy of Mantle.", "lock.trianglebadge.exclamationmark", .orange)
+        case .running:
+            return model.fanHelperOutdated
+                ? ("The fan helper is out of date. Update it in Settings > Fans.", "arrow.triangle.2.circlepath", .orange)
+                : nil
+        }
+    }
+
     var body: some View {
-        if model.fanHelperVersion == nil {
-            Label("Changing fan speed needs the fan helper. See Settings > Fans.", systemImage: "lock")
-                .font(theme.font(0.82)).foregroundStyle(.secondary)
-        } else if model.fanHelperOutdated {
-            Label("Update the fan helper: run sudo ./scripts/install-fan-helper.sh again.",
-                  systemImage: "arrow.triangle.2.circlepath")
-                .font(theme.font(0.82)).foregroundStyle(.orange)
+        if let message = noticeMessage {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Label(message.text, systemImage: message.symbol)
+                    .font(theme.font(0.82)).foregroundStyle(message.tint)
+                Spacer(minLength: 4)
+                Button("Open Settings") {
+                    SettingsTab.shared.selected = "fans"
+                    SettingsWindowController.shared.show()
+                }
+                .controlSize(.small)
+            }
         }
         if let err = model.fanError {
             Text(err).font(theme.font(0.82)).foregroundStyle(.red)

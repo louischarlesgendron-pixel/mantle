@@ -62,6 +62,7 @@ if [[ -z "$IDENTITY" ]]; then
 else
   echo "==> Signing with: $IDENTITY"
 fi
+cp scripts/install-fan-helper.sh "$APP/Contents/Resources/"
 if [[ "$IDENTITY" == *"Developer ID Application"* ]]; then
   # Hardened runtime + secure timestamp: required for notarization.
   codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP/Contents/Helpers/app.mantle.fanhelper"

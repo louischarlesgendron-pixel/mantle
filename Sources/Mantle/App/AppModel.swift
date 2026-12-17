@@ -41,6 +41,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var fans: [FanInfo] = []
     @Published private(set) var smcAvailable = true
     @Published private(set) var fanHelperVersion: String?
+    @Published private(set) var fanHelperStatus: FanHelperStatus = .notInstalled
+    /// True while the password prompt or the install/uninstall is running.
+    @Published private(set) var fanHelperBusy = false
+    @Published private(set) var fanHelperInstallError: String?
     @Published private(set) var fanError: String?
 
     // Updates (logic in AppModel+Updates.swift; stored properties can't live in an extension).
@@ -604,16 +608,42 @@ final class AppModel: ObservableObject {
     // MARK: Fans
 
     func refreshFanHelper() {
-        fanClient.checkVersion { [weak self] version in
+        fanClient.checkStatus { [weak self] status in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { () -> Void in
                     guard let self else { return }
                     let wasUnknown = self.fanHelperVersion == nil
+                    let version = status.version
+                    self.fanHelperStatus = status
                     self.fanHelperVersion = version
                     // A saved fixed speed or curve is applied once the helper answers (at launch,
                     // or after it's installed), not only when the setting next changes.
                     if wasUnknown, version != nil { self.applyFanMode(force: true) }
                 }
+            }
+        }
+    }
+
+    /// Installs, updates or reconnects the helper (one password prompt), then checks it again.
+    func installFanHelper() { runFanHelperInstaller { FanHelperInstaller.install(done: $0) } }
+
+    func uninstallFanHelper() {
+        // Hand the fans back before the helper goes away.
+        fanClient.apply(targets: nil) { _ in }
+        lastFanTargets = nil
+        runFanHelperInstaller { FanHelperInstaller.uninstall(done: $0) }
+    }
+
+    private func runFanHelperInstaller(_ start: (@escaping @Sendable (FanHelperInstallResult) -> Void) -> Void) {
+        guard !fanHelperBusy else { return }
+        fanHelperBusy = true
+        fanHelperInstallError = nil
+        start { [weak self] result in
+            MainActor.assumeIsolated { () -> Void in
+                guard let self else { return }
+                self.fanHelperBusy = false
+                if case .failed(let message) = result { self.fanHelperInstallError = message }
+                self.refreshFanHelper()
             }
         }
     }

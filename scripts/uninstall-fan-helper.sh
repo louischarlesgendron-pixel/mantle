@@ -7,5 +7,6 @@ if [[ $EUID -ne 0 ]]; then
   exit 1
 fi
 launchctl bootout "system/$LABEL" 2>/dev/null || true
-rm -f "/Library/LaunchDaemons/$LABEL.plist" "/Library/PrivilegedHelperTools/$LABEL"
+rm -f "/Library/LaunchDaemons/$LABEL.plist" "/Library/PrivilegedHelperTools/$LABEL" "/Library/Application Support/Mantle/fanhelper-requirement.txt"
+rmdir "/Library/Application Support/Mantle" 2>/dev/null || true
 echo "Fan helper removed. Fans are back under macOS control."

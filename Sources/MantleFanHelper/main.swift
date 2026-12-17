@@ -22,8 +22,51 @@ final class FanHelper: NSObject, FanHelperProtocol, NSXPCListenerDelegate {
         smc = try? SMCClient()
     }
 
-    /// Only Mantle signed by the same team as this helper may connect (see FanHelperAccess).
-    private let callerRequirement: String? = FanHelperAccess.requirement(teamID: FanHelper.ownTeamID())
+    /// Who may connect. With a team ID: Mantle signed by that same team (FanHelperAccess).
+    /// Without one (ad-hoc copies): only the requirement the root installer wrote to
+    /// FanHelperTrustFile.path, and only if that file and its directory are root-owned and
+    /// not writable by anyone else. Otherwise nobody.
+    private let callerRequirement: String? = FanHelper.loadCallerRequirement()
+
+    private static func loadCallerRequirement() -> String? {
+        if let team = ownTeamID() {
+            return FanHelperAccess.requirement(teamID: team)
+        }
+        return requirementFromTrustFile()
+    }
+
+    private static func stat(of st: Darwin.stat, directory: Bool) -> FanHelperTrustFile.Stat {
+        let type = st.st_mode & S_IFMT
+        return FanHelperTrustFile.Stat(ownerUID: UInt32(st.st_uid), mode: UInt16(st.st_mode & 0o7777),
+                                       isRegularFile: type == (directory ? S_IFDIR : S_IFREG))
+    }
+
+    private static func requirementFromTrustFile() -> String? {
+        // The directory is checked with lstat, so a symlink in its place is refused.
+        var dirStat = Darwin.stat()
+        guard lstat(FanHelperTrustFile.directory, &dirStat) == 0 else { return nil }
+        // Open without following a symlink, then check the file we actually hold (fstat),
+        // so it can't be swapped between the check and the read.
+        let fd = open(FanHelperTrustFile.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var fileStat = Darwin.stat()
+        guard fstat(fd, &fileStat) == 0, fileStat.st_size >= 0,
+              fileStat.st_size <= off_t(FanHelperTrustFile.maxBytes) else { return nil }
+        var buffer = [UInt8](repeating: 0, count: FanHelperTrustFile.maxBytes + 1)
+        let n = read(fd, &buffer, buffer.count)
+        guard n > 0, n <= FanHelperTrustFile.maxBytes,
+              let text = String(bytes: buffer[0..<n], encoding: .utf8) else { return nil }
+        guard let requirement = FanHelperTrustFile.trustedRequirement(
+            file: stat(of: fileStat, directory: false),
+            directory: stat(of: dirStat, directory: true),
+            contents: text) else { return nil }
+        // It must also be a requirement the system can parse.
+        var parsed: SecRequirement?
+        guard SecRequirementCreateWithString(requirement as CFString, [], &parsed) == errSecSuccess,
+              parsed != nil else { return nil }
+        return requirement
+    }
 
     private static func ownTeamID() -> String? {
         var code: SecCode?
@@ -38,7 +81,7 @@ final class FanHelper: NSObject, FanHelperProtocol, NSXPCListenerDelegate {
 
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection c: NSXPCConnection) -> Bool {
         guard let requirement = callerRequirement else {
-            NSLog("mantle-fanhelper: refusing connection: helper is not signed with a developer team")
+            NSLog("mantle-fanhelper: refusing connection: no team ID and no trusted requirement file")
             return false
         }
         // The system checks every message against this and drops callers that don't match.

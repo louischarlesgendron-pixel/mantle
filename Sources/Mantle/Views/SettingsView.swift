@@ -647,24 +647,7 @@ private struct FanSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Fan Helper") {
-                HStack {
-                    Image(systemName: model.fanHelperVersion == nil ? "xmark.circle" : "checkmark.circle.fill")
-                        .foregroundStyle(model.fanHelperVersion == nil ? .red : .green)
-                    Text(model.fanHelperVersion == nil ? "Not installed or not running" : "Installed and running")
-                    Spacer()
-                    Button("Check Again") { model.refreshFanHelper() }
-                }
-                Text("""
-                Reading temperatures and fan speeds needs nothing extra. Changing fan speed needs a small \
-                helper that runs as root. Install it once from Terminal, inside the Mantle folder:
-
-                    sudo ./scripts/install-fan-helper.sh
-
-                The helper only accepts speeds inside each fan's own limits. It hands control back to macOS \
-                if Mantle quits or stops responding, if a sensor reaches 98 °C, or if temperatures can't be read.
-                """)
-                .font(.callout)
-                .textSelection(.enabled)
+                FanHelperCard()
             }
             Section("Safety") {
                 Text("Fan control on M5 and newer chips is untested. If fans ever behave oddly, choose Automatic or run `sudo ./scripts/uninstall-fan-helper.sh`.")
@@ -674,6 +657,83 @@ private struct FanSettings: View {
         .formStyle(.grouped)
         // Read fans live while this pane is on screen (counts like an open panel).
         .background(WindowVisibilityReader { model.panelAppeared($0) })
+    }
+}
+
+/// Install, update, reconnect and remove the root fan helper, with the system password prompt.
+private struct FanHelperCard: View {
+    @EnvironmentObject private var model: AppModel
+
+    private var running: Bool { model.fanHelperStatus.version != nil }
+
+    var body: some View {
+        HStack {
+            Image(systemName: icon.symbol).foregroundStyle(icon.tint)
+            Text(title)
+            Spacer()
+            if model.fanHelperBusy { ProgressView().controlSize(.small) }
+            Button("Check Again") { model.refreshFanHelper() }.disabled(model.fanHelperBusy)
+        }
+        if let line = explanation {
+            Text(line).font(.callout).foregroundStyle(.secondary)
+        }
+        if let err = model.fanHelperInstallError {
+            Text(err).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+        }
+        HStack {
+            switch model.fanHelperStatus {
+            case .notInstalled:
+                Button("Install Fan Helper…") { model.installFanHelper() }
+            case .installedButRefusing:
+                Button("Reconnect Fan Helper…") { model.installFanHelper() }
+            case .running:
+                if model.fanHelperOutdated { Button("Update Fan Helper…") { model.installFanHelper() } }
+            }
+            if model.fanHelperStatus != .notInstalled {
+                Button("Uninstall…") { model.uninstallFanHelper() }
+                    .controlSize(.small)
+            }
+        }
+        .disabled(model.fanHelperBusy)
+        Text("""
+        Reading temperatures and fan speeds needs nothing extra. Changing fan speed needs a small \
+        helper that runs as root. It asks for your password once. It only accepts speeds inside each \
+        fan's own limits, and hands control back to macOS if Mantle quits or stops responding, if a \
+        sensor reaches 98 °C, or if temperatures can't be read.
+        """)
+        .font(.callout)
+        if model.fanHelperStatus == .notInstalled {
+            Text("Or from Terminal: sudo ./scripts/install-fan-helper.sh")
+                .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+        }
+    }
+
+    private var icon: (symbol: String, tint: Color) {
+        switch model.fanHelperStatus {
+        case .notInstalled: return ("xmark.circle", .red)
+        case .installedButRefusing: return ("exclamationmark.triangle.fill", .orange)
+        case .running: return (model.fanHelperOutdated ? "arrow.triangle.2.circlepath" : "checkmark.circle.fill",
+                               model.fanHelperOutdated ? .orange : .green)
+        }
+    }
+
+    private var title: String {
+        switch model.fanHelperStatus {
+        case .notInstalled: return "Not installed"
+        case .installedButRefusing: return "Installed, but not connected to this Mantle"
+        case .running: return model.fanHelperOutdated ? "Installed, needs an update" : "Installed and running"
+        }
+    }
+
+    private var explanation: String? {
+        switch model.fanHelperStatus {
+        case .installedButRefusing:
+            return "This copy of Mantle changed since the helper was installed, so it needs your OK again."
+        case .running where model.fanHelperOutdated:
+            return "A newer helper comes with this version of Mantle."
+        default:
+            return nil
+        }
     }
 }
 
