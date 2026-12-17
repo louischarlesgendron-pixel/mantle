@@ -71,6 +71,11 @@ enum DebugHooks {
                 view.cacheDisplay(in: view.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: parts[1]))
             }
+        case "snippet-add": if parts.count > 1 { model.mutateSnippets { $0.add(title: parts.count > 2 ? parts[1] : "", text: parts.last!) } }
+        case "snippet-copy": if let i = parts.dropFirst().first.flatMap(Int.init), model.snippets.items.indices.contains(i) { model.copySnippet(model.snippets.items[i]) }
+        case "snippet-remove": if let i = parts.dropFirst().first.flatMap(Int.init), model.snippets.items.indices.contains(i) { let id = model.snippets.items[i].id; model.mutateSnippets { $0.remove(id) } }
+        case "shelf-add": if parts.count > 1 { model.addToShelf([URL(fileURLWithPath: parts[1])]) }
+        case "shelf-clear": model.mutateShelf { $0.clear() }
         case "dump": dump()
         default: break
         }
@@ -101,6 +106,8 @@ enum DebugHooks {
             "editing": model.editingHome,
             "settingsFrame": SettingsWindowController.shared.window.map { NSStringFromRect($0.frame) } ?? "",
             "timerActive": model.countdown.isActive,
+            "snippets": model.snippets.items.map(\.label),
+            "shelf": model.shelf.items.map(\.name),
             "timerRemaining": model.countdown.remaining().map { Int($0.rounded()) } ?? -1,
             "volume": model.volume ?? -1,
             "outputs": model.outputs.map(\.name),
