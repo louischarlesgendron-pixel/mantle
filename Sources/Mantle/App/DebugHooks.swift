@@ -139,6 +139,7 @@ enum DebugHooks {
                 if v.count >= 1 { LightLook.frosted = v[0] != 0 }
                 if v.count >= 2 { LightLook.whiteTint = v[1] }
                 if v.count >= 3 { LightLook.rim = v[2] }
+                if v.count >= 5 { LightLook.featherReach = v[3]; LightLook.featherStrength = v[4] }
                 NotchController.shared.close()
             }
         case "panel-frame":

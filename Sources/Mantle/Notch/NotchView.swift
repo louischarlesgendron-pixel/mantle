@@ -137,7 +137,10 @@ struct NotchRootView: View {
         let blend = NotchBlend.current
         if blend != .none {
             ZStack(alignment: .top) {
-                NotchFeather(notch: notchSize, reach: NotchBlend.featherReach, strength: NotchBlend.featherStrength)
+                // On light frosted glass the full black glow read as a smudge: keep it short and faint.
+                NotchFeather(notch: notchSize,
+                             reach: frostedLight ? LightLook.featherReach : NotchBlend.featherReach,
+                             strength: frostedLight ? LightLook.featherStrength : NotchBlend.featherStrength)
                 if blend == .ink {
                     Color.black
                         .opacity(open ? 0 : 1)
@@ -207,14 +210,18 @@ struct NotchRootView: View {
 }
 
 /// Glass List's light mode (dark mode is the native look and doesn't read these).
-/// Debug hook "light-look:<frosted 0|1>,<whiteTint>,<rim>" compares variants live.
+/// Debug hook "light-look:<frosted 0|1>,<whiteTint>,<rim>[,<featherReach>,<featherStrength>]" compares variants live.
 enum LightLook {
     /// On: light frosted glass with dark text. Off: the old white-text look on grey glass.
     nonisolated(unsafe) static var frosted = true
-    /// White washed over the light glass; higher is whiter and hides more of the wallpaper.
-    nonisolated(unsafe) static var whiteTint: Double = 0.45
+    /// White tint on the light glass. Measured on Louis's Mac, more tint reads slightly
+    /// greyer, not whiter (0.25 was the brightest of 0.25/0.45/0.65), so keep it low.
+    nonisolated(unsafe) static var whiteTint: Double = 0.25
     /// Brightness of the panel's edge highlight.
     nonisolated(unsafe) static var rim: Double = 0.85
+    /// The black glow under the notch, shorter and fainter than on dark glass.
+    nonisolated(unsafe) static var featherReach: CGFloat = 14
+    nonisolated(unsafe) static var featherStrength: Double = 0.55
 }
 
 /// Applies a color scheme only when there is one; nil leaves the system's.
