@@ -210,6 +210,7 @@ final class AppModel: ObservableObject {
 
     func shutdown() {
         keepAwake.stop()
+        mixer.shutdown()
         if lastFanTargets != nil {
             fanClient.apply(targets: nil) { _ in }
         }
@@ -239,6 +240,7 @@ final class AppModel: ObservableObject {
         }
         tickControls()
         tickHooks.forEach { $0() }
+        mixer.heartbeat()
     }
 
     /// Extra once-a-second work (timers and the like).

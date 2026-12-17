@@ -28,6 +28,8 @@
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Mantle uses this for the Dark Mode and Lock Screen toggles, and to show and control what Spotify or Music is playing.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Mantle's Volume Mixer changes how loud each app plays. macOS counts that as system audio access. Nothing is recorded or saved.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
