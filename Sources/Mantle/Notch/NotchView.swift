@@ -14,10 +14,23 @@ struct NotchRootView: View {
     /// The Mac's own light or dark mode (read before the panel forces its own scheme).
     @Environment(\.colorScheme) private var systemScheme
 
-    /// Glass List on a glass theme gets Control Center's native look.
-    private var native: Bool {
+    /// Glass List on a glass theme.
+    private var glassListOnGlass: Bool {
         model.settings.panelStyle == .glassList && [.liquidGlass, .ultraThin, .thin].contains(model.theme.material)
     }
+
+    /// The panel's own light or dark: the theme's choice, else the Mac's.
+    private var effectiveScheme: ColorScheme { model.theme.colorScheme ?? systemScheme }
+
+    /// Glass List on glass in light mode: light frosted glass with dark text, like mockup A,
+    /// instead of the white-text Control Center look (which needs grey glass to stay readable).
+    private var frostedLight: Bool {
+        glassListOnGlass && LightLook.frosted && effectiveScheme == .light
+    }
+
+    /// Glass List on a glass theme gets Control Center's native look (white text on grey
+    /// glass). Dark mode always; light mode only with the frosted look turned off.
+    private var native: Bool { glassListOnGlass && !frostedLight }
 
     static let openSpring = Animation.spring(response: 0.5, dampingFraction: 0.66)
     static let closeSpring = Animation.spring(response: 0.3, dampingFraction: 0.92)
@@ -90,6 +103,12 @@ struct NotchRootView: View {
                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1)
                         .opacity(open || NotchBlend.current != .ink ? 1 : 0)
                         .animation(inkAnimation(open: open, t: t), value: open)
+                } else if frostedLight {
+                    // Frosted glass catches the light along its edge: a bright, even rim.
+                    shape.stroke(LinearGradient(colors: [.white.opacity(LightLook.rim * 0.5), .white.opacity(LightLook.rim), .white.opacity(LightLook.rim * 0.7)],
+                                                startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                        .opacity(open || NotchBlend.current != .ink ? 1 : 0)
+                        .animation(inkAnimation(open: open, t: t), value: open)
                 }
             }
             .animation(open ? .spring(response: t.shapeResponse, dampingFraction: t.shapeDamping)
@@ -118,7 +137,10 @@ struct NotchRootView: View {
         let blend = NotchBlend.current
         if blend != .none {
             ZStack(alignment: .top) {
-                NotchFeather(notch: notchSize, reach: NotchBlend.featherReach, strength: NotchBlend.featherStrength)
+                // On light frosted glass the full black glow read as a smudge: keep it short and faint.
+                NotchFeather(notch: notchSize,
+                             reach: frostedLight ? LightLook.featherReach : NotchBlend.featherReach,
+                             strength: frostedLight ? LightLook.featherStrength : NotchBlend.featherStrength)
                 if blend == .ink {
                     Color.black
                         .opacity(open ? 0 : 1)
@@ -153,6 +175,11 @@ struct NotchRootView: View {
                 // Morphing live glass from one appearance to the other made it render solid
                 // black for a few seconds (seen in captures). Build a fresh layer instead.
                 .id(glassScheme)
+        } else if frostedLight {
+            // Light glass washed with white: bright and milky, the wallpaper still soft behind.
+            Color.clear.mantleGlass(in: shape, tint: LightLook.whiteTint > 0 ? Color.white.opacity(LightLook.whiteTint) : nil)
+                .environment(\.colorScheme, .light)
+                .id("frosted-light")
         } else {
             Color.clear.mantleGlass(in: shape)
         }
@@ -180,6 +207,21 @@ struct NotchRootView: View {
                 .clipShape(shape)
         }
     }
+}
+
+/// Glass List's light mode (dark mode is the native look and doesn't read these).
+/// Debug hook "light-look:<frosted 0|1>,<whiteTint>,<rim>[,<featherReach>,<featherStrength>]" compares variants live.
+enum LightLook {
+    /// On: light frosted glass with dark text. Off: the old white-text look on grey glass.
+    nonisolated(unsafe) static var frosted = true
+    /// White tint on the light glass. Measured on Louis's Mac, more tint reads slightly
+    /// greyer, not whiter (0 was the brightest; tiles still stand apart), so none by default.
+    nonisolated(unsafe) static var whiteTint: Double = 0
+    /// Brightness of the panel's edge highlight.
+    nonisolated(unsafe) static var rim: Double = 0.85
+    /// The black glow under the notch, shorter and fainter than on dark glass.
+    nonisolated(unsafe) static var featherReach: CGFloat = 8
+    nonisolated(unsafe) static var featherStrength: Double = 0.35
 }
 
 /// Applies a color scheme only when there is one; nil leaves the system's.

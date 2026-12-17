@@ -134,6 +134,16 @@ enum DebugHooks {
                     NotchController.shared.close()
                 }
             }
+        case "light-look":
+            // light-look:<frosted 0|1>,<whiteTint>,<rim> for Glass List in light mode.
+            if parts.count > 1 {
+                let v = parts[1].split(separator: ",").compactMap { Double($0) }
+                if v.count >= 1 { LightLook.frosted = v[0] != 0 }
+                if v.count >= 2 { LightLook.whiteTint = v[1] }
+                if v.count >= 3 { LightLook.rim = v[2] }
+                if v.count >= 5 { LightLook.featherReach = v[3]; LightLook.featherStrength = v[4] }
+                NotchController.shared.close()
+            }
         case "panel-frame":
             // Writes where the open panel is on screen, for cropping captures.
             if parts.count > 1, let g = NotchController.shared.geometry {
