@@ -3,19 +3,50 @@ import UniformTypeIdentifiers
 import MantleCore
 import MantleSystem
 
+final class SettingsTab: ObservableObject {
+    static let shared = SettingsTab()
+    @Published var selected = "general"
+}
+
 struct SettingsView: View {
+    @ObservedObject private var tab = SettingsTab.shared
     var body: some View {
-        TabView {
-            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
-            HomeSettings().tabItem { Label("Home", systemImage: "square.grid.2x2") }
-            AppearanceSettings().tabItem { Label("Appearance", systemImage: "paintbrush") }
-            ClipboardSettings().tabItem { Label("Clipboard", systemImage: "doc.on.clipboard") }
-            ShortcutSettings().tabItem { Label("Shortcuts", systemImage: "keyboard") }
-            AlertSettings().tabItem { Label("Alerts", systemImage: "bell") }
-            FanSettings().tabItem { Label("Fans", systemImage: "fan") }
-            PermissionSettings().tabItem { Label("Permissions", systemImage: "lock.shield") }
+        TabView(selection: $tab.selected) {
+            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
+            HomeSettings().tabItem { Label("Home", systemImage: "square.grid.2x2") }.tag("home")
+            AppearanceSettings().tabItem { Label("Appearance", systemImage: "paintbrush") }.tag("appearance")
+            ClipboardSettings().tabItem { Label("Clipboard", systemImage: "doc.on.clipboard") }.tag("clipboard")
+            ShortcutSettings().tabItem { Label("Shortcuts", systemImage: "keyboard") }.tag("shortcuts")
+            AlertSettings().tabItem { Label("Alerts", systemImage: "bell") }.tag("alerts")
+            FanSettings().tabItem { Label("Fans", systemImage: "fan") }.tag("fans")
+            PermissionSettings().tabItem { Label("Permissions", systemImage: "lock.shield") }.tag("permissions")
         }
-        .frame(width: 560, height: 520)
+        .frame(width: 560)
+    }
+}
+
+/// The real panel, live, beside the settings. It takes the theme's look on its own
+/// (local color scheme), so changing the theme never restyles the Settings page itself.
+struct LivePanelPreview: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        let theme = model.theme
+        ZStack(alignment: .top) {
+            LinearGradient(colors: [Color(red: 0.55, green: 0.65, blue: 0.9), Color(red: 0.85, green: 0.6, blue: 0.75), Color(red: 0.98, green: 0.78, blue: 0.6)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            VStack(spacing: 10) {
+                Text("Live preview").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
+                PanelView()
+                    .environment(\.theme, theme)
+                    .modifier(ForcedScheme(scheme: theme.colorScheme))
+                    // A picture of the panel: clicks here would really run its buttons.
+                    .allowsHitTesting(false)
+            }
+            .padding(.top, 14)
+        }
+        .frame(width: max(380, theme.panelWidth + 40))
+        .clipped()
     }
 }
 
@@ -51,8 +82,7 @@ private struct HomeSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { NotchController.shared.open(pinned: true) }
-        .onDisappear { NotchController.shared.close() }
+
     }
 
     private func row(_ w: HomeWidget, shown: Bool) -> some View {
@@ -220,7 +250,6 @@ private struct AppearanceSettings: View {
                         Text(custom.name).tag(custom.name)
                     }
                 }
-                ThemePreview().environment(\.theme, model.settings.theme)
             }
             Section("Colors") {
                 ColorPicker("Accent", selection: Binding(
@@ -261,10 +290,7 @@ private struct AppearanceSettings: View {
             }
         }
         .formStyle(.grouped)
-        // Live preview: the notch panel stays open while you're here, so every change
-        // shows at once instead of the next time you hover the notch.
-        .onAppear { NotchController.shared.open(pinned: true) }
-        .onDisappear { NotchController.shared.close() }
+
     }
 
     private func exportTheme() {
@@ -288,30 +314,6 @@ private struct AppearanceSettings: View {
         } catch {
             model.showToast("That file isn't a valid theme: \(error.localizedDescription)")
         }
-    }
-}
-
-private struct ThemePreview: View {
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        VStack(spacing: theme.cardSpacing) {
-            Card("Preview", symbol: "sparkles") {
-                UsageBar(fraction: 0.62)
-                StatRow(label: "Example", value: "62%")
-            }
-            HStack(spacing: 6) {
-                TileButton(title: "On", symbol: "sun.max", isOn: true) {}
-                TileButton(title: "Off", symbol: "moon", isOn: false) {}
-            }
-        }
-        .padding(theme.padding)
-        .frame(width: min(theme.panelWidth, 360))
-        .font(theme.font())
-        .background(PanelBackground())
-        .clipShape(RoundedRectangle(cornerRadius: theme.panelCornerRadius, style: .continuous))
-        .preferredColorScheme(theme.colorScheme)
-        .frame(maxWidth: .infinity)
     }
 }
 
