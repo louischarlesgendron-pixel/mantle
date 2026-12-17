@@ -130,12 +130,12 @@ final class ProcessTap {
     deinit { teardown() }
 
     private func build() throws {
-        let desc = CATapDescription(stereoMixdownOfProcesses: processObjectIDs.map { NSNumber(value: $0) })
+        let desc = CATapDescription(stereoMixdownOfProcesses: processObjectIDs)
         desc.uuid = UUID()
         desc.name = "Mantle Volume Mixer"
         desc.isPrivate = true
         // The app's own output goes quiet only while Mantle is reading (and replaying) it.
-        desc.muteBehavior = .mutedWhenTapped
+        desc.muteBehavior = CATapMuteBehavior.mutedWhenTapped
         var status = AudioHardwareCreateProcessTap(desc, &tapID)
         guard status == noErr else { throw AppVolumeError.coreAudio("Creating the audio tap", status) }
 
