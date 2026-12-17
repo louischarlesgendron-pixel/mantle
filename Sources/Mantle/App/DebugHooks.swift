@@ -84,6 +84,11 @@ enum DebugHooks {
         case "filedrag": NotchController.shared.openForFileDrop()
         case "forceclick": NotchController.shared.forceClick()
         case "openmode": if parts.count > 1, let m = NotchOpenMode(rawValue: parts[1]) { model.settings.notchOpenMode = m }
+        // Shows a notification without side effects (ask-permission also triggers macOS's prompt).
+        case "toast": model.showToast(parts.dropFirst().joined(separator: ":"))
+        case "toast-action":
+            HUDController.shared.show(HUDMessage(title: parts.dropFirst().joined(separator: ":"), symbol: "lock.fill",
+                                                 tint: .orange, action: {}, actionHint: "Click to allow Mantle in System Settings"))
         case "hud-hover": HUDController.shared.setHovered(parts.dropFirst().first == "on")
         case "hud-click": HUDController.shared.activate()
         case "ask-permission": model.askPermission(.accessibility, for: "Window layouts")

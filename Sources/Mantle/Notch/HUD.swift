@@ -125,7 +125,8 @@ final class HUDController: ObservableObject {
     var capsuleFrame: CGRect {
         guard let w = window else { return .zero }
         let f = w.frame
-        return CGRect(x: f.midX - 190, y: f.maxY - notchHeight - 8 - 56, width: 380, height: 56)
+        let s = noticeSize
+        return CGRect(x: f.midX - s.width / 2, y: f.maxY - notchHeight - 8 - s.height, width: s.width, height: s.height)
     }
 
     private func trackHover() {
@@ -139,7 +140,14 @@ final class HUDController: ObservableObject {
         if !over { scheduleHide() } // the countdown starts again once the pointer leaves
     }
 
-    private static let size = CGSize(width: 420, height: 120)
+    /// Room around the widest notice for its shadow and the hover zoom. Anything drawn past
+    /// the window's edge is cut off in a straight line, which showed as hard rectangular edges
+    /// around the glass. (The notice itself is capped at `maxNoticeWidth`.)
+    private static let size = CGSize(width: 540, height: 170)
+    static let maxNoticeWidth: CGFloat = 440
+
+    /// The notice's measured size, so hover tracking matches what's drawn.
+    var noticeSize = CGSize(width: 380, height: 56)
 
     private func ensureWindow() {
         guard window == nil else { return }
@@ -202,6 +210,14 @@ private struct HUDView: View {
                     }
                 }
                 .padding(.leading, 8).padding(.trailing, 18).padding(.vertical, 8)
+                .frame(maxWidth: HUDController.maxNoticeWidth)
+                .fixedSize(horizontal: false, vertical: true)
+                .background {
+                    GeometryReader { g in
+                        Color.clear.onAppear { hud.noticeSize = g.size }
+                            .onChange(of: g.size) { _, s in hud.noticeSize = s }
+                    }
+                }
                 .background { Color.clear.mantleGlass(in: Capsule(style: .continuous)) }
                 .overlay {
                     if hud.hovered { Capsule(style: .continuous).stroke((m.tint ?? theme.accentColor).opacity(0.55), lineWidth: 1.2) }
