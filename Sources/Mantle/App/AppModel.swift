@@ -73,6 +73,9 @@ final class AppModel: ObservableObject {
     // MARK: Controls (sound, display, timer, music)
 
     let nowPlaying = NowPlayingController()
+    let net = NetworkToolsModel()
+    let quitGuard = QuitGuardController()
+    let mixer = VolumeMixerModel()
     @Published var volume: Double?
     @Published var muted = false
     @Published var outputs: [AudioDevice] = []
@@ -190,6 +193,7 @@ final class AppModel: ObservableObject {
         if settings.enabledFeatures.contains(.alerts) { Notifier.requestPermission() }
         refreshFanHelper()
         startUpdateChecks()
+        configureQuitGuard()
         sample()
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { () -> Void in self?.tick() }
@@ -199,8 +203,14 @@ final class AppModel: ObservableObject {
         timer = t
     }
 
+    func configureQuitGuard() {
+        quitGuard.configure(enabled: settings.quitHoldEnabled, holdDuration: settings.quitHoldDuration,
+                            excludedApps: settings.quitHoldExcludedApps, accessibility: accessibilityGranted)
+    }
+
     func shutdown() {
         keepAwake.stop()
+        mixer.shutdown()
         if lastFanTargets != nil {
             fanClient.apply(targets: nil) { _ in }
         }
@@ -223,9 +233,14 @@ final class AppModel: ObservableObject {
         }
         sample(SamplingPlan.at(tick: tickCount, panelVisible: panelVisible,
                                refreshEvery: Int(settings.refreshInterval), needs: samplingNeeds))
-        if tickCount % 5 == 0 { set(\.accessibilityGranted, AccessibilityPermission.isGranted) }
+        if tickCount % 5 == 0 {
+            set(\.accessibilityGranted, AccessibilityPermission.isGranted)
+            // Starts the ⌘Q tap as soon as Accessibility is granted (and stops it if revoked).
+            configureQuitGuard()
+        }
         tickControls()
         tickHooks.forEach { $0() }
+        mixer.heartbeat()
     }
 
     /// Extra once-a-second work (timers and the like).
@@ -285,11 +300,13 @@ final class AppModel: ObservableObject {
         if settings.enabledFeatures.contains(.clipboard) != old.enabledFeatures.contains(.clipboard)
             || settings.enabledFeatures.contains(.cleanURL) != old.enabledFeatures.contains(.cleanURL)
             || settings.autoCleanCopiedLinks != old.autoCleanCopiedLinks
+            || settings.clipboardKeepImages != old.clipboardKeepImages
             || settings.autoClear.enabled != old.autoClear.enabled {
             configurePasteboard()
         }
         windows.gap = settings.windowGap
         keepAwake.preventDisplaySleep = settings.keepAwakePreventDisplaySleep
+        configureQuitGuard()
         if settings.fanMode != old.fanMode || settings.enabledFeatures.contains(.fans) != old.enabledFeatures.contains(.fans) {
             applyFanMode(force: true)
         }
@@ -415,6 +432,7 @@ final class AppModel: ObservableObject {
         guard settings.enabledFeatures.contains(.clipboard) || settings.autoCleanCopiedLinks
             || settings.autoClear.enabled else { return }
         let ownID = Bundle.main.bundleIdentifier
+        pasteboard.imageDirectory = settings.clipboardKeepImages ? Self.clipboardImagesDirectory : nil
         pasteboard.shouldRecord = { [weak self] types, source in
             guard let self else { return false }
             return MainActor.assumeIsolated {
@@ -443,9 +461,14 @@ final class AppModel: ObservableObject {
     }
 
     func copyClip(_ item: ClipItem, paste: Bool) {
-        pasteboard.copy(item)
-        clipboard.add(ClipItem(id: item.id, kind: item.kind, content: item.content, pinned: item.pinned,
-                               sourceApp: item.sourceApp))
+        guard pasteboard.copy(item) else {
+            // The saved picture is gone (deleted by hand): drop the dead entry.
+            removeClip(item.id)
+            return showToast("That image is no longer saved", page: .clipboard)
+        }
+        var again = item
+        again.date = Date()
+        clipboard.add(again)
         scheduleClipboardSave()
         if paste && accessibilityGranted {
             activateLastExternalApp()
@@ -492,6 +515,25 @@ final class AppModel: ObservableObject {
 
     private func saveClipboardNow() {
         do { try clipboardStore.save(clipboard) } catch { NSLog("Mantle: clipboard save failed: \(error)") }
+        pruneClipboardImages()
+    }
+
+    /// Copied pictures live next to the history as PNG files.
+    static var clipboardImagesDirectory: URL {
+        supportDirectory.appendingPathComponent("ClipboardImages", isDirectory: true)
+    }
+
+    func clipboardImageURL(_ item: ClipItem) -> URL? {
+        item.imageFileName.map { Self.clipboardImagesDirectory.appendingPathComponent($0) }
+    }
+
+    /// Deletes saved pictures that no history entry uses any more (trimmed, deleted, cleared).
+    private func pruneClipboardImages() {
+        let dir = Self.clipboardImagesDirectory
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return }
+        for name in ClipImageFiles.orphans(in: names, referenced: clipboard.imageFileNames) {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent(name))
+        }
     }
 
     // MARK: Scratchpad

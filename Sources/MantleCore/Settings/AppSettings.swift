@@ -110,6 +110,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var clipboardExcludedApps: Set<String> = ClipboardPolicy.defaultExcludedApps
     public var autoClear: AutoClearPolicy = AutoClearPolicy()
     public var autoCleanCopiedLinks: Bool = false
+    /// Record copied pictures in clipboard history (saved as PNG files on this Mac).
+    public var clipboardKeepImages: Bool = true
 
     public var windowGap: Double = 0
     public var shortcuts: [String: KeyCombo] = DefaultShortcuts.map {
@@ -126,6 +128,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public var keepAwakePreventDisplaySleep: Bool = true
     public var protectedApps: Set<String> = []
+    /// Hold ⌘Q to quit: a quick ⌘Q does nothing, holding it quits.
+    public var quitHoldEnabled: Bool = true
+    public var quitHoldDuration: Double = QuitHold.defaultHold
+    /// Apps where ⌘Q quits right away, as usual.
+    public var quitHoldExcludedApps: Set<String> = []
+    /// Volume Mixer levels by app (bundle ID). Missing means 100%.
+    public var appVolumes: [String: Double] = [:]
     public var colorFormat: ColorFormat = .hex
     public var alertRules: [AlertRule] = AlertRule.defaults
     public var fanMode: FanMode = .automatic
@@ -172,6 +181,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         clipboardExcludedApps = v(.clipboardExcludedApps, d.clipboardExcludedApps)
         autoClear = v(.autoClear, d.autoClear)
         autoCleanCopiedLinks = v(.autoCleanCopiedLinks, d.autoCleanCopiedLinks)
+        clipboardKeepImages = v(.clipboardKeepImages, d.clipboardKeepImages)
         windowGap = min(max(v(.windowGap, d.windowGap), 0), 40)
         // Keep user overrides, and add defaults for any action that is new.
         let saved: [String: KeyCombo] = v(.shortcuts, [:])
@@ -181,6 +191,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
         shortcutsEnabled = v(.shortcutsEnabled, d.shortcutsEnabled)
         keepAwakePreventDisplaySleep = v(.keepAwakePreventDisplaySleep, d.keepAwakePreventDisplaySleep)
         protectedApps = v(.protectedApps, d.protectedApps)
+        quitHoldEnabled = v(.quitHoldEnabled, d.quitHoldEnabled)
+        quitHoldDuration = min(max(v(.quitHoldDuration, d.quitHoldDuration), QuitHold.holdRange.lowerBound),
+                               QuitHold.holdRange.upperBound)
+        quitHoldExcludedApps = v(.quitHoldExcludedApps, d.quitHoldExcludedApps)
+        let volumes: [String: Double] = v(.appVolumes, d.appVolumes)
+        appVolumes = volumes.mapValues(MixerLevel.clamp).filter { !MixerLevel.isNeutral($0.value) }
         colorFormat = v(.colorFormat, d.colorFormat)
         let rules: [AlertRule] = v(.alertRules, d.alertRules)
         alertRules = AlertRule.defaults.map { def in rules.first { $0.metric == def.metric } ?? def }

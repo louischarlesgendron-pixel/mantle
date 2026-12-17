@@ -22,6 +22,9 @@ struct HUDMessage: Equatable, Identifiable {
     var page: PanelPage?
     /// Or the Settings section it's about (updates, login item).
     var settingsSection: String?
+    /// A ring around the symbol that fills over `progressDuration` seconds (Hold ⌘Q to quit).
+    var progressStart: Date?
+    var progressDuration: Double = 1
 
     static func == (a: HUDMessage, b: HUDMessage) -> Bool { a.id == b.id }
 }
@@ -305,6 +308,21 @@ private struct HUDView: View {
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(m.tint ?? theme.accentColor))
+                .overlay {
+                    if let start = m.progressStart {
+                        TimelineView(.animation) { ctx in
+                            let p = min(1, max(0, ctx.date.timeIntervalSince(start) / max(0.05, m.progressDuration)))
+                            ZStack {
+                                Circle().stroke(Color.primary.opacity(0.15), lineWidth: 3)
+                                Circle().trim(from: 0, to: p)
+                                    .stroke(m.tint ?? theme.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                                    .rotationEffect(.degrees(-90))
+                            }
+                            .frame(width: 38, height: 38)
+                        }
+                    }
+                }
+                .padding(m.progressStart == nil ? 0 : 4)
         }
     }
 }

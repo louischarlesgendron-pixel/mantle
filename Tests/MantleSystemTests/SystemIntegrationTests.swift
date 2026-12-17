@@ -150,6 +150,66 @@ final class PasteboardIntegrationTests: XCTestCase {
         XCTAssertEqual(back?.count, 1)
     }
 
+    func testImageCopiesAreSavedOnceAndCopyBack() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mantle-img-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 6, pixelsHigh: 4,
+                                                 bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                                 isPlanar: false, colorSpaceName: .deviceRGB,
+                                                 bytesPerRow: 0, bitsPerPixel: 0))
+        let tiff = try XCTUnwrap(rep.tiffRepresentation)
+        let monitor = PasteboardMonitor(pasteboard: pb)
+        monitor.imageDirectory = dir
+
+        pb.clearContents()
+        pb.setData(tiff, forType: .tiff)
+        let item = try XCTUnwrap(monitor.poll())
+        XCTAssertEqual(item.kind, .image)
+        XCTAssertEqual(item.imageWidth, 6)
+        XCTAssertEqual(item.imageHeight, 4)
+        let name = try XCTUnwrap(item.imageFileName)
+        XCTAssertTrue(ClipImageFiles.isOwnFileName(name))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path))
+
+        // The same picture again maps to the same file.
+        pb.clearContents()
+        pb.setData(tiff, forType: .tiff)
+        XCTAssertEqual(try XCTUnwrap(monitor.poll()).imageFileName, name)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).count, 1)
+
+        // Copying it back puts a PNG on the pasteboard and isn't recorded again.
+        pb.clearContents()
+        pb.setString("something else", forType: .string)
+        _ = monitor.poll()
+        XCTAssertTrue(monitor.copy(item))
+        XCTAssertNotNil(pb.data(forType: .png))
+        XCTAssertNil(monitor.poll())
+
+        // A picture whose file was deleted can't be copied back.
+        try FileManager.default.removeItem(at: dir.appendingPathComponent(name))
+        XCTAssertFalse(monitor.copy(item))
+    }
+
+    func testImagesIgnoredWithoutFolderAndTextWins() throws {
+        let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
+                                                 bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                                 isPlanar: false, colorSpaceName: .deviceRGB,
+                                                 bytesPerRow: 0, bitsPerPixel: 0))
+        let monitor = PasteboardMonitor(pasteboard: pb)
+        pb.clearContents()
+        pb.setData(try XCTUnwrap(rep.tiffRepresentation), forType: .tiff)
+        XCTAssertNil(monitor.poll(), "no image folder set: pictures aren't recorded")
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mantle-img-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        monitor.imageDirectory = dir
+        pb.clearContents()
+        pb.declareTypes([.string, .tiff], owner: nil)
+        pb.setString("caption", forType: .string)
+        pb.setData(try XCTUnwrap(rep.tiffRepresentation), forType: .tiff)
+        XCTAssertEqual(monitor.poll()?.kind, .text)
+    }
+
     func testAutoCleanLinkTransform() {
         let monitor = PasteboardMonitor(pasteboard: pb)
         let cleaner = URLCleaner()

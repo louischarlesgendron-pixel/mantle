@@ -4,7 +4,7 @@ import MantleSystem
 
 /// The pages you can open from a home screen.
 enum PanelPage: String, Hashable, CaseIterable, Identifiable {
-    case overview, system, activity, colors, timer, fans, clipboard, windows, notes, snippets, shelf, ports, cleanup, tools
+    case overview, system, activity, colors, timer, fans, clipboard, windows, notes, snippets, shelf, ports, cleanup, mixer, tools
 
     var id: String { rawValue }
 
@@ -23,6 +23,7 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .shelf: return "File Shelf"
         case .ports: return "Ports"
         case .cleanup: return "Disk Cleanup"
+        case .mixer: return "Volume Mixer"
         case .tools: return "More Tools"
         }
     }
@@ -42,6 +43,7 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .shelf: return "tray.full"
         case .ports: return "server.rack"
         case .cleanup: return "internaldrive"
+        case .mixer: return "slider.vertical.3"
         case .tools: return "wrench.and.screwdriver"
         }
     }
@@ -49,7 +51,7 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
     /// The feature that has to be on for this page to exist.
     var feature: FeatureID? {
         switch self {
-        case .overview, .tools, .snippets, .shelf, .ports, .cleanup: return nil
+        case .overview, .tools, .snippets, .shelf, .ports, .cleanup, .mixer: return nil
         case .system, .activity: return .system
         case .colors: return .colorPicker
         case .timer: return .toggles
@@ -76,6 +78,7 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .shelf: ShelfPage()
         case .ports: PortsPage()
         case .cleanup: CleanupPage()
+        case .mixer: MixerPage()
         case .tools: ToolsPage()
         }
     }
@@ -550,6 +553,7 @@ struct GlassListHome: View {
         case .nowPlaying: NowPlayingCard(controller: model.nowPlaying)
         case .sound: SoundRow()
         case .display: BrightnessRow()
+        case .mixer: MixerRow(mixer: model.mixer) { open(.mixer) }
         default: tile(w)
         }
     }
@@ -581,6 +585,15 @@ struct GlassListHome: View {
             return AnyView(tileButton(Tool(n > 0 ? "tray.full.fill" : "tray", n > 0 ? "Shelf (\(n))" : w.title,
                                            isOn: n > 0) { open(.shelf) }, live: nil)
                 .modifier(ShelfDrop(targeted: .constant(false))))
+        case .speedTest:
+            // Opens the System page, where the test shows its progress and results.
+            return AnyView(tileButton(Tool(w.symbol, w.title) {
+                model.net.startSpeedTest()
+                open(.system)
+            }, live: AnyView(NetTileLabel(net: model.net, kind: .speed))))
+        case .ejectDisks:
+            return AnyView(tileButton(Tool(w.symbol, w.title) { model.net.ejectAll() },
+                                      live: AnyView(NetTileLabel(net: model.net, kind: .eject))))
         default: t = Tool(w.symbol, w.title) {}
         }
         return AnyView(tileButton(t, live: w == .timer ? AnyView(TimerTileLabel()) : nil))

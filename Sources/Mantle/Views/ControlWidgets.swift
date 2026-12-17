@@ -209,6 +209,7 @@ struct SoundRow: View {
                     }
                 }
                 Divider()
+                Button("Volume Mixer…") { model.openPage(.mixer) }
                 Button("Sound Settings…") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension")!)
                 }

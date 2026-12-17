@@ -284,6 +284,7 @@ private struct GeneralSettings: View {
                     Text("No screen with a notch is connected right now.").font(.caption).foregroundStyle(.secondary)
                 }
             }
+            QuitProtectionSection()
             Section("Startup") {
                 Toggle("Open Mantle at login", isOn: Binding(
                     get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
@@ -451,6 +452,7 @@ private struct ClipboardSettings: View {
             Section("History") {
                 Stepper("Keep \(model.settings.clipboardMaxItems) items", value: $model.settings.clipboardMaxItems,
                         in: 10...5000, step: 50)
+                Toggle("Keep copied images", isOn: $model.settings.clipboardKeepImages)
                 Text("Pinned items are always kept. Copies from password managers are never recorded.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -770,5 +772,66 @@ private struct PermissionSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+// MARK: Quit protection
+
+/// Hold ⌘Q to quit, with a list of apps where ⌘Q stays instant.
+private struct QuitProtectionSection: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Section("Quit Protection") {
+            Toggle("Hold ⌘Q to quit apps", isOn: $model.settings.quitHoldEnabled)
+            LabeledContent("Hold for") {
+                Slider(value: $model.settings.quitHoldDuration, in: QuitHold.holdRange, step: 0.1)
+                Text(String(format: "%.1f s", model.settings.quitHoldDuration)).monospacedDigit()
+                    .frame(width: 50, alignment: .trailing)
+            }
+            .disabled(!model.settings.quitHoldEnabled)
+            if model.settings.quitHoldEnabled && !model.accessibilityGranted {
+                Label("Needs Accessibility permission to see ⌘Q.", systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange)
+            } else {
+                Text("A quick ⌘Q shows a reminder instead of quitting. Keep holding until the ring fills.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(model.settings.quitHoldExcludedApps.sorted(), id: \.self) { id in
+                HStack {
+                    Text(appName(id))
+                    Text(id).font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button { model.settings.quitHoldExcludedApps.remove(id) } label: { Image(systemName: "minus.circle") }
+                        .buttonStyle(.borderless)
+                        .help("Protect this app again")
+                }
+            }
+            Menu("Let an app quit instantly…") {
+                ForEach(candidates, id: \.self) { id in
+                    Button(appName(id)) { model.settings.quitHoldExcludedApps.insert(id) }
+                }
+            }
+            .disabled(!model.settings.quitHoldEnabled || candidates.isEmpty)
+        }
+    }
+
+    /// Open apps that aren't already on the list.
+    private var candidates: [String] {
+        let ids = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular }
+            .compactMap(\.bundleIdentifier)
+            .filter { $0 != Bundle.main.bundleIdentifier && $0 != "com.apple.finder"
+                && !model.settings.quitHoldExcludedApps.contains($0) }
+        return Array(Set(ids)).sorted { appName($0).localizedCaseInsensitiveCompare(appName($1)) == .orderedAscending }
+    }
+
+    private func appName(_ id: String) -> String {
+        if let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == id }),
+           let name = app.localizedName { return name }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+            return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        }
+        return id
     }
 }

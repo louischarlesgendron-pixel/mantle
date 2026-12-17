@@ -2,6 +2,8 @@ import Foundation
 
 public enum ClipKind: String, Codable, Sendable {
     case text, link, files
+    /// A copied picture. `content` is the name of its PNG file in the clipboard image folder.
+    case image
 }
 
 public struct ClipItem: Codable, Identifiable, Hashable, Sendable {
@@ -12,16 +14,33 @@ public struct ClipItem: Codable, Identifiable, Hashable, Sendable {
     public var date: Date
     public var pinned: Bool
     public var sourceApp: String?
+    /// Pixel size, for images only.
+    public var imageWidth: Int?
+    public var imageHeight: Int?
 
     public init(id: UUID = UUID(), kind: ClipKind, content: String, date: Date = Date(),
-                pinned: Bool = false, sourceApp: String? = nil) {
+                pinned: Bool = false, sourceApp: String? = nil,
+                imageWidth: Int? = nil, imageHeight: Int? = nil) {
         self.id = id
         self.kind = kind
         self.content = content
         self.date = date
         self.pinned = pinned
         self.sourceApp = sourceApp
+        self.imageWidth = imageWidth
+        self.imageHeight = imageHeight
     }
+
+    /// An image item for a PNG saved under `fileName` (named after its content hash,
+    /// so copying the same picture twice finds the existing entry).
+    public static func image(fileName: String, width: Int, height: Int, date: Date = Date(),
+                             sourceApp: String? = nil) -> ClipItem {
+        ClipItem(kind: .image, content: fileName, date: date, sourceApp: sourceApp,
+                 imageWidth: width, imageHeight: height)
+    }
+
+    /// The PNG file name, for images only.
+    public var imageFileName: String? { kind == .image ? content : nil }
 
     /// Classifies plain copied text: a single http(s) link becomes `.link`.
     public static func fromText(_ text: String, date: Date = Date(), sourceApp: String? = nil) -> ClipItem {
@@ -43,6 +62,9 @@ public struct ClipItem: Codable, Identifiable, Hashable, Sendable {
         case .files:
             let names = filePaths.map { ($0 as NSString).lastPathComponent }
             return names.count == 1 ? names[0] : "\(names.count) files: " + names.prefix(3).joined(separator: ", ")
+        case .image:
+            if let w = imageWidth, let h = imageHeight { return "Image, \(w) × \(h)" }
+            return "Image"
         case .text, .link:
             let collapsed = content
                 .components(separatedBy: .newlines)
@@ -115,11 +137,18 @@ public struct ClipboardHistory: Codable, Equatable, Sendable {
             .split(whereSeparator: \.isWhitespace)
             .map { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
         let matches = words.isEmpty ? items : items.filter { item in
-            let hay = (item.content + " " + (item.sourceApp ?? ""))
+            // An image's file name is a hash: search its description instead.
+            let body = item.kind == .image ? item.preview : item.content
+            let hay = (body + " " + (item.sourceApp ?? ""))
                 .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             return words.allSatisfy { hay.contains($0) }
         }
         return matches.filter(\.pinned) + matches.filter { !$0.pinned }
+    }
+
+    /// PNG files that items still point to. Any other file in the image folder can go.
+    public var imageFileNames: Set<String> {
+        Set(items.compactMap(\.imageFileName))
     }
 
     private mutating func trim() {
@@ -131,6 +160,25 @@ public struct ClipboardHistory: Codable, Equatable, Sendable {
             unpinnedSeen += 1
             return unpinnedSeen <= unpinnedAllowed
         }
+    }
+}
+
+/// Housekeeping for the folder of copied images.
+public enum ClipImageFiles {
+    /// Bigger pictures are skipped, so one huge copy can't fill the disk.
+    public static let maxBytes = 30_000_000
+
+    /// Files in the folder that no history item uses any more. Only Mantle's own
+    /// hash-named PNGs are ever listed, so a stray file someone put there is left alone.
+    public static func orphans(in fileNames: [String], referenced: Set<String>) -> [String] {
+        fileNames.filter { isOwnFileName($0) && !referenced.contains($0) }.sorted()
+    }
+
+    /// "<64 hex characters>.png", the name Mantle gives a saved image.
+    public static func isOwnFileName(_ name: String) -> Bool {
+        guard name.hasSuffix(".png") else { return false }
+        let stem = name.dropLast(4)
+        return stem.count == 64 && stem.allSatisfy { $0.isHexDigit && !$0.isUppercase }
     }
 }
 
