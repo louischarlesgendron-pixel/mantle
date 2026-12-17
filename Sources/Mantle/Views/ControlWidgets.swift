@@ -54,8 +54,7 @@ struct NowPlayingCard: View {
     /// Moves smoothly between reads while playing.
     private func progress(_ i: NowPlayingInfo) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            let read = Date()
-            let elapsed = i.isPlaying ? ctx.date.timeIntervalSince(read) : 0
+            let elapsed = i.isPlaying ? ctx.date.timeIntervalSince(i.readAt) : 0
             let pos = min(i.duration, i.position + max(0, elapsed))
             HStack(spacing: 6) {
                 GeometryReader { g in
@@ -200,6 +199,7 @@ struct SoundRow: View {
                     .help(model.muted ? "Muted. Click the speaker to unmute." : "Volume \(Int(v * 100))%")
             } else {
                 Text("This output has no volume control").font(theme.font(0.82)).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Menu {
@@ -242,6 +242,7 @@ struct BrightnessRow: View {
                     .help("Brightness \(Int(b * 100))%")
             } else {
                 Text("Brightness works on the built-in display").font(theme.font(0.82)).foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }

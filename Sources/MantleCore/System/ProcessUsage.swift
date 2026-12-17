@@ -88,7 +88,9 @@ public enum ProcessRanking: String, CaseIterable, Identifiable, Sendable {
 
     public func label(_ p: ProcessUsage) -> String {
         switch self {
-        case .cpu: return p.cpu < 0.01 ? "<1%" : Format.percent(p.cpu)
+        // A share of one core: an app on 2.5 cores is 250%, as in Activity Monitor
+        // (Format.percent caps at 100%, which made every busy app read 100%).
+        case .cpu: return p.cpu < 0.01 ? "<1%" : "\(Int((p.cpu * 100).rounded()))%"
         case .memory: return Format.memory(p.memory)
         case .gpu: return p.gpu < 0.01 ? "<1%" : Format.percent(p.gpu)
         case .energy: return p.power < 0.1 ? "<0.1 W" : String(format: "%.1f W", p.power)

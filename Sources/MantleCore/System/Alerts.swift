@@ -51,8 +51,14 @@ public struct AlertRule: Codable, Hashable, Sendable, Identifiable {
     /// The value has to come back this far past the threshold before the alert re-arms,
     /// so a reading hovering on the line doesn't spam notifications.
     func isRecovered(_ value: Double) -> Bool {
-        let margin = metric == .temperature ? 5.0 : 5.0
-        return metric.firesBelow ? value > threshold + margin : value < threshold - margin
+        // Normally 5, but never so wide that recovering is impossible (a 5% CPU alert
+        // could never fall below 0%, so it fired only once per launch).
+        if metric.firesBelow {
+            let margin = min(5.0, max(0.5, (100 - threshold) / 2))
+            return value > threshold + margin
+        }
+        let margin = metric == .temperature ? 5.0 : min(5.0, max(0.5, threshold / 2))
+        return value < threshold - margin
     }
 }
 

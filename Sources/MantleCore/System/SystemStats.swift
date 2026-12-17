@@ -184,6 +184,8 @@ public enum Format {
         var v = max(0, value.isFinite ? value : 0)
         var i = 0
         while v >= 1000 && i < units.count - 1 { v /= 1000; i += 1 }
+        // 999.6 KB would print as "1000 KB": carry it to "1.0 MB" instead.
+        if i > 0, v >= 999.5, i < units.count - 1 { v /= 1000; i += 1 }
         if i == 0 { return "\(Int(v)) B" }
         return v >= 100 ? String(format: "%.0f %@", v, units[i]) : String(format: "%.1f %@", v, units[i])
     }
@@ -211,10 +213,13 @@ public enum Format {
     }
 
     public static func countdown(seconds: TimeInterval) -> String {
-        let s = max(0, Int(seconds.rounded(.up)))
+        guard seconds.isFinite else { return "–" }   // Int(nan) would crash
+        let s = max(0, Int(min(seconds, 359_999).rounded(.up)))
         let h = s / 3600, m = (s % 3600) / 60, sec = s % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, sec) : String(format: "%d:%02d", m, sec)
     }
 
-    public static func celsius(_ value: Double) -> String { "\(Int(value.rounded()))°" }
+    public static func celsius(_ value: Double) -> String {
+        value.isFinite ? "\(Int(value.rounded()))°" : "–"
+    }
 }

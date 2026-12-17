@@ -268,7 +268,13 @@ private struct GeneralSettings: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url) else { return }
-        model.settings = AppSettings.decode(data)
+        // Any other JSON used to decode as "all defaults" and wipe your settings silently.
+        guard let s = AppSettings.decodeExport(data) else {
+            model.showToast("That file isn't a Mantle settings export. Nothing changed.", warning: true)
+            return
+        }
+        model.settings = s
+        model.showToast("Settings imported")
     }
 }
 
@@ -456,7 +462,12 @@ private struct ShortcutSettings: View {
                         Spacer()
                         ShortcutRecorder(combo: Binding(
                             get: { model.settings.shortcuts[action.storageKey] },
-                            set: { model.settings.shortcuts[action.storageKey] = $0 }))
+                            set: {
+                                model.settings.shortcuts[action.storageKey] = $0
+                                // Remember a deliberate delete, or the default would return on relaunch.
+                                if $0 == nil { model.settings.clearedShortcuts.insert(action.storageKey) }
+                                else { model.settings.clearedShortcuts.remove(action.storageKey) }
+                            }))
                     }
                 }
             }
@@ -489,6 +500,9 @@ private struct ShortcutRecorder: View {
 
     private func start() {
         recording = true
+        // Registered shortcuts grab their keys before this window sees them, so pressing one
+        // ran its action instead of recording it. Pause them while recording.
+        HotKeyCenter.shared.unregisterAll()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let code = UInt32(event.keyCode)
             if code == KeyCombo.Key.escape { stop(); return nil }
@@ -508,9 +522,11 @@ private struct ShortcutRecorder: View {
     }
 
     private func stop() {
+        let was = recording
         recording = false
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        if was { AppModel.shared.registerShortcuts() }
     }
 }
 

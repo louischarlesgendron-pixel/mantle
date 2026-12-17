@@ -36,7 +36,8 @@ public struct CountdownTimer: Equatable, Sendable {
     }
 
     public mutating func pause(at now: Date = Date()) {
-        guard let r = remaining(at: now), isRunning else { return }
+        // At 0:00 it is finishing, not pausable (pausing then left it stuck, silent, at 0:00).
+        guard let r = remaining(at: now), isRunning, r > 0 else { return }
         pausedRemaining = r
         endsAt = nil
     }

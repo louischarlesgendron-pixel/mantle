@@ -390,6 +390,12 @@ final class AppModel: ObservableObject {
                     ? self.urlCleaner.cleanedClipboardText(text) : nil
             }
         }
+        // Auto-clear times from the latest copy of any kind. (An empty clipboard is the
+        // auto-clear itself, which mustn't restart the countdown.)
+        pasteboard.onChange = { [weak self] in
+            guard let self, !(self.pasteboard.pasteboard.types ?? []).isEmpty else { return }
+            self.lastCopyDate = Date()
+        }
         pasteboard.onCopy = { [weak self] item in
             guard let self else { return }
             MainActor.assumeIsolated { () -> Void in
@@ -412,6 +418,9 @@ final class AppModel: ObservableObject {
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 KeySender.pasteCommand()
             }
+        } else if paste {
+            // Copied, but pasting for you needs Accessibility: say so instead of just "Copied".
+            askPermission(.accessibility, for: "Paste")
         } else {
             showToast("Copied")
         }
@@ -517,13 +526,19 @@ final class AppModel: ObservableObject {
         let work = { try ActionRunner.run(action) }
         DispatchQueue.global(qos: .userInitiated).async {
             let message: String?
-            do { try work(); message = nil } catch { message = String(describing: error) }
+            var missing: ActionError.Missing?
+            do { try work(); message = nil } catch {
+                message = String(describing: error)
+                missing = (error as? ActionError)?.missing
+            }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { () -> Void in
                     if let message {
-                        // -1743: macOS hasn't let Mantle control System Events / Finder yet.
-                        if message.contains("1743") || message.lowercased().contains("not allowed") || message.lowercased().contains("not authorized") {
+                        // Point at the permission that is actually missing.
+                        if missing == .automation {
                             self.askPermission(.automation, for: action.title)
+                        } else if missing == .accessibility {
+                            self.askPermission(.accessibility, for: action.title)
                         } else {
                             self.showToast(message, warning: true)
                         }
@@ -674,6 +689,8 @@ final class AppModel: ObservableObject {
     /// Shows a short glass confirmation under the notch. Warnings get an orange "!" instead of a check.
     /// "Allow Mantle in …": grows when hovered, and a click opens that exact Settings pane.
     func askPermission(_ p: Permission, for feature: String) {
+        // macOS only lists Mantle under Accessibility once it has asked for it.
+        if p == .accessibility { AccessibilityPermission.request() }
         toast = "Allow Mantle in \(p.name)"
         HUDController.shared.show(HUDMessage(title: "\(feature) needs \(p.name) access",
                                              symbol: "lock.fill", tint: .orange,

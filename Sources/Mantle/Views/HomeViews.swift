@@ -229,17 +229,19 @@ struct ControlCenterHome: View {
     private func switchesRow(_ f: HomeFacts) -> some View {
         let actions: [QuickAction] = f.on(.toggles) ? [.toggleDarkMode, .toggleDesktopIcons, .lockScreen, .sleepDisplay] : []
         if !actions.isEmpty || f.on(.colorPicker) || f.on(.cleanURL) {
+            // Buttons spread evenly edge to edge: each sits in an equal-width slot.
             HStack(spacing: 0) {
                 ForEach(actions) { a in
                     RoundButton(symbol: a.symbol, help: a.title, isOn: a.isToggle && model.isOn(a)) { model.run(a) }
-                    Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity)
                 }
                 if f.on(.colorPicker) {
                     RoundButton(symbol: "eyedropper", help: "Pick a color") { model.pickColor() }
-                    Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity)
                 }
                 if f.on(.cleanURL) {
                     RoundButton(symbol: "link", help: "Clean the link on the clipboard") { model.cleanClipboardLink() }
+                        .frame(maxWidth: .infinity)
                 }
             }
         }
@@ -850,7 +852,10 @@ struct GlassListHome: View {
                 Image(systemName: t.symbol).font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(t.isOn ? accent : Color.primary)
                     .contentTransition(.symbolEffect(.replace))
-                if let live { live } else {
+                if let live {
+                    // The live countdown sits on the same white tile: dark text there too.
+                    live.foregroundStyle(nativeLook && t.isOn ? Color.black.opacity(0.85) : Color.primary)
+                } else {
                     Text(t.title).font(theme.font(0.8)).lineLimit(1).minimumScaleFactor(0.75)
                         // On a white (on) tile the label turns dark, like Control Center.
                         .foregroundStyle(nativeLook && t.isOn ? Color.black.opacity(0.85) : Color.primary)
@@ -891,7 +896,7 @@ struct GlassListHome: View {
             HStack(spacing: 10) {
                 Image(systemName: "fan").font(.system(size: 13)).foregroundStyle(.secondary)
                 bar(fan?.fraction ?? 0, tint: accent)
-                Text(fan.map { "\(Int($0.currentRPM)) rpm" } ?? "–").font(theme.font(0.85))
+                Text(fan.flatMap { $0.currentRPM.isFinite ? "\(Int($0.currentRPM)) rpm" : nil } ?? "–").font(theme.font(0.85))
                     .foregroundStyle(.secondary).monospacedDigit()
             }
         }

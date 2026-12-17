@@ -14,6 +14,8 @@ struct NowPlayingInfo: Equatable {
     var duration: Double
     var artworkURL: URL?
     var artwork: NSImage?
+    /// When `position` was read, so the progress bar can move on its own between reads.
+    var readAt = Date()
 
     static func == (a: Self, b: Self) -> Bool {
         a.player == b.player && a.title == b.title && a.artist == b.artist && a.isPlaying == b.isPlaying
@@ -30,6 +32,9 @@ final class NowPlayingController: ObservableObject {
 
     private let queue = DispatchQueue(label: "app.mantle.nowplaying", qos: .userInitiated)
     private var artworkCache: (key: String, image: NSImage)?
+    /// The track whose artwork was last looked up, so a track without any isn't
+    /// looked up again (an AppleScript or download) on every refresh.
+    private var artworkTried: String?
     private var busy = false
 
     private static let bundleIDs: [(NowPlayingInfo.Player, String)] = [
@@ -76,7 +81,10 @@ final class NowPlayingController: ObservableObject {
         let key = "\(new.player.rawValue)|\(new.title)|\(new.album)"
         if let cached = artworkCache, cached.key == key { new.artwork = cached.image }
         if new != info { info = new }
-        if new.artwork == nil { loadArtwork(for: new, key: key) }
+        if new.artwork == nil, artworkTried != key {
+            artworkTried = key
+            loadArtwork(for: new, key: key)
+        }
     }
 
     private func loadArtwork(for i: NowPlayingInfo, key: String) {
@@ -189,7 +197,11 @@ final class NowPlayingController: ObservableObject {
         case .success(let d):
             let parts = (d.stringValue ?? "").components(separatedBy: sep)
             guard parts.count >= 7, !parts[0].isEmpty else { return .success(nil) }
-            func num(_ s: String) -> Double { Double(s.replacingOccurrences(of: ",", with: ".")) ?? 0 }
+            // "nan"/"inf" parse as numbers too; they would crash the time display.
+            func num(_ s: String) -> Double {
+                let v = Double(s.replacingOccurrences(of: ",", with: ".")) ?? 0
+                return v.isFinite ? max(0, v) : 0
+            }
             return .success(NowPlayingInfo(player: p, title: parts[0], artist: parts[1], album: parts[2],
                                            isPlaying: parts[3] == "playing", position: num(parts[4]), duration: num(parts[5]),
                                            artworkURL: URL(string: parts[6]), artwork: nil))

@@ -46,13 +46,38 @@ final class NotchController: ObservableObject {
             .map { [$0.notchPanelEnabled ? 1 : 0, $0.notchOpenDelay, $0.theme.panelWidth, $0.notchOpenMode == .click ? 1 : 0] }
             .removeDuplicates()
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.rebuild() }
+            .sink { [weak self] _ in self?.scheduleRebuild() }
             .store(in: &cancellables)
+        // Fires on wake, Night Shift, display changes... Rebuilding each time closed an open
+        // panel for nothing, so rebuild only when the notch screen actually changed.
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { () -> Void in self?.rebuild() }
+            MainActor.assumeIsolated { () -> Void in
+                guard let self else { return }
+                if self.currentScreenKey() != self.builtScreenKey { self.scheduleRebuild() }
+            }
         }
+    }
+
+    private var rebuildTask: Task<Void, Never>?
+    private var builtScreenKey: String?
+
+    /// Dragging the delay or width slider changed the settings dozens of times a second;
+    /// rebuild once, when it settles.
+    private func scheduleRebuild() {
+        rebuildTask?.cancel()
+        let first = window == nil && geometry == nil && builtScreenKey == nil
+        rebuildTask = Task { [weak self] in
+            if !first { try? await Task.sleep(for: .milliseconds(250)) }
+            guard !Task.isCancelled, let self else { return }
+            self.rebuild()
+        }
+    }
+
+    private func currentScreenKey() -> String {
+        guard let s = notchScreen() else { return "none" }
+        return "\(s.frame)|\(s.safeAreaInsets.top)"
     }
 
     /// Pinned stays open whatever the pointer does, until `close()`.
@@ -70,6 +95,7 @@ final class NotchController: ObservableObject {
 
     private func rebuild() {
         teardown()
+        builtScreenKey = currentScreenKey()
         let settings = AppModel.shared.settings
         guard settings.notchPanelEnabled, let screen = notchScreen() else { return }
         geometry = NotchGeometry.make(screen: screen.frame,
@@ -252,7 +278,9 @@ final class NotchController: ObservableObject {
 
     func forceClick() {
         let model = AppModel.shared
-        guard isOpen, model.currentPage == "overview", !model.editingHome else { return }
+        // Only the Glass List home can be edited; elsewhere edit mode had no way out.
+        guard isOpen, model.currentPage == "overview", !model.editingHome,
+              model.settings.panelStyle == .glassList else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
         withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { model.editingHome = true }
     }
