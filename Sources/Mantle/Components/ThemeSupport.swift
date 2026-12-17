@@ -107,12 +107,23 @@ struct Card<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             let shape = RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
-            shape.fill(theme.cardFill?.color ?? Color.primary.opacity(0.055))
+            shape.fill(fill)
         }
         .overlay(
             RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
                 .strokeBorder(Color.primary.opacity(theme.showCardBorders ? 0.12 : 0), lineWidth: 1)
         )
+    }
+}
+
+extension Card {
+    /// The native look always draws white text, so a bright custom card fill would hide it.
+    /// Keep the custom fill only when white text still reads on it.
+    private var fill: Color {
+        if let custom = theme.cardFill, !(native && custom.tooBrightForWhiteText) {
+            return custom.color
+        }
+        return Color.primary.opacity(0.055)
     }
 }
 

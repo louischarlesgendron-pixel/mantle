@@ -33,6 +33,20 @@ public struct RGBA: Codable, Hashable, Sendable {
         }
     }
 
+    /// Relative luminance (sRGB, 0 dark to 1 bright), ignoring alpha.
+    public var luminance: Double {
+        func lin(_ v: Double) -> Double {
+            let c = min(max(v, 0), 1)
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * lin(red) + 0.7152 * lin(green) + 0.0722 * lin(blue)
+    }
+
+    /// True when white text on this color would be hard to read: bright and mostly opaque.
+    public var tooBrightForWhiteText: Bool {
+        alpha > 0.35 && luminance > 0.45
+    }
+
     public var hexString: String {
         func c(_ v: Double) -> Int { Int((min(max(v, 0), 1) * 255).rounded()) }
         if alpha >= 0.999 {
