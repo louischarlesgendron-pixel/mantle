@@ -145,3 +145,13 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(RGBA(red: 1, green: 1, blue: 1, alpha: 0.1).tooBrightForWhiteText)
     }
 }
+
+final class FanCurveNameTests: XCTestCase {
+    func testNamesAreShortAndHuman() {
+        XCTAssertEqual(FanCurve.quiet.name, "Quiet")
+        XCTAssertEqual(FanCurve.balanced.name, "Balanced")
+        XCTAssertEqual(FanCurve.cool.name, "Cool")
+        let custom = FanCurve(points: [.init(celsius: 50, percent: 10), .init(celsius: 90, percent: 100)])
+        XCTAssertEqual(custom.name, "Custom")
+    }
+}

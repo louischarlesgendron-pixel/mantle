@@ -92,6 +92,17 @@ public struct FanCurve: Codable, Hashable, Sendable {
 
     private init(uncheckedPoints: [Point]) { self.points = uncheckedPoints }
 
+    /// What to call this curve on screen: a preset's name, otherwise "Custom".
+    /// (Never its debug description: that printed every point and broke the layout.)
+    public var name: String {
+        switch self {
+        case .quiet: return "Quiet"
+        case .balanced: return "Balanced"
+        case .cool: return "Cool"
+        default: return "Custom"
+        }
+    }
+
     public func percent(at celsius: Double) -> Double {
         guard let first = points.first, let last = points.last else { return 100 }
         guard celsius.isFinite else { return 100 }  // Unknown temperature: be safe.

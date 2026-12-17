@@ -195,7 +195,7 @@ struct ControlCenterHome: View {
         switch model.settings.fanMode {
         case .automatic: return "Automatic"
         case .fixed(let p): return "Fixed \(Int(p))%"
-        case .curve(let c): return "\(String(describing: c).capitalized) curve"
+        case .curve(let c): return "\(c.name) curve"
         }
     }
 
@@ -881,7 +881,7 @@ struct GlassListHome: View {
                     Divider()
                     Button("Fan details…") { open(.fans) }
                 } label: {
-                    Text(fanModeName).font(theme.font(0.85, weight: .semibold))
+                    Text(fanModeName).font(theme.font(0.85, weight: .semibold)).lineLimit(1)
                         .padding(.horizontal, 12).padding(.vertical, 5)
                         .background(Capsule().fill(Color.primary.opacity(0.08)))
                 }
@@ -903,7 +903,7 @@ struct GlassListHome: View {
         switch model.settings.fanMode {
         case .automatic: return "Automatic"
         case .fixed(let p): return "Fixed \(Int(p))%"
-        case .curve(let c): return String(describing: c).capitalized
+        case .curve(let c): return c.name
         }
     }
 
