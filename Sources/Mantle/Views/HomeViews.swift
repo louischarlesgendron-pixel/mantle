@@ -125,6 +125,11 @@ struct ControlCenterHome: View {
     @Environment(\.theme) private var theme
     var open: (PanelPage) -> Void
     private let gap: CGFloat = 10
+    @State private var frames: [HomeWidget: CGRect] = [:]
+    @State private var dragging: HomeWidget?
+    @State private var pointer: CGPoint = .zero
+    @State private var grab: CGSize = .zero
+    @State private var lastSwap = Date.distantPast
 
     var body: some View {
         let f = HomeFacts(model: model)
@@ -463,6 +468,11 @@ struct GlassListHome: View {
     @Environment(\.nativeLook) private var nativeLook
     var open: (PanelPage) -> Void
     private let gap: CGFloat = 10
+    @State private var frames: [HomeWidget: CGRect] = [:]
+    @State private var dragging: HomeWidget?
+    @State private var pointer: CGPoint = .zero
+    @State private var grab: CGSize = .zero
+    @State private var lastSwap = Date.distantPast
 
     var body: some View {
         let f = HomeFacts(model: model)
@@ -470,11 +480,16 @@ struct GlassListHome: View {
         let shown = model.settings.homeLayout.items.filter { w in w.feature.map(f.on) ?? true }
         VStack(spacing: gap) {
             ForEach(Array(HomeLayout.rows(for: shown).enumerated()), id: \.offset) { _, row in
-                rowView(row, f)
+                rowView(row, f).zIndex(dragging.map { row.widgets.contains($0) } == true ? 10 : 0)
             }
             if editing { addTray(f) }
             footer
         }
+        .contentShape(Rectangle())
+        .gesture(reorderGesture, including: editing ? .all : .subviews)
+        .coordinateSpace(name: "home")
+        .onPreferenceChange(HomeFrameKey.self) { frames = $0 }
+        .onChange(of: editing) { _, on in if !on { dragging = nil } }
         .animation(.spring(response: 0.38, dampingFraction: 0.78), value: model.settings.homeLayout)
         .animation(.spring(response: 0.38, dampingFraction: 0.78), value: editing)
     }
@@ -561,30 +576,75 @@ struct GlassListHome: View {
 
     // MARK: Editing
 
-    /// In edit mode a widget wiggles, shows a remove badge, and can be dragged onto another
-    /// to move it there. Its own buttons are switched off so a drag never fires them.
+    /// In edit mode a widget wiggles, shows a remove badge, and follows the pointer while it is
+    /// dragged (see `reorderGesture`). Its own buttons are switched off so a drag never fires them.
     @ViewBuilder
     private func editable<V: View>(_ w: HomeWidget, @ViewBuilder _ content: () -> V) -> some View {
         if model.editingHome {
-            content()
-                .allowsHitTesting(false)
-                .overlay(alignment: .topLeading) {
-                    Button { model.settings.homeLayout.remove(w) } label: {
-                        Image(systemName: "minus").font(.system(size: 10, weight: .heavy)).foregroundStyle(.white)
-                            .frame(width: 20, height: 20)
-                            .background(Circle().fill(Color.red))
-                            .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
+            let lifted = dragging == w
+            ZStack {
+                content()
+                    .allowsHitTesting(false)
+                    .overlay(alignment: .topLeading) {
+                        Button { model.settings.homeLayout.remove(w) } label: {
+                            Image(systemName: "minus").font(.system(size: 10, weight: .heavy)).foregroundStyle(.white)
+                                .frame(width: 20, height: 20)
+                                .background(Circle().fill(Color.red))
+                                .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
+                        }
+                        .buttonStyle(PressStyle())
+                        .offset(x: -6, y: -6)
+                        .help("Remove \(w.title)")
                     }
-                    .buttonStyle(PressStyle())
-                    .offset(x: -6, y: -6)
-                    .help("Remove \(w.title)")
-                }
-                .modifier(Wiggle(seed: w.rawValue.hashValue))
-                .modifier(DragToMove(widget: w))
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
+                    .modifier(Wiggle(seed: w.rawValue.hashValue, paused: lifted))
+                    .scaleEffect(lifted ? 1.06 : 1)
+                    .shadow(color: .black.opacity(lifted ? 0.4 : 0), radius: lifted ? 14 : 0, y: lifted ? 8 : 0)
+                    .offset(lifted ? liftOffset(w) : .zero)
+            }
+            // Measured on the wrapper, so it is the widget's slot even while its content is dragged away.
+            .background(GeometryReader { g in
+                Color.clear.preference(key: HomeFrameKey.self, value: [w: g.frame(in: .named("home"))])
+            })
+            .zIndex(lifted ? 10 : 0)
+            .transition(.scale(scale: 0.6).combined(with: .opacity))
         } else {
             content()
         }
+    }
+
+    // MARK: Drag to reorder
+
+    /// Gesture-based, because system drag and drop needs the app to be active and Mantle's panel never is.
+    /// One gesture on the whole grid picks the widget under the first touch, so the drag survives
+    /// the widget's row being rebuilt when it changes places.
+    private var reorderGesture: some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named("home"))
+            .onChanged { v in
+                if dragging == nil {
+                    guard let (w, r) = frames.first(where: { $0.value.contains(v.startLocation) }),
+                          // Leave the remove badge alone.
+                          !CGRect(x: r.minX - 8, y: r.minY - 8, width: 28, height: 28).contains(v.startLocation) else { return }
+                    dragging = w
+                    grab = CGSize(width: v.startLocation.x - r.midX, height: v.startLocation.y - r.midY)
+                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                }
+                guard let w = dragging else { return }
+                pointer = v.location
+                // Wait for the neighbours to finish sliding before reacting to them again.
+                guard Date().timeIntervalSince(lastSwap) > 0.22,
+                      let target = frames.first(where: { $0.key != w && $0.value.contains(v.location) })?.key,
+                      let index = model.settings.homeLayout.items.firstIndex(of: target) else { return }
+                if HomeReorder.move(w, toIndex: index, in: model) { lastSwap = Date() }
+            }
+            .onEnded { _ in
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { dragging = nil }
+            }
+    }
+
+    /// How far the dragged widget sits from its slot so it stays under the pointer.
+    private func liftOffset(_ w: HomeWidget) -> CGSize {
+        guard let r = frames[w] else { return .zero }
+        return CGSize(width: pointer.x - grab.width - r.midX, height: pointer.y - grab.height - r.midY)
     }
 
     /// Everything you could add, one tap each.
@@ -599,7 +659,7 @@ struct GlassListHome: View {
                     .help("Go back to the standard layout")
             }
             if hidden.isEmpty {
-                Text("Everything is on your home screen. Drag a widget onto another to move it.")
+                Text("Everything is on your home screen. Drag any widget to move it.")
                     .font(theme.font(0.82)).foregroundStyle(.secondary)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
@@ -619,12 +679,11 @@ struct GlassListHome: View {
                         .transition(.scale.combined(with: .opacity))
                     }
                 }
-                Text("Drag a widget onto another to move it.").font(theme.font(0.78)).foregroundStyle(.secondary)
+                Text("Drag any widget to move it.").font(theme.font(0.78)).foregroundStyle(.secondary)
             }
         }
         .padding(14)
         .glassTile(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .modifier(DragToMove(widget: nil))
     }
 
     // MARK: Pieces
@@ -907,7 +966,16 @@ private struct GlassTile<S: Shape>: ViewModifier {
     private func nativeBody(_ content: Content) -> some View {
         let rim = NativeLookTuning.rim
         return content
-            .background(shape.fill(highlighted ? Color.white.opacity(0.94) : Color.white.opacity(NativeLookTuning.moduleFill)))
+            .background {
+                if highlighted {
+                    shape.fill(Color.white.opacity(0.94))
+                } else {
+                    ZStack {
+                        shape.fill(Color.black.opacity(NativeLookTuning.moduleShade))
+                        shape.fill(Color.white.opacity(NativeLookTuning.moduleFill))
+                    }
+                }
+            }
             .overlay(shape.stroke(LinearGradient(stops: [
                 .init(color: .white.opacity(rim), location: 0),
                 .init(color: .white.opacity(rim * 0.18), location: 0.45),
@@ -928,31 +996,23 @@ private struct GlassTile<S: Shape>: ViewModifier {
     }
 }
 
-/// Drag a widget and drop it on another to put it there (nil: drop at the end).
-/// Left out of offscreen previews, which can't draw drag areas.
-private struct DragToMove: ViewModifier {
-    @EnvironmentObject private var model: AppModel
-    let widget: HomeWidget?
-
-    func body(content: Content) -> some View {
-        if PreviewRenderer.isRendering {
-            content
-        } else if let widget {
-            content
-                .draggable(widget.rawValue) {
-                    Label(widget.title, systemImage: widget.symbol).padding(8).background(.regularMaterial, in: Capsule())
-                }
-                .dropDestination(for: String.self) { names, _ in drop(names, before: widget) }
-        } else {
-            content.dropDestination(for: String.self) { names, _ in drop(names, before: nil) }
-        }
+/// Where each home widget sits, in the "home" coordinate space.
+private struct HomeFrameKey: PreferenceKey {
+    static var defaultValue: [HomeWidget: CGRect] = [:]
+    static func reduce(value: inout [HomeWidget: CGRect], nextValue: () -> [HomeWidget: CGRect]) {
+        value.merge(nextValue()) { $1 }
     }
+}
 
-    private func drop(_ names: [String], before target: HomeWidget?) -> Bool {
-        guard let moved = names.first.flatMap(HomeWidget.init(rawValue:)) else { return false }
-        withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) {
-            model.settings.homeLayout.move(moved, before: target)
-        }
+/// The one place a drag-reorder lands, shared by the gesture and the `drag-sim` debug hook.
+@MainActor
+enum HomeReorder {
+    @discardableResult
+    static func move(_ w: HomeWidget, toIndex index: Int, in model: AppModel) -> Bool {
+        var layout = model.settings.homeLayout
+        guard layout.move(w, toIndex: index) else { return false }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { model.settings.homeLayout = layout }
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         return true
     }
 }

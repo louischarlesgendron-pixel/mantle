@@ -30,6 +30,9 @@ struct NotchRootView: View {
         }
         .environment(\.theme, theme)
         .environment(\.nativeLook, native)
+        // Brighter secondary and tertiary text than the system's grey, so labels such as
+        // "User", "Memory" or "of 995 GB" stay readable on light wallpapers too.
+        .modifier(NativeTextLevels(on: native))
         // Island is always black, and the native look always uses white vibrant content
         // (as Control Center does in light mode too). Otherwise follow the theme, and with
         // no theme preference, the Mac's own mode.
@@ -93,7 +96,18 @@ struct NotchRootView: View {
         if native {
             let dark = (theme.colorScheme ?? systemScheme) == .dark
             let dim = dark ? NativeLookTuning.dim.dark : NativeLookTuning.dim.light
-            Color.clear.mantleGlass(in: shape, tint: Color.black.opacity(dim), clear: NativeLookTuning.clearGlass)
+            // Control Center's backdrop is light glass even with white text on top; the
+            // modules carry the contrast. (The panel's contents are forced dark.)
+            let glassScheme: ColorScheme = switch NativeLookTuning.glassScheme {
+                case 1: .light
+                case 2: .dark
+                default: systemScheme
+            }
+            Color.clear.mantleGlass(in: shape, tint: dim > 0 ? Color.black.opacity(dim) : nil, clear: NativeLookTuning.clearGlass)
+                .environment(\.colorScheme, glassScheme)
+                // Morphing live glass from one appearance to the other made it render solid
+                // black for a few seconds (seen in captures). Build a fresh layer instead.
+                .id(glassScheme)
         } else {
             Color.clear.mantleGlass(in: shape)
         }
@@ -135,8 +149,8 @@ struct ForcedScheme: ViewModifier {
 /// The opening motion's springs. `current` is what ships; checks can swap in variants.
 struct OpenMotion {
     /// The shape's spring, and how far ahead the width runs of the height (0 = together).
-    var shapeResponse = 0.48, shapeDamping = 0.82, widthLead = 0.35
-    var contentResponse = 0.36, contentDamping = 0.9, contentDelay = 0.04
+    var shapeResponse = 0.62, shapeDamping = 0.84, widthLead = 0.35
+    var contentResponse = 0.42, contentDamping = 0.9, contentDelay = 0.08
     var contentScale = 0.97, contentBlur = 3.0
 
     nonisolated(unsafe) static var current = OpenMotion()
@@ -189,5 +203,18 @@ struct RevealShape: Shape {
         let r = closedRadius + (openRadius - closedRadius) * max(0, min(1, p))
         let frame = CGRect(x: rect.midX - w / 2, y: rect.minY, width: w, height: max(h, closed.height))
         return NotchShape(earRadius: earRadius, bottomRadius: r).path(in: frame)
+    }
+}
+
+
+/// Sets what `.primary`, `.secondary` and `.tertiary` resolve to inside the panel.
+private struct NativeTextLevels: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on {
+            content.foregroundStyle(Color.white, Color.white.opacity(0.78), Color.white.opacity(0.6))
+        } else {
+            content
+        }
     }
 }

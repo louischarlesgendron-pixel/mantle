@@ -48,6 +48,11 @@ enum DebugHooks {
         case "home-add": if let w = parts.dropFirst().first.flatMap(HomeWidget.init(rawValue:)) { model.settings.homeLayout.add(w) }
         case "home-move":
             if parts.count == 3, let w = HomeWidget(rawValue: parts[1]) { model.settings.homeLayout.move(w, before: HomeWidget(rawValue: parts[2])) }
+        case "drag-sim":
+            // drag-sim:<widget>:<index> finishes a drag the way the gesture does (spring, haptic, saved).
+            if parts.count == 3, let w = HomeWidget(rawValue: parts[1]), let i = Int(parts[2]) {
+                HomeReorder.move(w, toIndex: i, in: model)
+            }
         case "home-reset": model.settings.homeLayout = .standard
         case "timer": if let s = parts.dropFirst().first.flatMap(Double.init) { model.startTimer(s) }
         case "timer-cancel": model.cancelTimer()
@@ -95,9 +100,11 @@ enum DebugHooks {
             // look:<lightDim>,<darkDim>,<clear 0|1>,<moduleFill>,<rim> to compare variants.
             if parts.count > 1 {
                 let v = parts[1].split(separator: ",").compactMap { Double($0) }
-                if v.count == 5 {
+                if v.count >= 5 {
                     NativeLookTuning.dim = (v[0], v[1]); NativeLookTuning.clearGlass = v[2] == 1
                     NativeLookTuning.moduleFill = v[3]; NativeLookTuning.rim = v[4]
+                    if v.count > 5 { NativeLookTuning.moduleShade = v[5] }
+                    if v.count > 6 { NativeLookTuning.glassScheme = Int(v[6]) }
                     NotchController.shared.close()
                 }
             }

@@ -34,6 +34,21 @@ final class HomeLayoutTests: XCTestCase {
         XCTAssertEqual(l.items.filter { $0 == .fans }.count, 1)
     }
 
+    func testMoveToIndex() {
+        var l = HomeLayout(items: [.colors, .notes, .timer, .lock])
+        XCTAssertTrue(l.move(.colors, toIndex: 2))
+        XCTAssertEqual(l.items, [.notes, .timer, .colors, .lock])
+        XCTAssertTrue(l.move(.lock, toIndex: 0))
+        XCTAssertEqual(l.items, [.lock, .notes, .timer, .colors])
+        XCTAssertFalse(l.move(.lock, toIndex: 0))
+        XCTAssertTrue(l.move(.lock, toIndex: 99)) // clamped to the end
+        XCTAssertEqual(l.items.last, .lock)
+        XCTAssertTrue(l.move(.lock, toIndex: -5)) // clamped to the start
+        XCTAssertEqual(l.items.first, .lock)
+        XCTAssertFalse(l.move(.shelf, toIndex: 0)) // not in the layout
+        XCTAssertEqual(l.items.count, 4)
+    }
+
     func testListMoveMatchesSwiftUISemantics() {
         var l = HomeLayout(items: [.colors, .notes, .timer])
         l.move(fromOffsets: [0], toOffset: 3)

@@ -165,6 +165,19 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         if let target, let i = items.firstIndex(of: target) { items.insert(w, at: i) } else { items.append(w) }
     }
 
+    /// Puts a widget at `index` of the final order (clamped), the others shifting along.
+    /// Dragging onto a widget uses that widget's index, so it swaps places in either direction.
+    /// Returns whether anything changed.
+    @discardableResult
+    public mutating func move(_ w: HomeWidget, toIndex index: Int) -> Bool {
+        guard let from = items.firstIndex(of: w) else { return false }
+        let to = min(max(0, index), items.count - 1)
+        guard to != from else { return false }
+        items.remove(at: from)
+        items.insert(w, at: to)
+        return true
+    }
+
     public mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
         let moving = source.map { items[$0] }
         var rest = items.enumerated().filter { !source.contains($0.offset) }.map(\.element)
@@ -183,6 +196,14 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         case wide(HomeWidget)
         /// Up to four tiles.
         case tiles([HomeWidget])
+
+        public var widgets: [HomeWidget] {
+            switch self {
+            case .pillsBesideCard(let pills, let card): return pills + [card]
+            case .pills(let w), .tiles(let w): return w
+            case .wide(let w): return [w]
+            }
+        }
     }
 
     /// Groups the visible widgets into rows, keeping their order.
