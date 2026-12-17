@@ -52,6 +52,8 @@ final class AppModel: ObservableObject {
 
     @Published var clipboard: ClipboardHistory
     @Published var scratchpad: Scratchpad
+    @Published var snippets: SnippetList
+    @Published var shelf: FileShelf
     @Published private(set) var keepAwakeActive = false
     @Published private(set) var keepAwakeRemaining: TimeInterval?
     @Published private(set) var runningApps: [RunningAppInfo] = []
@@ -97,6 +99,8 @@ final class AppModel: ObservableObject {
     private static let settingsKey = "settings.v1"
     private let clipboardStore: JSONFileStore<ClipboardHistory>
     private let notesStore: JSONFileStore<Scratchpad>
+    let snippetsStore: JSONFileStore<SnippetList>
+    let shelfStore: JSONFileStore<FileShelf>
 
     static var supportDirectory: URL {
         // Checks run a second copy of the app against a throwaway folder, never your real data.
@@ -118,6 +122,12 @@ final class AppModel: ObservableObject {
         history.maxItems = loaded.clipboardMaxItems
         clipboard = history
         scratchpad = notesStore.load() ?? Scratchpad()
+        snippetsStore = JSONFileStore(url: Self.supportDirectory.appendingPathComponent("snippets.json"))
+        shelfStore = JSONFileStore(url: Self.supportDirectory.appendingPathComponent("shelf.json"))
+        snippets = snippetsStore.load() ?? SnippetList()
+        var savedShelf = shelfStore.load() ?? FileShelf()
+        savedShelf.pruneMissing()
+        shelf = savedShelf
         if let first = loaded.orderedEnabledFeatures.first { selectedFeature = first }
     }
 

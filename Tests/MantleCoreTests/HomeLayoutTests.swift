@@ -8,7 +8,7 @@ final class HomeLayoutTests: XCTestCase {
         XCTAssertEqual(rows[1], .wide(.nowPlaying))
         XCTAssertTrue(rows.contains(.tiles([.colors, .notes, .timer, .quitApps])))
         XCTAssertTrue(rows.contains(.tiles([.darkMode, .lock, .sleepDisplay, .cleanLink])))
-        XCTAssertTrue(rows.contains(.tiles([.screenshot, .copyText, .scanQR])))
+        XCTAssertTrue(rows.contains(.tiles([.screenshot, .copyText, .scanQR, .snippets])))
         XCTAssertEqual(rows.last, .wide(.fans))
     }
 
@@ -25,7 +25,7 @@ final class HomeLayoutTests: XCTestCase {
         XCTAssertTrue(l.hidden.contains(.timer))
         l.add(.activity) // joins the other tiles, not the end
         XCTAssertEqual(l.items[l.items.firstIndex(of: .activity)! + 1], .fans)
-        XCTAssertEqual(l.items[l.items.firstIndex(of: .activity)! - 1], .scanQR)
+        XCTAssertEqual(l.items[l.items.firstIndex(of: .activity)! - 1], .shelf)
         l.move(.fans, before: .keepAwake)
         XCTAssertEqual(l.items.first, .fans)
         l.move(.fans, before: nil)
@@ -45,7 +45,7 @@ final class HomeLayoutTests: XCTestCase {
     func testDecodingSkipsUnknownWidgetsAndOldSettingsGetTheStandardLayout() throws {
         let l = try JSONDecoder().decode(HomeLayout.self, from: Data(#"{"items":["lock","gone","lock","timer"]}"#.utf8))
         // An old save (no "known") gets the widgets added since, and keeps its own order.
-        XCTAssertEqual(l.items, [.lock, .timer, .screenshot, .copyText, .scanQR])
+        XCTAssertEqual(l.items, [.lock, .timer, .screenshot, .copyText, .scanQR, .snippets, .shelf])
         let removedByUser = try JSONDecoder().decode(HomeLayout.self, from: JSONEncoder().encode(HomeLayout(items: [.lock])))
         XCTAssertEqual(removedByUser.items, [.lock], "a widget you removed stays removed")
         XCTAssertEqual(AppSettings.decode(Data("{}".utf8)).homeLayout, .standard)

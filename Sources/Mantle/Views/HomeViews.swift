@@ -4,7 +4,7 @@ import MantleSystem
 
 /// The pages you can open from a home screen.
 enum PanelPage: String, Hashable, CaseIterable, Identifiable {
-    case overview, system, activity, colors, timer, fans, clipboard, windows, notes, tools
+    case overview, system, activity, colors, timer, fans, clipboard, windows, notes, snippets, shelf, tools
 
     var id: String { rawValue }
 
@@ -19,6 +19,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .clipboard: return "Clipboard"
         case .windows: return "Windows"
         case .notes: return "Notes"
+        case .snippets: return "Snippets"
+        case .shelf: return "File Shelf"
         case .tools: return "More Tools"
         }
     }
@@ -34,6 +36,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .clipboard: return "doc.on.clipboard"
         case .windows: return "rectangle.split.2x1"
         case .notes: return "note.text"
+        case .snippets: return "text.quote"
+        case .shelf: return "tray.full"
         case .tools: return "wrench.and.screwdriver"
         }
     }
@@ -41,7 +45,7 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
     /// The feature that has to be on for this page to exist.
     var feature: FeatureID? {
         switch self {
-        case .overview, .tools: return nil
+        case .overview, .tools, .snippets, .shelf: return nil
         case .system, .activity: return .system
         case .colors: return .colorPicker
         case .timer: return .toggles
@@ -64,6 +68,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .clipboard: ClipboardPage(compactRows: false)
         case .windows: WindowsPage()
         case .notes: ScratchpadPage()
+        case .snippets: SnippetsPage()
+        case .shelf: ShelfPage()
         case .tools: ToolsPage()
         }
     }
@@ -538,9 +544,16 @@ struct GlassListHome: View {
         case .screenshot: t = Tool(w.symbol, w.title) { model.capture(.screenshot) }
         case .copyText: t = Tool(w.symbol, w.title) { model.capture(.text) }
         case .scanQR: t = Tool(w.symbol, w.title) { model.capture(.qr) }
+        case .snippets: t = Tool(w.symbol, w.title) { open(.snippets) }
+        case .shelf:
+            // Files can be dropped right on the tile, without opening the shelf.
+            let n = model.shelf.items.count
+            return AnyView(tileButton(Tool(n > 0 ? "tray.full.fill" : "tray", n > 0 ? "Shelf (\(n))" : w.title,
+                                           isOn: n > 0) { open(.shelf) }, live: nil)
+                .modifier(ShelfDrop(targeted: .constant(false))))
         default: t = Tool(w.symbol, w.title) {}
         }
-        return tileButton(t, live: w == .timer ? AnyView(TimerTileLabel()) : nil)
+        return AnyView(tileButton(t, live: w == .timer ? AnyView(TimerTileLabel()) : nil))
     }
 
     // MARK: Editing

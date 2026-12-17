@@ -9,6 +9,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
     // Small tiles
     case colors, notes, timer, quitApps, cleanLink, darkMode, desktopIcons, lock, sleepDisplay, activity
     case screenshot, copyText, scanQR
+    case snippets, shelf
 
     public var id: String { rawValue }
 
@@ -46,6 +47,8 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .screenshot: return "Screenshot"
         case .copyText: return "Copy text"
         case .scanQR: return "Scan QR"
+        case .snippets: return "Snippets"
+        case .shelf: return "File shelf"
         }
     }
 
@@ -72,6 +75,8 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .screenshot: return "camera.viewfinder"
         case .copyText: return "text.viewfinder"
         case .scanQR: return "qrcode.viewfinder"
+        case .snippets: return "text.quote"
+        case .shelf: return "tray.full"
         }
     }
 
@@ -88,7 +93,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .quitApps: return .quitApps
         case .cleanLink: return .cleanURL
         case .darkMode, .desktopIcons, .lock, .sleepDisplay: return .toggles
-        case .nowPlaying, .sound, .display, .timer, .screenshot, .copyText, .scanQR: return nil
+        case .nowPlaying, .sound, .display, .timer, .screenshot, .copyText, .scanQR, .snippets, .shelf: return nil
         }
     }
 }
@@ -104,6 +109,7 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         .colors, .notes, .timer, .quitApps,
         .darkMode, .lock, .sleepDisplay, .cleanLink,
         .screenshot, .copyText, .scanQR,
+        .snippets, .shelf,
         .fans,
     ])
 
