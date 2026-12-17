@@ -10,7 +10,7 @@ struct PanelView: View {
     /// Shown inside the notch panel, which draws its own glass and shape.
     var inNotch = false
 
-    @State private var page: PanelPage?
+    @State private var page: PanelPage? = AppModel.shared.pageToRestore()
     @State private var islandTab: PanelPage = .overview
 
     private var style: PanelStyle { model.settings.panelStyle }
@@ -38,6 +38,24 @@ struct PanelView: View {
         .modifier(PanelChrome(theme: theme, style: style, enabled: !inNotch))
         .onReceive(NotificationCenter.default.publisher(for: .mantleOpenPage)) { note in
             if let p = note.object as? PanelPage { go(p) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .mantleGoBack)) { _ in
+            if page != nil { go(nil) }
+        }
+        // The notch panel exists only while open; the menu bar one stays loaded, so it
+        // watches its window instead.
+        .onAppear {
+            model.currentPage = page?.rawValue ?? "overview"
+            if inNotch { model.panelAppeared(true) }
+        }
+        .onDisappear {
+            model.rememberPage(page)
+            if inNotch { model.panelAppeared(false) }
+        }
+        .background {
+            if !inNotch && !PreviewRenderer.isRendering {
+                WindowVisibilityReader { model.panelAppeared($0) }
+            }
         }
         .modifier(ForcedScheme(scheme: style == .island ? .dark : nil))
     }
@@ -81,15 +99,21 @@ struct PanelView: View {
     private var header: some View {
         HStack(spacing: 8) {
             if let page, style != .island {
+                // Chevron and title are one big target: the old 28-point circle was easy to miss.
                 Button { go(nil) } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 12, weight: .bold))
-                        .frame(width: 28, height: 28)
-                        .tileSurface(Circle())
+                    HStack(spacing: 8) {
+                        Image(systemName: "chevron.left").font(.system(size: 12, weight: .bold))
+                            .frame(width: 28, height: 28)
+                            .tileSurface(Circle())
+                        Text(page.title).font(theme.font(1.1, weight: .bold)).foregroundStyle(Color.primary)
+                    }
+                    .frame(minHeight: 36)
+                    .padding(.trailing, 12)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
-                .help("Back")
+                .help("Back (Esc)")
                 .keyboardShortcut("[", modifiers: .command)
-                Text(page.title).font(theme.font(1.1, weight: .bold))
             } else {
                 Text(style == .island ? islandTab.title : "Mantle").font(theme.font(1.1, weight: .bold))
             }
@@ -164,6 +188,8 @@ private struct PanelChrome: ViewModifier {
 }
 
 extension Notification.Name {
+    /// Step back out of the current page (Esc, the mouse's Back button).
+    static let mantleGoBack = Notification.Name("app.mantle.goBack")
     /// Any view can ask the panel to show a page (for example "Apps ›" on a System card).
     static let mantleOpenPage = Notification.Name("app.mantle.openPage")
 }

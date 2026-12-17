@@ -60,7 +60,7 @@ final class HUDController: ObservableObject {
         w.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         w.ignoresMouseEvents = true
         w.title = "Mantle HUD"
-        w.contentView = NSHostingView(rootView: HUDView(hud: self).environmentObject(AppModel.shared))
+        w.contentView = FirstClickHostingView(rootView: HUDView(hud: self).environmentObject(AppModel.shared))
         window = w
     }
 

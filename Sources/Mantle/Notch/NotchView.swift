@@ -29,6 +29,12 @@ struct NotchRootView: View {
         .animation(notch.isOpen ? Self.openSpring : Self.closeSpring, value: notch.isOpen)
     }
 
+    /// Nothing at all while closed (see `contentMounted`).
+    @ViewBuilder
+    private var panel: some View {
+        if notch.contentMounted { PanelView(inNotch: true) } else { Color.clear }
+    }
+
     private var notchSize: CGSize { notch.geometry?.notch.size ?? NotchGeometry.standInSize }
 
     private func glassNotch(_ theme: Theme) -> some View {
@@ -38,7 +44,7 @@ struct NotchRootView: View {
         let shape = NotchShape(earRadius: NotchController.earRadius,
                                bottomRadius: open ? theme.panelCornerRadius + 6 : notchSize.height / 3)
 
-        return PanelView(inNotch: true)
+        return panel
             .frame(width: theme.panelWidth, height: full.height - notchSize.height)
             .padding(.top, notchSize.height)
             .opacity(open ? 1 : 0)
@@ -68,7 +74,7 @@ struct NotchRootView: View {
             shape.fill(Color.black)
                 .frame(width: size.width, height: size.height)
                 .shadow(color: .black.opacity(open ? 0.3 : 0), radius: 22, y: 10)
-            PanelView(inNotch: true)
+            panel
                 .frame(width: theme.panelWidth, height: openSize.height - notchSize.height)
                 .padding(.top, notchSize.height)
                 .opacity(open ? 1 : 0)

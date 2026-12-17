@@ -94,6 +94,10 @@ public struct NotchHoverTracker: Sendable {
         return state
     }
 
+    /// True while a delay is running (about to open or about to close): the caller must
+    /// keep feeding positions until it settles, even if the pointer stops moving.
+    public var isSettling: Bool { since != nil }
+
     /// Open or close right away (a click, a shortcut, a test).
     public mutating func force(_ newState: State) {
         state = newState

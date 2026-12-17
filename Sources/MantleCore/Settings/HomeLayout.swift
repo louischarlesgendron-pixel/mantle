@@ -1,0 +1,186 @@
+import Foundation
+
+/// Something you can put on the panel's home screen.
+public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
+    // Pills and cards
+    case keepAwake, clipboard, system
+    // Full-width rows
+    case nowPlaying, sound, display, windows, fans
+    // Small tiles
+    case colors, notes, timer, quitApps, cleanLink, darkMode, desktopIcons, lock, sleepDisplay, activity
+
+    public var id: String { rawValue }
+
+    public enum Size: Sendable { case pill, card, wide, tile }
+
+    public var size: Size {
+        switch self {
+        case .keepAwake, .clipboard: return .pill
+        case .system: return .card
+        case .nowPlaying, .sound, .display, .windows, .fans: return .wide
+        default: return .tile
+        }
+    }
+
+    public var title: String {
+        switch self {
+        case .keepAwake: return "Keep Awake"
+        case .clipboard: return "Clipboard"
+        case .system: return "System"
+        case .nowPlaying: return "Now Playing"
+        case .sound: return "Sound"
+        case .display: return "Brightness"
+        case .windows: return "Window Layouts"
+        case .fans: return "Fan"
+        case .colors: return "Color"
+        case .notes: return "Notes"
+        case .timer: return "Timer"
+        case .quitApps: return "Quit apps"
+        case .cleanLink: return "Clean link"
+        case .darkMode: return "Dark mode"
+        case .desktopIcons: return "Desktop icons"
+        case .lock: return "Lock"
+        case .sleepDisplay: return "Sleep display"
+        case .activity: return "Activity"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .keepAwake: return "cup.and.saucer"
+        case .clipboard: return "doc.on.clipboard"
+        case .system: return "cpu"
+        case .nowPlaying: return "music.note"
+        case .sound: return "speaker.wave.2.fill"
+        case .display: return "sun.max.fill"
+        case .windows: return "rectangle.split.2x1"
+        case .fans: return "fan"
+        case .colors: return "eyedropper"
+        case .notes: return "note.text"
+        case .timer: return "timer"
+        case .quitApps: return "xmark.app"
+        case .cleanLink: return "link"
+        case .darkMode: return "circle.lefthalf.filled"
+        case .desktopIcons: return "menubar.dock.rectangle"
+        case .lock: return "lock.fill"
+        case .sleepDisplay: return "moon.fill"
+        case .activity: return "chart.bar.xaxis"
+        }
+    }
+
+    /// The feature that must be turned on (in Settings > General) for this to show.
+    public var feature: FeatureID? {
+        switch self {
+        case .keepAwake: return .keepAwake
+        case .clipboard: return .clipboard
+        case .system, .activity: return .system
+        case .windows: return .windows
+        case .fans: return .fans
+        case .colors: return .colorPicker
+        case .notes: return .scratchpad
+        case .quitApps: return .quitApps
+        case .cleanLink: return .cleanURL
+        case .darkMode, .desktopIcons, .lock, .sleepDisplay: return .toggles
+        case .nowPlaying, .sound, .display, .timer: return nil
+        }
+    }
+}
+
+/// Which widgets the home screen shows, in order. Edited from the panel (Edit) or Settings.
+public struct HomeLayout: Codable, Equatable, Sendable {
+    public private(set) var items: [HomeWidget]
+
+    public static let standard = HomeLayout(items: [
+        .keepAwake, .clipboard, .system,
+        .nowPlaying, .sound, .display,
+        .windows,
+        .colors, .notes, .timer, .quitApps,
+        .darkMode, .lock, .sleepDisplay, .cleanLink,
+        .fans,
+    ])
+
+    public init(items: [HomeWidget]) {
+        var seen = Set<HomeWidget>()
+        self.items = items.filter { seen.insert($0).inserted }
+    }
+
+    // Saved as names, so a widget removed in a later version is skipped, not an error.
+    private enum CodingKeys: String, CodingKey { case items }
+    public init(from decoder: Decoder) throws {
+        let names = try decoder.container(keyedBy: CodingKeys.self).decode([String].self, forKey: .items)
+        self.init(items: names.compactMap(HomeWidget.init(rawValue:)))
+    }
+
+    /// Widgets you could add.
+    public var hidden: [HomeWidget] { HomeWidget.allCases.filter { !items.contains($0) } }
+
+    public func contains(_ w: HomeWidget) -> Bool { items.contains(w) }
+
+    public mutating func remove(_ w: HomeWidget) { items.removeAll { $0 == w } }
+
+    /// Adds a widget next to others of its size, so a new tile joins the tiles.
+    public mutating func add(_ w: HomeWidget) {
+        guard !items.contains(w) else { return }
+        if let last = items.lastIndex(where: { $0.size == w.size }) {
+            items.insert(w, at: last + 1)
+        } else {
+            items.append(w)
+        }
+    }
+
+    /// Moves a widget to just before another (or to the end with nil).
+    public mutating func move(_ w: HomeWidget, before target: HomeWidget?) {
+        guard w != target, items.contains(w) else { return }
+        items.removeAll { $0 == w }
+        if let target, let i = items.firstIndex(of: target) { items.insert(w, at: i) } else { items.append(w) }
+    }
+
+    public mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let moving = source.map { items[$0] }
+        var rest = items.enumerated().filter { !source.contains($0.offset) }.map(\.element)
+        let shift = source.filter { $0 < destination }.count
+        rest.insert(contentsOf: moving, at: min(max(0, destination - shift), rest.count))
+        items = rest
+    }
+
+    // MARK: Arranging
+
+    public enum Row: Equatable, Sendable {
+        /// Pills stacked on the left, a card on the right.
+        case pillsBesideCard(pills: [HomeWidget], card: HomeWidget)
+        /// Up to two pills side by side.
+        case pills([HomeWidget])
+        case wide(HomeWidget)
+        /// Up to four tiles.
+        case tiles([HomeWidget])
+    }
+
+    /// Groups the visible widgets into rows, keeping their order.
+    public static func rows(for widgets: [HomeWidget]) -> [Row] {
+        var rows: [Row] = []
+        var i = 0
+        while i < widgets.count {
+            let w = widgets[i]
+            switch w.size {
+            case .wide:
+                rows.append(.wide(w)); i += 1
+            case .tile:
+                var run: [HomeWidget] = []
+                while i < widgets.count, widgets[i].size == .tile { run.append(widgets[i]); i += 1 }
+                stride(from: 0, to: run.count, by: 4).forEach { rows.append(.tiles(Array(run[$0..<min($0 + 4, run.count)]))) }
+            case .pill, .card:
+                var run: [HomeWidget] = []
+                while i < widgets.count, [.pill, .card].contains(widgets[i].size) { run.append(widgets[i]); i += 1 }
+                var pills = run.filter { $0.size == .pill }
+                for card in run.filter({ $0.size == .card }) {
+                    // A card takes up to two pills beside it, as tall as they are.
+                    let beside = Array(pills.prefix(2))
+                    pills.removeFirst(beside.count)
+                    rows.append(.pillsBesideCard(pills: beside, card: card))
+                }
+                stride(from: 0, to: pills.count, by: 2).forEach { rows.append(.pills(Array(pills[$0..<min($0 + 2, pills.count)]))) }
+            }
+        }
+        return rows
+    }
+}

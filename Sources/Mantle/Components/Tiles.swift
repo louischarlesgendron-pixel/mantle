@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import MantleCore
 
@@ -203,8 +204,56 @@ struct MiniGauge: View {
 struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            // The whole frame takes the click, not just the drawn pixels: without this,
+            // clicks on the see-through parts of a glass button were ignored.
+            .contentShape(Rectangle())
             .scaleEffect(configuration.isPressed ? 0.95 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+/// Takes the first click even when the window isn't focused (the notch panel never steals
+/// focus from the app you're in), so a click is never spent just activating the window.
+final class FirstClickHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// Reports whether the window holding this view is on screen (the menu bar panel).
+struct WindowVisibilityReader: NSViewRepresentable {
+    var onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> ReaderView { ReaderView(onChange: onChange) }
+    func updateNSView(_ view: ReaderView, context: Context) { view.onChange = onChange }
+    static func dismantleNSView(_ view: ReaderView, coordinator: ()) { view.report(false) }
+
+    final class ReaderView: NSView {
+        var onChange: (Bool) -> Void
+        private var visible = false
+        private var observers: [NSObjectProtocol] = []
+        init(onChange: @escaping (Bool) -> Void) { self.onChange = onChange; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return report(false) }
+            for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.willCloseNotification] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] n in
+                    MainActor.assumeIsolated { () -> Void in
+                        self?.report(n.name == NSWindow.willCloseNotification ? false : self?.window.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false)
+                    }
+                })
+            }
+            report(window.isVisible && window.occlusionState.contains(.visible))
+        }
+
+        func report(_ v: Bool) {
+            guard v != visible else { return }
+            visible = v
+            onChange(v)
+        }
+        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
     }
 }

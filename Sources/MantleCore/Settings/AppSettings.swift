@@ -128,6 +128,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var panelStyle: PanelStyle = .glassList
     /// Colors picked with the color picker, newest first.
     public var colorHistory = ColorHistory()
+    public var homeLayout = HomeLayout.standard
 
     public init() {}
 
@@ -168,6 +169,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         notchOpenDelay = delay == 0.15 ? d.notchOpenDelay : min(max(delay, 0), 1)
         panelStyle = v(.panelStyle, d.panelStyle)
         colorHistory = v(.colorHistory, d.colorHistory)
+        homeLayout = v(.homeLayout, d.homeLayout)
     }
 
     public var theme: Theme {

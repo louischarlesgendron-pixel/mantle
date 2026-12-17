@@ -4,7 +4,7 @@ import MantleSystem
 
 /// The pages you can open from a home screen.
 enum PanelPage: String, Hashable, CaseIterable, Identifiable {
-    case overview, system, activity, colors, fans, clipboard, windows, notes, tools
+    case overview, system, activity, colors, timer, fans, clipboard, windows, notes, tools
 
     var id: String { rawValue }
 
@@ -14,6 +14,7 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .system: return "System"
         case .activity: return "Activity"
         case .colors: return "Colors"
+        case .timer: return "Timer"
         case .fans: return "Fans & Temperatures"
         case .clipboard: return "Clipboard"
         case .windows: return "Windows"
@@ -28,6 +29,7 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .system: return "cpu"
         case .activity: return "chart.bar.xaxis"
         case .colors: return "eyedropper"
+        case .timer: return "timer"
         case .fans: return "fan"
         case .clipboard: return "doc.on.clipboard"
         case .windows: return "rectangle.split.2x1"
@@ -42,6 +44,7 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .overview, .tools: return nil
         case .system, .activity: return .system
         case .colors: return .colorPicker
+        case .timer: return .toggles
         case .fans: return .fans
         case .clipboard: return .clipboard
         case .windows: return .windows
@@ -56,6 +59,7 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .system: SystemPage()
         case .activity: ActivityPage()
         case .colors: ColorsPage()
+        case .timer: TimerPage()
         case .fans: FansPage()
         case .clipboard: ClipboardPage(compactRows: false)
         case .windows: WindowsPage()
@@ -455,46 +459,153 @@ struct GlassListHome: View {
 
     var body: some View {
         let f = HomeFacts(model: model)
+        let editing = model.editingHome
+        let shown = model.settings.homeLayout.items.filter { w in w.feature.map(f.on) ?? true }
         VStack(spacing: gap) {
-            HStack(alignment: .top, spacing: gap) {
-                VStack(spacing: gap) {
-                    if f.on(.keepAwake) {
-                        pill(model.keepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer", "Keep Awake",
-                             f.keepAwakeSubtitle, isOn: model.keepAwakeActive,
-                             act: f.toggleKeepAwake, open: { open(.tools) })
-                    }
-                    if f.on(.clipboard) {
-                        pill("doc.on.clipboard", "Clipboard", f.lastClip, isOn: false, act: nil, open: { open(.clipboard) })
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                if f.on(.system) { systemCard(f).frame(maxWidth: .infinity) }
+            ForEach(Array(HomeLayout.rows(for: shown).enumerated()), id: \.offset) { _, row in
+                rowView(row, f)
             }
-            .fixedSize(horizontal: false, vertical: true)
-
-            if f.on(.windows) { windowsRow }
-
-            tileRow([
-                f.on(.colorPicker) ? Tool("eyedropper", "Color") { open(.colors) } : nil,
-                f.on(.cleanURL) ? Tool("link", "Clean link") { model.cleanClipboardLink() } : nil,
-                f.on(.scratchpad) ? Tool("note.text", "Notes") { open(.notes) } : nil,
-                f.on(.quitApps) ? Tool("xmark.app", "Quit apps") { open(.tools) } : nil,
-            ])
-
-            if f.on(.toggles) {
-                tileRow([
-                    Tool(QuickAction.toggleDarkMode.symbol, "Dark mode", isOn: model.isOn(.toggleDarkMode)) { model.run(.toggleDarkMode) },
-                    Tool("menubar.dock.rectangle", "Desktop icons", isOn: model.isOn(.toggleDesktopIcons)) { model.run(.toggleDesktopIcons) },
-                    Tool("lock.fill", "Lock") { model.run(.lockScreen) },
-                    Tool("moon.fill", "Sleep display") { model.run(.sleepDisplay) },
-                ])
-            }
-
-            if f.on(.fans) { fanCard(f) }
-
+            if editing { addTray(f) }
             footer
         }
-        .onAppear { model.refreshRunningApps() }
+        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: model.settings.homeLayout)
+        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: editing)
+    }
+
+    // MARK: Layout
+
+    @ViewBuilder
+    private func rowView(_ row: HomeLayout.Row, _ f: HomeFacts) -> some View {
+        switch row {
+        case .pillsBesideCard(let pills, let card):
+            HStack(alignment: .top, spacing: gap) {
+                if !pills.isEmpty {
+                    VStack(spacing: gap) { ForEach(pills) { w in editable(w) { widget(w, f) } } }
+                        .frame(maxWidth: .infinity)
+                }
+                editable(card) { widget(card, f) }.frame(maxWidth: .infinity)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        case .pills(let pills):
+            HStack(spacing: gap) {
+                ForEach(pills) { w in editable(w) { widget(w, f) } }
+                if pills.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+            }
+        case .wide(let w):
+            editable(w) { widget(w, f) }
+        case .tiles(let tiles):
+            HStack(spacing: gap) {
+                ForEach(tiles) { w in editable(w) { widget(w, f) } }
+                // Short rows keep quarter-width tiles instead of stretching.
+                ForEach(0..<(4 - tiles.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func widget(_ w: HomeWidget, _ f: HomeFacts) -> some View {
+        switch w {
+        case .keepAwake:
+            pill(model.keepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer", "Keep Awake",
+                 f.keepAwakeSubtitle, isOn: model.keepAwakeActive, act: f.toggleKeepAwake, open: { open(.tools) })
+        case .clipboard:
+            pill("doc.on.clipboard", "Clipboard", f.lastClip, isOn: false, act: nil, open: { open(.clipboard) })
+        case .system: systemCard(f)
+        case .windows: windowsRow
+        case .fans: fanCard(f)
+        case .nowPlaying: NowPlayingCard(controller: model.nowPlaying)
+        case .sound: SoundRow()
+        case .display: BrightnessRow()
+        default: tile(w)
+        }
+    }
+
+    private func tile(_ w: HomeWidget) -> some View {
+        let t: Tool
+        switch w {
+        case .colors: t = Tool(w.symbol, w.title) { open(.colors) }
+        case .notes: t = Tool(w.symbol, w.title) { open(.notes) }
+        case .timer:
+            t = Tool(model.countdown.isActive ? "timer.circle.fill" : "timer", w.title,
+                     isOn: model.countdown.isActive) { open(.timer) }
+        case .quitApps: t = Tool(w.symbol, w.title) { open(.tools) }
+        case .cleanLink: t = Tool(w.symbol, w.title) { model.cleanClipboardLink() }
+        case .darkMode: t = Tool(QuickAction.toggleDarkMode.symbol, w.title, isOn: model.isOn(.toggleDarkMode)) { model.run(.toggleDarkMode) }
+        case .desktopIcons: t = Tool(w.symbol, w.title, isOn: model.isOn(.toggleDesktopIcons)) { model.run(.toggleDesktopIcons) }
+        case .lock: t = Tool(w.symbol, w.title) { model.run(.lockScreen) }
+        case .sleepDisplay: t = Tool(w.symbol, w.title) { model.run(.sleepDisplay) }
+        case .activity: t = Tool(w.symbol, w.title) { open(.activity) }
+        default: t = Tool(w.symbol, w.title) {}
+        }
+        return tileButton(t, live: w == .timer ? AnyView(TimerTileLabel()) : nil)
+    }
+
+    // MARK: Editing
+
+    /// In edit mode a widget wiggles, shows a remove badge, and can be dragged onto another
+    /// to move it there. Its own buttons are switched off so a drag never fires them.
+    @ViewBuilder
+    private func editable<V: View>(_ w: HomeWidget, @ViewBuilder _ content: () -> V) -> some View {
+        if model.editingHome {
+            content()
+                .allowsHitTesting(false)
+                .overlay(alignment: .topLeading) {
+                    Button { model.settings.homeLayout.remove(w) } label: {
+                        Image(systemName: "minus").font(.system(size: 10, weight: .heavy)).foregroundStyle(.white)
+                            .frame(width: 20, height: 20)
+                            .background(Circle().fill(Color.red))
+                            .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
+                    }
+                    .buttonStyle(PressStyle())
+                    .offset(x: -6, y: -6)
+                    .help("Remove \(w.title)")
+                }
+                .modifier(Wiggle(seed: w.rawValue.hashValue))
+                .modifier(DragToMove(widget: w))
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+        } else {
+            content()
+        }
+    }
+
+    /// Everything you could add, one tap each.
+    private func addTray(_ f: HomeFacts) -> some View {
+        let hidden = model.settings.homeLayout.hidden.filter { w in w.feature.map(f.on) ?? true }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Add to Home").font(theme.font(0.95, weight: .semibold))
+                Spacer()
+                Button("Reset") { model.settings.homeLayout = .standard }
+                    .buttonStyle(.plain).font(theme.font(0.82)).foregroundStyle(.secondary)
+                    .help("Go back to the standard layout")
+            }
+            if hidden.isEmpty {
+                Text("Everything is on your home screen. Drag a widget onto another to move it.")
+                    .font(theme.font(0.82)).foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
+                    ForEach(hidden) { w in
+                        Button { model.settings.homeLayout.add(w) } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "plus.circle.fill").foregroundStyle(.green)
+                                Image(systemName: w.symbol).frame(width: 16)
+                                Text(w.title).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .font(theme.font(0.85))
+                            .padding(.horizontal, 10).frame(height: 32)
+                            .glassTile(Capsule(style: .continuous))
+                        }
+                        .buttonStyle(PressStyle())
+                        .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                Text("Drag a widget onto another to move it.").font(theme.font(0.78)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .glassTile(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .modifier(DragToMove(widget: nil))
     }
 
     // MARK: Pieces
@@ -635,25 +746,22 @@ struct GlassListHome: View {
         }
     }
 
-    private func tileRow(_ tools: [Tool?]) -> some View {
-        let list = tools.compactMap { $0 }
-        return HStack(spacing: gap) {
-            ForEach(list) { t in
-                Button(action: t.action) {
-                    VStack(spacing: 6) {
-                        Image(systemName: t.symbol).font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(t.isOn ? accent : Color.primary)
-                            .contentTransition(.symbolEffect(.replace))
-                        Text(t.title).font(theme.font(0.8)).lineLimit(1).minimumScaleFactor(0.75)
-                    }
-                    .frame(maxWidth: .infinity).frame(height: 64)
-                    .glassTile(RoundedRectangle(cornerRadius: 20, style: .continuous), highlighted: t.isOn)
-                    .contentShape(Rectangle())
+    private func tileButton(_ t: Tool, live: AnyView? = nil) -> some View {
+        Button(action: t.action) {
+            VStack(spacing: 6) {
+                Image(systemName: t.symbol).font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(t.isOn ? accent : Color.primary)
+                    .contentTransition(.symbolEffect(.replace))
+                if let live { live } else {
+                    Text(t.title).font(theme.font(0.8)).lineLimit(1).minimumScaleFactor(0.75)
                 }
-                .buttonStyle(PressStyle())
-                .help(t.title)
             }
+            .frame(maxWidth: .infinity).frame(height: 64)
+            .glassTile(RoundedRectangle(cornerRadius: 20, style: .continuous), highlighted: t.isOn)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(PressStyle())
+        .help(t.title)
     }
 
     private func fanCard(_ f: HomeFacts) -> some View {
@@ -706,6 +814,20 @@ struct GlassListHome: View {
                 Text(batteryText(b)).font(theme.font(0.88)).foregroundStyle(.secondary).monospacedDigit()
             }
             Spacer()
+            if model.editingHome {
+                Button { model.editingHome = false } label: {
+                    Text("Done").font(theme.font(0.9, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 5)
+                        .background(Capsule().fill(accent))
+                }
+                .buttonStyle(PressStyle())
+                .keyboardShortcut(.defaultAction)
+            } else {
+                Button { model.editingHome = true } label: {
+                    Image(systemName: "square.grid.2x2").font(.system(size: 14, weight: .medium))
+                }
+                .buttonStyle(PressStyle()).help("Edit Home: add, remove and move widgets")
+            }
             Button { SettingsWindowController.shared.show() } label: {
                 Image(systemName: "gearshape").font(.system(size: 14, weight: .medium))
             }
@@ -749,5 +871,32 @@ private struct GlassTile<S: Shape>: ViewModifier {
             .overlay(shape.stroke(LinearGradient(colors: [Color.white.opacity(dark ? 0.16 : 0.75), Color.white.opacity(dark ? 0.04 : 0.25)],
                                                  startPoint: .top, endPoint: .bottom), lineWidth: 0.6))
             .shadow(color: .black.opacity(dark ? 0 : 0.04), radius: 4, y: 1)
+    }
+}
+
+/// Drag a widget and drop it on another to put it there (nil: drop at the end).
+/// Left out of offscreen previews, which can't draw drag areas.
+private struct DragToMove: ViewModifier {
+    @EnvironmentObject private var model: AppModel
+    let widget: HomeWidget?
+
+    func body(content: Content) -> some View {
+        if PreviewRenderer.isRendering {
+            content
+        } else if let widget {
+            content
+                .draggable(widget.rawValue) {
+                    Label(widget.title, systemImage: widget.symbol).padding(8).background(.regularMaterial, in: Capsule())
+                }
+                .dropDestination(for: String.self) { names, _ in drop(names, before: widget) }
+        } else {
+            content.dropDestination(for: String.self) { names, _ in drop(names, before: nil) }
+        }
+    }
+
+    private func drop(_ names: [String], before target: HomeWidget?) -> Bool {
+        guard let moved = names.first.flatMap(HomeWidget.init(rawValue:)) else { return false }
+        model.settings.homeLayout.move(moved, before: target)
+        return true
     }
 }

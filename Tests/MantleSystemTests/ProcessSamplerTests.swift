@@ -28,3 +28,16 @@ final class ProcessSamplerTests: XCTestCase {
         if let u = ProcessSampler.gpuUtilization() { XCTAssert((0...1).contains(u)) }
     }
 }
+
+final class AudioAndDisplayTests: XCTestCase {
+    /// Read-only: lists outputs and reads levels, changes nothing.
+    func testReadsSoundOutputAndBrightness() {
+        let devices = AudioOutput.outputDevices()
+        XCTAssertFalse(devices.isEmpty, "a Mac always has an output")
+        if let id = AudioOutput.defaultDevice() {
+            XCTAssertTrue(devices.contains { $0.id == id })
+            if let v = AudioOutput.volume(of: id) { XCTAssert((0...1).contains(v)) }
+        }
+        if let b = DisplayBrightness.get() { XCTAssert((0...1).contains(b)) }
+    }
+}

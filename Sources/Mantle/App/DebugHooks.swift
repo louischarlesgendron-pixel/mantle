@@ -24,6 +24,7 @@ enum DebugHooks {
         switch parts.first ?? "" {
         case "open": NotchController.shared.open(pinned: true)
         case "close": NotchController.shared.close()
+        case "back": NotificationCenter.default.post(name: .mantleGoBack, object: nil)
         case "page":
             if let p = parts.dropFirst().first.flatMap(PanelPage.init(rawValue:)) {
                 NotificationCenter.default.post(name: .mantleOpenPage, object: p)
@@ -42,6 +43,14 @@ enum DebugHooks {
             }
         case "style":
             if let s = parts.dropFirst().first.flatMap(PanelStyle.init(rawValue:)) { model.settings.panelStyle = s }
+        case "edit": model.editingHome = parts.dropFirst().first == "on"
+        case "home-remove": if let w = parts.dropFirst().first.flatMap(HomeWidget.init(rawValue:)) { model.settings.homeLayout.remove(w) }
+        case "home-add": if let w = parts.dropFirst().first.flatMap(HomeWidget.init(rawValue:)) { model.settings.homeLayout.add(w) }
+        case "home-move":
+            if parts.count == 3, let w = HomeWidget(rawValue: parts[1]) { model.settings.homeLayout.move(w, before: HomeWidget(rawValue: parts[2])) }
+        case "home-reset": model.settings.homeLayout = .standard
+        case "timer": if let s = parts.dropFirst().first.flatMap(Double.init) { model.startTimer(s) }
+        case "timer-cancel": model.cancelTimer()
         case "dump": dump()
         default: break
         }
@@ -53,6 +62,9 @@ enum DebugHooks {
         let top = model.activityRanking.top(model.processes, limit: 5)
         let state: [String: Any] = [
             "notchOpen": NotchController.shared.isOpen,
+            "mounted": NotchController.shared.contentMounted,
+            "polling": NotchController.shared.isPolling,
+            "panelVisible": model.panelVisible,
             "page": model.currentPage,
             "style": model.settings.panelStyle.rawValue,
             "clipboard": NSPasteboard.general.string(forType: .string) ?? "",
@@ -65,6 +77,13 @@ enum DebugHooks {
             "top": top.map { ["name": $0.name, "value": model.activityRanking.label($0)] },
             "gpu": model.gpu ?? -1,
             "cpu": model.cpu.total,
+            "home": model.settings.homeLayout.items.map(\.rawValue),
+            "editing": model.editingHome,
+            "timerActive": model.countdown.isActive,
+            "timerRemaining": model.countdown.remaining().map { Int($0.rounded()) } ?? -1,
+            "volume": model.volume ?? -1,
+            "outputs": model.outputs.map(\.name),
+            "brightness": model.brightness ?? -1,
         ]
         if let data = try? JSONSerialization.data(withJSONObject: state, options: [.prettyPrinted, .sortedKeys]) {
             try? data.write(to: URL(fileURLWithPath: path))

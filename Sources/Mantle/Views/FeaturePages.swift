@@ -154,7 +154,6 @@ struct ActivityPage: View {
             }
             .padding(.vertical, 4)
             .glassTile(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .animation(PreviewRenderer.isRendering ? nil : .smooth(duration: 0.3), value: rows.map(\.pid))
 
             Text(footnote(ranking)).font(theme.font(0.75)).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
@@ -255,10 +254,23 @@ private struct ProcessRow: View {
 
     @ViewBuilder
     private var icon: some View {
-        if let img = NSRunningApplication(processIdentifier: process.pid)?.icon {
+        if let img = AppIconCache.icon(for: process.pid) {
             Image(nsImage: img).resizable()
         } else {
             Image(systemName: "gearshape.2.fill").foregroundStyle(.secondary).font(.system(size: 13))
         }
+    }
+}
+
+/// Looking up an app's icon reads files from disk, so each one is fetched once.
+@MainActor
+enum AppIconCache {
+    private static var icons: [pid_t: NSImage?] = [:]
+    static func icon(for pid: pid_t) -> NSImage? {
+        if let cached = icons[pid] { return cached }
+        let image = NSRunningApplication(processIdentifier: pid)?.icon
+        if icons.count > 400 { icons.removeAll() }
+        icons[pid] = image
+        return image
     }
 }

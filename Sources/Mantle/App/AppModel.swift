@@ -1,5 +1,6 @@
 import AppKit
 import ServiceManagement
+import CoreAudio
 import SwiftUI
 import MantleCore
 import MantleSystem
@@ -14,12 +15,16 @@ final class AppModel: ObservableObject {
     @Published var settings: AppSettings {
         didSet {
             guard settings != oldValue else { return }
+            if settings.themeName != oldValue.themeName || settings.customTheme != oldValue.customTheme {
+                theme = settings.theme
+            }
             UserDefaults.standard.set(settings.encoded(), forKey: Self.settingsKey)
             applySettings(old: oldValue)
         }
     }
 
-    var theme: Theme { settings.theme }
+    /// Worked out once per change: views read it constantly.
+    private(set) var theme: Theme = .standard
 
     // MARK: Live system state
 
@@ -53,6 +58,18 @@ final class AppModel: ObservableObject {
     @Published private(set) var accessibilityGranted = AccessibilityPermission.isGranted
     @Published private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
     @Published var toast: String?
+
+    // MARK: Controls (sound, display, timer, music)
+
+    let nowPlaying = NowPlayingController()
+    @Published var volume: Double?
+    @Published var muted = false
+    @Published var outputs: [AudioDevice] = []
+    @Published var output: AudioDeviceID?
+    @Published var brightness: Double?
+    @Published var countdown = CountdownTimer()
+    /// Panel edit mode (adding, removing and moving home widgets).
+    @Published var editingHome = false
     @Published var selectedFeature: FeatureID = .system
 
     // MARK: Services
@@ -94,6 +111,7 @@ final class AppModel: ObservableObject {
     private init() {
         let loaded = UserDefaults.standard.data(forKey: Self.settingsKey).map(AppSettings.decode) ?? AppSettings()
         settings = loaded
+        theme = loaded.theme
         clipboardStore = JSONFileStore(url: Self.supportDirectory.appendingPathComponent("clipboard.json"))
         notesStore = JSONFileStore(url: Self.supportDirectory.appendingPathComponent("scratchpad.json"))
         var history = clipboardStore.load() ?? ClipboardHistory()
@@ -135,15 +153,60 @@ final class AppModel: ObservableObject {
     private func tick() {
         tickCount += 1
         if keepAwake.tick() { showToast("Keep Awake ended") }
-        keepAwakeActive = keepAwake.isActive
-        keepAwakeRemaining = keepAwake.remaining()
+        // Assigning a @Published value redraws every view that reads the model, even when
+        // the value is the same, so only assign real changes.
+        set(\.keepAwakeActive, keepAwake.isActive)
+        set(\.keepAwakeRemaining, keepAwake.remaining().map { $0.rounded() })
 
         if settings.autoClear.shouldClear(lastCopy: lastCopyDate, now: Date()) {
             pasteboard.clear()
             lastCopyDate = nil
         }
-        if tickCount % max(1, Int(settings.refreshInterval)) == 0 { sample() }
-        if tickCount % 5 == 0 { accessibilityGranted = AccessibilityPermission.isGranted }
+        sample(SamplingPlan.at(tick: tickCount, panelVisible: panelVisible,
+                               refreshEvery: Int(settings.refreshInterval), needs: samplingNeeds))
+        if tickCount % 5 == 0 { set(\.accessibilityGranted, AccessibilityPermission.isGranted) }
+        tickControls()
+        tickHooks.forEach { $0() }
+    }
+
+    /// Extra once-a-second work (timers and the like).
+    var tickHooks: [() -> Void] = []
+
+    func set<T: Equatable>(_ key: ReferenceWritableKeyPath<AppModel, T>, _ value: T) {
+        if self[keyPath: key] != value { self[keyPath: key] = value }
+    }
+
+    // MARK: Visibility
+
+    /// How many panels (notch, menu bar) are on screen. Mantle measures little while none is.
+    private var panelViewers = 0
+    var panelVisible: Bool { panelViewers > 0 }
+
+    func panelAppeared(_ on: Bool) {
+        let was = panelVisible
+        panelViewers = max(0, panelViewers + (on ? 1 : -1))
+        if panelVisible && !was {
+            refreshRunningApps()
+            refreshControls(full: true)
+            sample(SamplingPlan.at(tick: 0, panelVisible: true, refreshEvery: 1, needs: samplingNeeds))
+        }
+        if !panelVisible {
+            processWatchers = 0; lastProcessSample = nil; processes = []
+            set(\.editingHome, false)
+        }
+    }
+
+    private var samplingNeeds: SamplingPlan.Needs {
+        let enabled = settings.enabledFeatures
+        var n = SamplingPlan.Needs()
+        n.systemFeature = enabled.contains(.system)
+        n.fansFeature = enabled.contains(.fans)
+        n.readouts = Set(settings.menuBarReadouts)
+        n.alertsOn = enabled.contains(.alerts) && settings.alertRules.contains { $0.enabled }
+        n.alertsWatchTemperature = n.alertsOn && settings.alertRules.contains { $0.metric == .temperature && $0.enabled }
+        if case .curve = settings.fanMode { n.fanCurve = true }
+        n.watchingProcesses = processWatchers > 0
+        return n
     }
 
     private func applySettings(old: AppSettings) {
@@ -177,30 +240,35 @@ final class AppModel: ObservableObject {
     // MARK: Sampling
 
     func sample() {
-        let enabled = settings.enabledFeatures
-        let needsStats = enabled.contains(.system) || enabled.contains(.alerts) || !settings.menuBarReadouts.isEmpty
-        if needsStats {
+        sample(SamplingPlan.at(tick: 0, panelVisible: true, refreshEvery: 1, needs: samplingNeeds))
+    }
+
+    func sample(_ plan: SamplingPlan) {
+        if plan.stats {
             if let ticks = SystemSampler.cpuTicks() {
-                if let last = lastCPUTicks { cpu = CPUUsage.between(last, ticks) }
+                if let last = lastCPUTicks { set(\.cpu, CPUUsage.between(last, ticks)) }
                 lastCPUTicks = ticks
-                cpuHistory.append(cpu.total)
+                if plan.histories { cpuHistory.append(cpu.total) }
             }
-            memory = SystemSampler.memory()
-            if tickCount % 10 == 0 || disk == nil { disk = SystemSampler.disk() }
+            set(\.memory, SystemSampler.memory())
+            if tickCount % 10 == 0 || disk == nil { set(\.disk, SystemSampler.disk()) }
             if let counters = SystemSampler.networkCounters() {
-                if let last = lastNetwork { network = NetworkRate.between(last, counters) }
+                if let last = lastNetwork { set(\.network, NetworkRate.between(last, counters)) }
                 lastNetwork = counters
-                networkInHistory.append(network.inPerSecond)
-                networkOutHistory.append(network.outPerSecond)
+                if plan.histories {
+                    networkInHistory.append(network.inPerSecond)
+                    networkOutHistory.append(network.outPerSecond)
+                }
             }
-            battery = SystemSampler.battery()
-            if let g = ProcessSampler.gpuUtilization() { gpu = g; gpuHistory.append(g) }
-            if processWatchers > 0 { sampleProcesses() }
-            if tickCount % 15 == 0 || localIP == nil { localIP = SystemSampler.localIPv4() }
+            set(\.battery, SystemSampler.battery())
+            if plan.histories, tickCount % 15 == 0 || localIP == nil { set(\.localIP, SystemSampler.localIPv4()) }
         }
-        let wantsSMC = enabled.contains(.fans) || settings.menuBarReadouts.contains(.temperature)
-            || settings.alertRules.contains { $0.metric == .temperature && $0.enabled }
-        if wantsSMC { sampleSMC() } else { evaluateAlerts() }
+        if plan.gpu, let g = ProcessSampler.gpuUtilization() {
+            set(\.gpu, g)
+            if plan.histories { gpuHistory.append(g) }
+        }
+        if plan.processes { sampleProcesses() }
+        if plan.smc { sampleSMC() } else if plan.stats { evaluateAlerts() }
     }
 
     private func sampleSMC() {
@@ -211,9 +279,9 @@ final class AppModel: ObservableObject {
             let fans = client?.fans() ?? []
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { () -> Void in
-                    self.smcAvailable = client != nil
-                    self.temperatures = temps
-                    self.fans = fans
+                    self.set(\.smcAvailable, client != nil)
+                    self.set(\.temperatures, temps)
+                    self.set(\.fans, fans)
                     self.evaluateAlerts()
                     if case .curve = self.settings.fanMode { self.applyFanMode() }
                 }
@@ -595,8 +663,17 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var processes: [ProcessUsage] = []
     @Published var activityRanking: ProcessRanking = .cpu
-    /// The page the panel shows (for checks).
+    /// The page the panel shows (for checks and Esc).
     var currentPage = "overview"
+
+    /// Reopening the panel within a few seconds (after picking a color, say) brings you
+    /// back to the page you were on; later it starts at home.
+    private var lastPage: (page: PanelPage, at: Date)?
+    func rememberPage(_ p: PanelPage?) { lastPage = p.map { ($0, Date()) } }
+    func pageToRestore() -> PanelPage? {
+        guard let last = lastPage, Date().timeIntervalSince(last.at) < 15 else { return nil }
+        return last.page
+    }
     @Published private(set) var gpu: Double?
     @Published private(set) var gpuHistory = RingBuffer<Double>(capacity: 60)
     private var processWatchers = 0
