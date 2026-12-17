@@ -125,8 +125,12 @@ final class AppModel: ObservableObject {
         snippetsStore = JSONFileStore(url: Self.supportDirectory.appendingPathComponent("snippets.json"))
         shelfStore = JSONFileStore(url: Self.supportDirectory.appendingPathComponent("shelf.json"))
         snippets = snippetsStore.load() ?? SnippetList()
-        var savedShelf = shelfStore.load() ?? FileShelf()
+        let loadedShelf = shelfStore.load() ?? FileShelf()
+        var savedShelf = loadedShelf
         savedShelf.pruneMissing()
+        // Save the pruned shelf, so a different file that later appears at a forgotten
+        // path doesn't bring the old entry back.
+        if savedShelf != loadedShelf { try? shelfStore.save(savedShelf) }
         shelf = savedShelf
         if let first = loaded.orderedEnabledFeatures.first { selectedFeature = first }
     }
