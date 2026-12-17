@@ -907,7 +907,16 @@ private struct GlassTile<S: Shape>: ViewModifier {
     private func nativeBody(_ content: Content) -> some View {
         let rim = NativeLookTuning.rim
         return content
-            .background(shape.fill(highlighted ? Color.white.opacity(0.94) : Color.white.opacity(NativeLookTuning.moduleFill)))
+            .background {
+                if highlighted {
+                    shape.fill(Color.white.opacity(0.94))
+                } else {
+                    ZStack {
+                        shape.fill(Color.black.opacity(NativeLookTuning.moduleShade))
+                        shape.fill(Color.white.opacity(NativeLookTuning.moduleFill))
+                    }
+                }
+            }
             .overlay(shape.stroke(LinearGradient(stops: [
                 .init(color: .white.opacity(rim), location: 0),
                 .init(color: .white.opacity(rim * 0.18), location: 0.45),

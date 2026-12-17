@@ -124,8 +124,15 @@ extension EnvironmentValues {
 /// Tuning for the native look, so variants can be compared side by side (debug hook "look").
 enum NativeLookTuning {
     /// Darkening over the panel's glass so white text always reads: [light Mac, dark Mac].
-    nonisolated(unsafe) static var dim: (light: Double, dark: Double) = (0.16, 0.30)
-    nonisolated(unsafe) static var clearGlass = true
-    nonisolated(unsafe) static var moduleFill: Double = 0.10
+    /// Almost none: like Control Center, the space between modules is just blurred desktop.
+    nonisolated(unsafe) static var dim: (light: Double, dark: Double) = (0.0, 0.12)
+    /// Clear glass barely blurs, so text behind the panel stayed sharp and fought with ours.
+    /// Regular glass always blurs it away.
+    nonisolated(unsafe) static var clearGlass = false
+    nonisolated(unsafe) static var moduleFill: Double = 0.06
+    /// Modules carry the contrast: a grey-glass shade under white text, like Control Center's.
+    nonisolated(unsafe) static var moduleShade: Double = 0.20
+    /// Which glass to draw under the panel: 0 the Mac's mode, 1 always light, 2 always dark.
+    nonisolated(unsafe) static var glassScheme: Int = 1
     nonisolated(unsafe) static var rim: Double = 0.55
 }

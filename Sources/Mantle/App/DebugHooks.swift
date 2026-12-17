@@ -95,9 +95,11 @@ enum DebugHooks {
             // look:<lightDim>,<darkDim>,<clear 0|1>,<moduleFill>,<rim> to compare variants.
             if parts.count > 1 {
                 let v = parts[1].split(separator: ",").compactMap { Double($0) }
-                if v.count == 5 {
+                if v.count >= 5 {
                     NativeLookTuning.dim = (v[0], v[1]); NativeLookTuning.clearGlass = v[2] == 1
                     NativeLookTuning.moduleFill = v[3]; NativeLookTuning.rim = v[4]
+                    if v.count > 5 { NativeLookTuning.moduleShade = v[5] }
+                    if v.count > 6 { NativeLookTuning.glassScheme = Int(v[6]) }
                     NotchController.shared.close()
                 }
             }

@@ -75,6 +75,7 @@ struct PanelBackground: View {
 /// A rounded card. Every section of the panel is one of these.
 struct Card<Content: View>: View {
     @Environment(\.theme) private var theme
+    @Environment(\.nativeLook) private var native
     var title: String?
     var symbol: String?
     var trailing: AnyView?
@@ -94,7 +95,8 @@ struct Card<Content: View>: View {
                     if let symbol {
                         Image(systemName: symbol).foregroundStyle(theme.accentColor)
                     }
-                    Text(title).font(theme.font(0.92, weight: .semibold)).foregroundStyle(.secondary)
+                    Text(title).font(theme.font(0.92, weight: .semibold))
+                        .foregroundStyle(native ? AnyShapeStyle(Color.white.opacity(0.85)) : AnyShapeStyle(.secondary))
                     Spacer(minLength: 0)
                     if let trailing { trailing }
                 }
@@ -103,13 +105,21 @@ struct Card<Content: View>: View {
         }
         .padding(theme.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
-                .fill(theme.cardFill?.color ?? Color.primary.opacity(0.055))
-        )
+        .background {
+            let shape = RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
+            if native {
+                // Same grey glass as the home modules, so white text reads on any wallpaper.
+                ZStack {
+                    shape.fill(Color.black.opacity(NativeLookTuning.moduleShade))
+                    shape.fill(Color.white.opacity(NativeLookTuning.moduleFill))
+                }
+            } else {
+                shape.fill(theme.cardFill?.color ?? Color.primary.opacity(0.055))
+            }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
-                .strokeBorder(Color.primary.opacity(theme.showCardBorders ? 0.12 : 0), lineWidth: 1)
+                .strokeBorder(native ? Color.white.opacity(0.22) : Color.primary.opacity(theme.showCardBorders ? 0.12 : 0), lineWidth: native ? 0.8 : 1)
         )
     }
 }
