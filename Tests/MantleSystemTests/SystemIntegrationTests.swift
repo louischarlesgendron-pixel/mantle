@@ -11,8 +11,15 @@ final class SamplerIntegrationTests: XCTestCase {
         var x = 0.0
         for i in 0..<3_000_000 { x += sin(Double(i)) }
         XCTAssertNotEqual(x, 1)
-        Thread.sleep(forTimeInterval: 0.3)
-        let b = try XCTUnwrap(SystemSampler.cpuTicks())
+        // The kernel refreshes these counters on its own schedule, not on every read: on
+        // Louis's Mac a read 0.3 s later returned exactly the same numbers. Wait (up to 3 s)
+        // for the next refresh instead of assuming one landed in a fixed gap.
+        var b = try XCTUnwrap(SystemSampler.cpuTicks())
+        let deadline = Date().addingTimeInterval(3)
+        while b.total == a.total, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.1)
+            b = try XCTUnwrap(SystemSampler.cpuTicks())
+        }
         XCTAssertGreaterThan(b.total, a.total)
         let u = CPUUsage.between(a, b)
         XCTAssertGreaterThan(u.total, 0)
