@@ -128,6 +128,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public var keepAwakePreventDisplaySleep: Bool = true
     public var protectedApps: Set<String> = []
+    /// Hold ⌘Q to quit: a quick ⌘Q does nothing, holding it quits.
+    public var quitHoldEnabled: Bool = true
+    public var quitHoldDuration: Double = QuitHold.defaultHold
+    /// Apps where ⌘Q quits right away, as usual.
+    public var quitHoldExcludedApps: Set<String> = []
     public var colorFormat: ColorFormat = .hex
     public var alertRules: [AlertRule] = AlertRule.defaults
     public var fanMode: FanMode = .automatic
@@ -184,6 +189,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
         shortcutsEnabled = v(.shortcutsEnabled, d.shortcutsEnabled)
         keepAwakePreventDisplaySleep = v(.keepAwakePreventDisplaySleep, d.keepAwakePreventDisplaySleep)
         protectedApps = v(.protectedApps, d.protectedApps)
+        quitHoldEnabled = v(.quitHoldEnabled, d.quitHoldEnabled)
+        quitHoldDuration = min(max(v(.quitHoldDuration, d.quitHoldDuration), QuitHold.holdRange.lowerBound),
+                               QuitHold.holdRange.upperBound)
+        quitHoldExcludedApps = v(.quitHoldExcludedApps, d.quitHoldExcludedApps)
         colorFormat = v(.colorFormat, d.colorFormat)
         let rules: [AlertRule] = v(.alertRules, d.alertRules)
         alertRules = AlertRule.defaults.map { def in rules.first { $0.metric == def.metric } ?? def }

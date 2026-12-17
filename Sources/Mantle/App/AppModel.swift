@@ -74,6 +74,8 @@ final class AppModel: ObservableObject {
 
     let nowPlaying = NowPlayingController()
     let net = NetworkToolsModel()
+    let quitGuard = QuitGuardController()
+    let mixer = VolumeMixerModel()
     @Published var volume: Double?
     @Published var muted = false
     @Published var outputs: [AudioDevice] = []
@@ -191,6 +193,7 @@ final class AppModel: ObservableObject {
         if settings.enabledFeatures.contains(.alerts) { Notifier.requestPermission() }
         refreshFanHelper()
         startUpdateChecks()
+        configureQuitGuard()
         sample()
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { () -> Void in self?.tick() }
@@ -198,6 +201,11 @@ final class AppModel: ObservableObject {
         t.tolerance = 0.2
         RunLoop.main.add(t, forMode: .common)
         timer = t
+    }
+
+    func configureQuitGuard() {
+        quitGuard.configure(enabled: settings.quitHoldEnabled, holdDuration: settings.quitHoldDuration,
+                            excludedApps: settings.quitHoldExcludedApps, accessibility: accessibilityGranted)
     }
 
     func shutdown() {
@@ -224,7 +232,11 @@ final class AppModel: ObservableObject {
         }
         sample(SamplingPlan.at(tick: tickCount, panelVisible: panelVisible,
                                refreshEvery: Int(settings.refreshInterval), needs: samplingNeeds))
-        if tickCount % 5 == 0 { set(\.accessibilityGranted, AccessibilityPermission.isGranted) }
+        if tickCount % 5 == 0 {
+            set(\.accessibilityGranted, AccessibilityPermission.isGranted)
+            // Starts the ⌘Q tap as soon as Accessibility is granted (and stops it if revoked).
+            configureQuitGuard()
+        }
         tickControls()
         tickHooks.forEach { $0() }
     }
@@ -292,6 +304,7 @@ final class AppModel: ObservableObject {
         }
         windows.gap = settings.windowGap
         keepAwake.preventDisplaySleep = settings.keepAwakePreventDisplaySleep
+        configureQuitGuard()
         if settings.fanMode != old.fanMode || settings.enabledFeatures.contains(.fans) != old.enabledFeatures.contains(.fans) {
             applyFanMode(force: true)
         }
