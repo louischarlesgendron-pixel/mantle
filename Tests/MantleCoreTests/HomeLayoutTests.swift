@@ -68,4 +68,17 @@ final class HomeLayoutTests: XCTestCase {
         s.homeLayout.remove(.fans)
         XCTAssertEqual(AppSettings.decode(s.encoded()).homeLayout, s.homeLayout)
     }
+
+    func testPillAndCardRowsKeepSavedOrder() {
+        XCTAssertEqual(HomeLayout.rows(for: [.system, .keepAwake, .clipboard]),
+                       [.cardBesidePills(card: .system, pills: [.keepAwake, .clipboard])])
+        XCTAssertEqual(HomeLayout.rows(for: [.keepAwake, .system, .clipboard]),
+                       [.pillsBesideCard(pills: [.keepAwake], card: .system), .pills([.clipboard])])
+        XCTAssertEqual(HomeLayout.rows(for: [.keepAwake, .clipboard, .system]),
+                       [.pillsBesideCard(pills: [.keepAwake, .clipboard], card: .system)])
+        // Every widget shows exactly once, in order.
+        for order in [[HomeWidget.system, .keepAwake, .clipboard], [.clipboard, .system, .keepAwake]] {
+            XCTAssertEqual(HomeLayout.rows(for: order).flatMap(\.widgets), order)
+        }
+    }
 }

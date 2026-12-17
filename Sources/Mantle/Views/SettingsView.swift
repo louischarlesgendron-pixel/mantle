@@ -30,6 +30,13 @@ struct SettingsView: View {
 struct LivePanelPreview: View {
     @EnvironmentObject private var model: AppModel
 
+    /// The Settings window is 980 wide and doesn't resize; the settings take 560 of it.
+    static let width: CGFloat = 420
+    static func scale(panelWidth: Double) -> CGFloat {
+        let room = width - 40
+        return panelWidth > room ? room / CGFloat(panelWidth) : 1
+    }
+
     var body: some View {
         let theme = model.theme
         ZStack(alignment: .top) {
@@ -42,10 +49,12 @@ struct LivePanelPreview: View {
                     .modifier(ForcedScheme(scheme: theme.colorScheme))
                     // A picture of the panel: clicks here would really run its buttons.
                     .allowsHitTesting(false)
+                    // A wide panel shrinks to fit instead of spilling past the window's edge.
+                    .scaleEffect(Self.scale(panelWidth: theme.panelWidth), anchor: .top)
             }
             .padding(.top, 14)
         }
-        .frame(width: max(380, theme.panelWidth + 40))
+        .frame(width: Self.width)
         .clipped()
     }
 }
