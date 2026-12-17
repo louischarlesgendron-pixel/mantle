@@ -119,6 +119,28 @@ final class NotchController: ObservableObject {
                 self?.poll()
             }
         }) { monitors.append(m) }
+        // The window is larger than the panel (a margin for the shadow and the bounce), and
+        // a click in that see-through margin lands on our window, not on whatever is under
+        // it, so the global monitor below never hears it. Treat it as a click outside.
+        if let m = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] event in
+            guard event.window is NotchWindow else { return event }
+            return MainActor.assumeIsolated { () -> NSEvent? in
+                guard let self, self.isOpen, !self.panelFrame.contains(NSEvent.mouseLocation) else { return event }
+                self.close()
+                return nil
+            }
+        }) { monitors.append(m) }
+        // Focus moving to another app or window (the panel turned pale while it stayed
+        // open) closes it on that same click.
+        let center = NotificationCenter.default
+        resignObservers = [
+            center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { () -> Void in self?.closeAfterFocusLoss() }
+            },
+            center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { () -> Void in self?.closeAfterFocusLoss() }
+            },
+        ]
         // Force click (a firm press on the trackpad) on the home screen starts editing it.
         if let m = NSEvent.addLocalMonitorForEvents(matching: [.pressure], handler: { [weak self] event in
             if event.stage == 2, event.window is NotchWindow {
@@ -166,9 +188,22 @@ final class NotchController: ObservableObject {
         }) { monitors.append(m) }
     }
 
+    private var resignObservers: [NSObjectProtocol] = []
+
+    /// The visible panel, in screen coordinates.
+    private var panelFrame: CGRect { geometry?.expandedFrame(size: openSize) ?? .zero }
+
+    private func closeAfterFocusLoss() {
+        // Pinned (opened from a shortcut or a check) stays until closed on purpose.
+        guard isOpen, !pinned else { return }
+        close()
+    }
+
     private func teardown() {
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
+        resignObservers.forEach(NotificationCenter.default.removeObserver)
+        resignObservers = []
         shrinkTask?.cancel()
         timer?.invalidate()
         timer = nil
@@ -229,7 +264,7 @@ final class NotchController: ObservableObject {
     private func poll() {
         guard let geometry, !pinned else { return updateTimer() }
         let p = NSEvent.mouseLocation
-        let panel = geometry.expandedFrame(size: openSize)
+        let panel = panelFrame
         // While a button is held (dragging a slider, selecting text) the panel stays open.
         let holding = isOpen && NSEvent.pressedMouseButtons != 0
         // In click mode, hovering never opens it (but it still closes once you leave).
@@ -280,7 +315,7 @@ final class NotchController: ObservableObject {
         // up by the views' implicit animations, so the panel used to pop open at full size.
         let t = OpenMotion.current.slowed(OpenMotion.slowMotion)
         withAnimation(open ? .spring(response: t.shapeResponse, dampingFraction: t.shapeDamping)
-                           : .spring(response: 0.3 * OpenMotion.slowMotion, dampingFraction: 0.95)) {
+                           : OpenMotion.closeAnimation(t)) {
             isOpen = open
         }
         updateTimer()

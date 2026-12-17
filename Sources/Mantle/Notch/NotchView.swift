@@ -85,7 +85,7 @@ struct NotchRootView: View {
                 }
             }
             .animation(open ? .spring(response: t.shapeResponse, dampingFraction: t.shapeDamping)
-                            : .spring(response: 0.3 * OpenMotion.slowMotion, dampingFraction: 0.95), value: open)
+                            : OpenMotion.closeAnimation(t), value: open)
             .shadow(color: .black.opacity(open ? 0.2 : 0), radius: 24, y: 12)
             .animation(.easeOut(duration: 0.25), value: open)
             // Closed, nothing of the panel may show around the hardware notch (its glass,
@@ -93,7 +93,7 @@ struct NotchRootView: View {
             // growing, and fades once it has shrunk back into the notch.
             .opacity(open ? 1 : 0)
             .animation(open ? .easeOut(duration: 0.06)
-                            : .easeIn(duration: 0.14).delay(0.16 * OpenMotion.slowMotion), value: open)
+                            : .easeIn(duration: 0.12).delay(OpenMotion.closeFadeDelay(t)), value: open)
             .allowsHitTesting(open)
     }
 
@@ -164,6 +164,16 @@ struct OpenMotion {
     nonisolated(unsafe) static var slowMotion = 1.0
     /// Checks only: draw a plain fill instead of the contents, to time the shape alone.
     nonisolated(unsafe) static var emptyPanel = false
+
+    /// Closing plays the opening backwards: the same shape spring, without the bounce (a
+    /// bounce past closed would turn the shape inside out). The height pulls up first, then
+    /// the corners slide back into the notch, because the shape reverses with its progress.
+    static func closeAnimation(_ t: OpenMotion) -> Animation {
+        .spring(response: t.shapeResponse, dampingFraction: 1)
+    }
+
+    /// The panel fades out only once it has shrunk back to the notch's size.
+    static func closeFadeDelay(_ t: OpenMotion) -> Double { t.shapeResponse * 0.75 }
 
     func slowed(_ f: Double) -> OpenMotion {
         guard f != 1 else { return self }
