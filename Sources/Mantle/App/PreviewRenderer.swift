@@ -18,7 +18,7 @@ enum PreviewRenderer {
             model.refreshControls(full: true)
             try? await Task.sleep(for: .seconds(2.5))
             let jobs: [(PanelStyle, ColorScheme, Bool)] = PanelStyle.allCases.map { ($0, .dark, false) }
-                + [(.glassList, .light, false), (.glassList, .light, true)]
+                + [(.glassList, .light, false), (.glassList, .light, true), (.controlCenter, .dark, true)]
             for (style, scheme, edit) in jobs {
                 model.settings.panelStyle = style
                 model.editingHome = edit

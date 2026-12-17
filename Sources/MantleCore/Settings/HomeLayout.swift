@@ -12,6 +12,8 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
     case snippets, shelf
     case speedTest, ejectDisks, mixer
     case ports, cleanup
+    // Control Center style only
+    case network, moreTools
 
     public var id: String { rawValue }
 
@@ -22,7 +24,28 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .keepAwake, .clipboard: return .pill
         case .system: return .card
         case .nowPlaying, .sound, .display, .windows, .fans, .mixer: return .wide
+        case .network: return .card
         default: return .tile
+        }
+    }
+
+    /// Its size in a given style. Control Center has its own grammar: features are pills,
+    /// live numbers are modules (cards), one-tap actions are round buttons (tiles).
+    public func size(in kind: HomeLayout.Kind) -> Size {
+        guard kind == .controlCenter else { return size }
+        switch self {
+        case .keepAwake, .clipboard, .windows, .notes, .moreTools: return .pill
+        case .system, .fans, .network: return .card
+        case .nowPlaying, .sound, .display, .mixer: return .wide
+        default: return .tile
+        }
+    }
+
+    /// Whether this widget can be shown in a style (Glass List has no Network or More Tools tile).
+    public func fits(_ kind: HomeLayout.Kind) -> Bool {
+        switch self {
+        case .network, .moreTools: return kind == .controlCenter
+        default: return true
         }
     }
 
@@ -56,6 +79,8 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .mixer: return "Volume mixer"
         case .ports: return "Ports"
         case .cleanup: return "Clean up"
+        case .network: return "Network"
+        case .moreTools: return "More Tools"
         }
     }
 
@@ -89,6 +114,8 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .mixer: return "slider.vertical.3"
         case .ports: return "server.rack"
         case .cleanup: return "internaldrive"
+        case .network: return "network"
+        case .moreTools: return "square.grid.3x3"
         }
     }
 
@@ -97,7 +124,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         switch self {
         case .keepAwake: return .keepAwake
         case .clipboard: return .clipboard
-        case .system, .activity: return .system
+        case .system, .activity, .network: return .system
         case .windows: return .windows
         case .fans: return .fans
         case .colors: return .colorPicker
@@ -106,14 +133,19 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .cleanLink: return .cleanURL
         case .darkMode, .desktopIcons, .lock, .sleepDisplay: return .toggles
         case .nowPlaying, .sound, .display, .timer, .screenshot, .copyText, .scanQR, .snippets, .shelf,
-             .speedTest, .ejectDisks, .mixer, .ports, .cleanup: return nil
+             .speedTest, .ejectDisks, .mixer, .ports, .cleanup, .moreTools: return nil
         }
     }
 }
 
 /// Which widgets the home screen shows, in order. Edited from the panel (Edit) or Settings.
+/// Glass List and Control Center each keep their own layout.
 public struct HomeLayout: Codable, Equatable, Sendable {
+    /// The home screen style a layout belongs to.
+    public enum Kind: String, Codable, Sendable { case glassList, controlCenter }
+
     public private(set) var items: [HomeWidget]
+    public private(set) var kind: Kind
 
     public static let standard = HomeLayout(items: [
         .keepAwake, .clipboard, .system,
@@ -127,15 +159,29 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         .fans,
     ])
 
-    public init(items: [HomeWidget]) {
+    /// Control Center's home as it looked before it could be edited: feature pills beside the
+    /// System module, a row of round switches, Fans and Network, then Notes and More Tools.
+    public static let controlCenterStandard = HomeLayout(items: [
+        .keepAwake, .clipboard, .windows, .system,
+        .darkMode, .desktopIcons, .lock, .sleepDisplay, .colors, .cleanLink,
+        .fans, .network,
+        .notes, .moreTools,
+    ], kind: .controlCenter)
+
+    public static func standard(for kind: Kind) -> HomeLayout {
+        kind == .controlCenter ? controlCenterStandard : standard
+    }
+
+    public init(items: [HomeWidget], kind: Kind = .glassList) {
         var seen = Set<HomeWidget>()
-        self.items = items.filter { seen.insert($0).inserted }
+        self.kind = kind
+        self.items = items.filter { $0.fits(kind) && seen.insert($0).inserted }
     }
 
     // Saved as names, so a widget removed in a later version is skipped, not an error.
     // `known` lists every widget that existed when this was saved: a widget added to Mantle
     // later appears for people with their own layout too (they can still remove it).
-    private enum CodingKeys: String, CodingKey { case items, known }
+    private enum CodingKeys: String, CodingKey { case items, known, kind }
 
     /// Widgets that existed before `known` was saved.
     static let firstKnown: Set<String> = ["keepAwake", "clipboard", "system", "nowPlaying", "sound", "display", "windows",
@@ -145,18 +191,20 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let names = try c.decode([String].self, forKey: .items)
         let known = (try? c.decode([String].self, forKey: .known)).map(Set.init) ?? Self.firstKnown
-        self.init(items: names.compactMap(HomeWidget.init(rawValue:)))
-        for w in Self.standard.items where !known.contains(w.rawValue) { addBySize(w) }
+        let kind = (try? c.decodeIfPresent(Kind.self, forKey: .kind)) ?? .glassList
+        self.init(items: names.compactMap(HomeWidget.init(rawValue:)), kind: kind)
+        for w in Self.standard(for: kind).items where !known.contains(w.rawValue) { addBySize(w) }
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(items.map(\.rawValue), forKey: .items)
         try c.encode(HomeWidget.allCases.map(\.rawValue), forKey: .known)
+        try c.encode(kind, forKey: .kind)
     }
 
     /// Widgets you could add.
-    public var hidden: [HomeWidget] { HomeWidget.allCases.filter { !items.contains($0) } }
+    public var hidden: [HomeWidget] { HomeWidget.allCases.filter { $0.fits(kind) && !items.contains($0) } }
 
     public func contains(_ w: HomeWidget) -> Bool { items.contains(w) }
 
@@ -166,8 +214,8 @@ public struct HomeLayout: Codable, Equatable, Sendable {
     /// in the standard layout (so a removed System card returns to the top, not the
     /// bottom). Widgets outside the standard layout join others of their size.
     public mutating func add(_ w: HomeWidget) {
-        guard !items.contains(w) else { return }
-        let order = HomeLayout.standard.items
+        guard w.fits(kind), !items.contains(w) else { return }
+        let order = HomeLayout.standard(for: kind).items
         if let pos = order.firstIndex(of: w) {
             if let before = order[..<pos].reversed().first(where: { items.contains($0) }),
                let i = items.firstIndex(of: before) {
@@ -182,8 +230,8 @@ public struct HomeLayout: Codable, Equatable, Sendable {
 
     /// Joins the others of its size (how widgets new to an old save are added).
     mutating func addBySize(_ w: HomeWidget) {
-        guard !items.contains(w) else { return }
-        if let last = items.lastIndex(where: { $0.size == w.size }) {
+        guard w.fits(kind), !items.contains(w) else { return }
+        if let last = items.lastIndex(where: { $0.size(in: kind) == w.size(in: kind) }) {
             items.insert(w, at: last + 1)
         } else {
             items.append(w)
@@ -227,15 +275,17 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         case cardBesidePills(card: HomeWidget, pills: [HomeWidget])
         /// Up to two pills side by side.
         case pills([HomeWidget])
+        /// Modules side by side (Control Center).
+        case cards([HomeWidget])
         case wide(HomeWidget)
-        /// Up to four tiles.
+        /// Up to four tiles (Glass List), or up to six round buttons (Control Center).
         case tiles([HomeWidget])
 
         public var widgets: [HomeWidget] {
             switch self {
             case .pillsBesideCard(let pills, let card): return pills + [card]
             case .cardBesidePills(let card, let pills): return [card] + pills
-            case .pills(let w), .tiles(let w): return w
+            case .pills(let w), .tiles(let w), .cards(let w): return w
             case .wide(let w): return [w]
             }
         }
@@ -286,6 +336,67 @@ public struct HomeLayout: Codable, Equatable, Sendable {
                 if i < run.count, run[i].size == .card {
                     // The last two pills sit beside the card; any before them pair up above.
                     let split = max(0, pills.count - 2)
+                    rows += pairs(pills[0..<split])
+                    rows.append(.pillsBesideCard(pills: Array(pills[split...]), card: run[i]))
+                    i += 1
+                } else {
+                    rows += pairs(pills[...])
+                }
+            }
+        }
+        return rows
+    }
+
+    /// Rows for the Control Center style, in saved order: up to three pills beside a module
+    /// (as tall as they are), two modules side by side, round buttons six to a row.
+    public static func controlCenterRows(for widgets: [HomeWidget]) -> [Row] {
+        let size = { (w: HomeWidget) in w.size(in: .controlCenter) }
+        var rows: [Row] = []
+        var i = 0
+        while i < widgets.count {
+            let w = widgets[i]
+            switch size(w) {
+            case .wide:
+                rows.append(.wide(w)); i += 1
+            case .tile:
+                var run: [HomeWidget] = []
+                while i < widgets.count, size(widgets[i]) == .tile { run.append(widgets[i]); i += 1 }
+                stride(from: 0, to: run.count, by: 6).forEach { rows.append(.tiles(Array(run[$0..<min($0 + 6, run.count)]))) }
+            case .pill, .card:
+                var run: [HomeWidget] = []
+                while i < widgets.count, [.pill, .card].contains(size(widgets[i])) { run.append(widgets[i]); i += 1 }
+                rows += controlCenterModuleRows(run)
+            }
+        }
+        return rows
+    }
+
+    static func controlCenterModuleRows(_ run: [HomeWidget]) -> [Row] {
+        let isCard = { (w: HomeWidget) in w.size(in: .controlCenter) == .card }
+        func pairs(_ pills: ArraySlice<HomeWidget>) -> [Row] {
+            stride(from: pills.startIndex, to: pills.endIndex, by: 2).map {
+                .pills(Array(pills[$0..<min($0 + 2, pills.endIndex)]))
+            }
+        }
+        var rows: [Row] = []
+        var i = 0
+        while i < run.count {
+            if isCard(run[i]) {
+                let card = run[i]
+                i += 1
+                if i < run.count, isCard(run[i]) {
+                    rows.append(.cards([card, run[i]])); i += 1
+                    continue
+                }
+                var beside: [HomeWidget] = []
+                while i < run.count, !isCard(run[i]), beside.count < 3 { beside.append(run[i]); i += 1 }
+                rows.append(beside.isEmpty ? .cards([card]) : .cardBesidePills(card: card, pills: beside))
+            } else {
+                var pills: [HomeWidget] = []
+                while i < run.count, !isCard(run[i]) { pills.append(run[i]); i += 1 }
+                if i < run.count {
+                    // The last three pills sit beside the module; any before them pair up above.
+                    let split = max(0, pills.count - 3)
                     rows += pairs(pills[0..<split])
                     rows.append(.pillsBesideCard(pills: Array(pills[split...]), card: run[i]))
                     i += 1

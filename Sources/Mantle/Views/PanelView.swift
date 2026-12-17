@@ -26,9 +26,16 @@ struct PanelView: View {
             if PreviewRenderer.isRendering {
                 paddedContent // offscreen renders can't draw scroll views
             } else {
-                ScrollView { paddedContent }
-                    .scrollIndicators(.never)
-                    .frame(maxHeight: inNotch ? .infinity : 560)
+                ScrollViewReader { proxy in
+                    ScrollView { paddedContent }
+                        .scrollIndicators(.never)
+                        .frame(maxHeight: inNotch ? .infinity : 560)
+                        // A widget added in edit mode may land out of view: bring it in.
+                        .onChange(of: model.homeHighlight) { _, w in
+                            guard let w else { return }
+                            withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(w) }
+                        }
+                }
             }
         }
         .frame(width: theme.panelWidth)
@@ -133,6 +140,7 @@ struct PanelView: View {
             }
             Spacer()
             if style != .glassList { UpdatePill() }  // Glass List shows it in its footer
+            if style == .controlCenter && page == nil { editButton }
             Button { SettingsWindowController.shared.show() } label: {
                 Image(systemName: "gearshape.fill").font(.system(size: 12, weight: .semibold))
                     .frame(width: 28, height: 28)
@@ -159,6 +167,38 @@ struct PanelView: View {
         .padding(.top, inNotch && style == .island ? 6 : theme.padding)
         .padding(.bottom, 8)
         .animation(.smooth(duration: 0.2), value: page)
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: model.editingHome)
+    }
+
+    /// Control Center's home: the grid button starts editing it (like Glass List's footer button);
+    /// while editing it turns into Done.
+    @ViewBuilder
+    private var editButton: some View {
+        if model.editingHome {
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { model.editingHome = false }
+            } label: {
+                Text("Done").font(theme.font(0.9, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 14).frame(height: 28)
+                    .background(Capsule().fill(theme.accentColor))
+            }
+            .buttonStyle(PressStyle())
+            .keyboardShortcut(.defaultAction)
+            .help("Done editing")
+            .transition(.scale.combined(with: .opacity))
+        } else {
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { model.editingHome = true }
+            } label: {
+                Image(systemName: "square.grid.2x2").font(.system(size: 12, weight: .semibold))
+                    .frame(width: 28, height: 28)
+                    .tileSurface(Circle())
+            }
+            .buttonStyle(PressStyle())
+            .help("Edit Home: add, remove and move controls. You can also hold any control.")
+            .accessibilityLabel("Edit Home")
+            .transition(.scale.combined(with: .opacity))
+        }
     }
 
     @ViewBuilder

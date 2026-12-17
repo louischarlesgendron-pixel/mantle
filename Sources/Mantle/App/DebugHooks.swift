@@ -53,16 +53,16 @@ enum DebugHooks {
         case "style":
             if let s = parts.dropFirst().first.flatMap(PanelStyle.init(rawValue:)) { model.settings.panelStyle = s }
         case "edit": model.editingHome = parts.dropFirst().first == "on"
-        case "home-remove": if let w = parts.dropFirst().first.flatMap(HomeWidget.init(rawValue:)) { model.settings.homeLayout.remove(w) }
-        case "home-add": if let w = parts.dropFirst().first.flatMap(HomeWidget.init(rawValue:)) { model.settings.homeLayout.add(w) }
+        case "home-remove": if let w = parts.dropFirst().first.flatMap(HomeWidget.init(rawValue:)) { model.settings.activeHomeLayout.remove(w) }
+        case "home-add": if let w = parts.dropFirst().first.flatMap(HomeWidget.init(rawValue:)) { HomeEdit.add(w, in: model) }
         case "home-move":
-            if parts.count == 3, let w = HomeWidget(rawValue: parts[1]) { model.settings.homeLayout.move(w, before: HomeWidget(rawValue: parts[2])) }
+            if parts.count == 3, let w = HomeWidget(rawValue: parts[1]) { model.settings.activeHomeLayout.move(w, before: HomeWidget(rawValue: parts[2])) }
         case "drag-sim":
             // drag-sim:<widget>:<index> finishes a drag the way the gesture does (spring, haptic, saved).
             if parts.count == 3, let w = HomeWidget(rawValue: parts[1]), let i = Int(parts[2]) {
                 HomeReorder.move(w, toIndex: i, in: model)
             }
-        case "home-reset": model.settings.homeLayout = .standard
+        case "home-reset": model.settings.activeHomeLayout = .standard(for: model.settings.activeHomeLayout.kind)
         case "timer": if let s = parts.dropFirst().first.flatMap(Double.init) { model.startTimer(s) }
         case "timer-cancel": model.cancelTimer()
         case "capture":
@@ -92,6 +92,8 @@ enum DebugHooks {
         case "shelf-clear": model.mutateShelf { $0.clear() }
         case "filedrag": NotchController.shared.openForFileDrop()
         case "forceclick": NotchController.shared.forceClick()
+        // What a long press ends in (the hold itself needs a real mouse; see NotchController.trackHold).
+        case "longpress": NotchController.shared.startEditing()
         case "openmode": if parts.count > 1, let m = NotchOpenMode(rawValue: parts[1]) { model.settings.notchOpenMode = m }
         // Shows a notification without side effects (ask-permission also triggers macOS's prompt).
         case "toast": model.showToast(parts.dropFirst().joined(separator: ":"))
@@ -193,7 +195,8 @@ enum DebugHooks {
             "top": top.map { ["name": $0.name, "value": model.activityRanking.label($0)] },
             "gpu": model.gpu ?? -1,
             "cpu": model.cpu.total,
-            "home": model.settings.homeLayout.items.map(\.rawValue),
+            "home": model.settings.activeHomeLayout.items.map(\.rawValue),
+            "homeHighlight": model.homeHighlight?.rawValue ?? "",
             "editing": model.editingHome,
             "fileDragOpen": NotchController.shared.fileDragOpen,
             "hudHovered": HUDController.shared.hovered,

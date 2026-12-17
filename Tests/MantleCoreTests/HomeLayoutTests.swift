@@ -84,4 +84,87 @@ final class HomeLayoutTests: XCTestCase {
             XCTAssertEqual(HomeLayout.rows(for: order).flatMap(\.widgets), order)
         }
     }
+
+    // MARK: Control Center style
+
+    func testControlCenterStandardMatchesTheOldFixedLayout() {
+        XCTAssertEqual(HomeLayout.controlCenterRows(for: HomeLayout.controlCenterStandard.items), [
+            .pillsBesideCard(pills: [.keepAwake, .clipboard, .windows], card: .system),
+            .tiles([.darkMode, .desktopIcons, .lock, .sleepDisplay, .colors, .cleanLink]),
+            .cards([.fans, .network]),
+            .pills([.notes, .moreTools]),
+        ])
+    }
+
+    func testControlCenterRowsKeepOrderAndWrapButtonsBySix() {
+        let order: [HomeWidget] = [.lock, .colors, .timer, .activity, .screenshot, .copyText, .scanQR,
+                                   .system, .keepAwake, .sound, .fans]
+        let rows = HomeLayout.controlCenterRows(for: order)
+        XCTAssertEqual(rows, [
+            .tiles([.lock, .colors, .timer, .activity, .screenshot, .copyText]),
+            .tiles([.scanQR]),
+            .cardBesidePills(card: .system, pills: [.keepAwake]),
+            .wide(.sound),
+            .cards([.fans]),
+        ])
+        XCTAssertEqual(rows.flatMap(\.widgets), order)
+        // Four pills before a module: three sit beside it, the first gets its own row.
+        XCTAssertEqual(HomeLayout.controlCenterRows(for: [.notes, .keepAwake, .clipboard, .windows, .system]),
+                       [.pills([.notes]), .pillsBesideCard(pills: [.keepAwake, .clipboard, .windows], card: .system)])
+        for _ in 0..<50 {
+            let shuffled = Array(HomeWidget.allCases.shuffled().prefix(Int.random(in: 0...HomeWidget.allCases.count)))
+            XCTAssertEqual(HomeLayout.controlCenterRows(for: shuffled).flatMap(\.widgets), shuffled)
+        }
+    }
+
+    func testControlCenterAddRemove() {
+        var l = HomeLayout.controlCenterStandard
+        XCTAssertEqual(l.kind, .controlCenter)
+        XCTAssertTrue(l.hidden.contains(.screenshot))
+        XCTAssertFalse(l.hidden.contains(.network))
+        l.remove(.system)
+        l.add(.system) // back beside the pills, where it was
+        XCTAssertEqual(l, .controlCenterStandard)
+        l.add(.screenshot) // a button joins the other buttons
+        XCTAssertEqual(l.items[l.items.firstIndex(of: .screenshot)! - 1], .cleanLink)
+        l.add(.sound) // nothing that size yet: goes at the end
+        XCTAssertEqual(l.items.last, .sound)
+    }
+
+    func testGlassListNeverShowsControlCenterOnlyWidgets() {
+        var l = HomeLayout.standard
+        XCTAssertFalse(l.hidden.contains(.network))
+        XCTAssertFalse(l.hidden.contains(.moreTools))
+        l.add(.network)
+        XCTAssertFalse(l.contains(.network))
+        XCTAssertFalse(HomeLayout(items: [.moreTools, .lock]).contains(.moreTools))
+    }
+
+    func testControlCenterLayoutIsSavedSeparately() throws {
+        var s = AppSettings()
+        XCTAssertEqual(s.controlCenterLayout, .controlCenterStandard)
+        s.controlCenterLayout.remove(.network)
+        s.controlCenterLayout.move(.lock, toIndex: 0)
+        let back = AppSettings.decode(s.encoded())
+        XCTAssertEqual(back.controlCenterLayout, s.controlCenterLayout)
+        XCTAssertEqual(back.controlCenterLayout.kind, .controlCenter)
+        XCTAssertEqual(back.homeLayout, .standard)
+        // Older saves have no Control Center layout yet: they get the standard one.
+        XCTAssertEqual(AppSettings.decode(Data("{}".utf8)).controlCenterLayout, .controlCenterStandard)
+        // An old Glass List save (no kind) still decodes as Glass List.
+        let old = try JSONDecoder().decode(HomeLayout.self, from: Data(#"{"items":["lock"],"known":["lock"]}"#.utf8))
+        XCTAssertEqual(old.kind, .glassList)
+    }
+
+    func testActiveLayoutFollowsTheStyle() {
+        var s = AppSettings()
+        s.panelStyle = .controlCenter
+        s.activeHomeLayout.remove(.lock)
+        XCTAssertFalse(s.controlCenterLayout.contains(.lock))
+        XCTAssertTrue(s.homeLayout.contains(.lock))
+        s.panelStyle = .glassList
+        XCTAssertEqual(s.activeHomeLayout, s.homeLayout)
+        XCTAssertTrue(AppSettings.homeIsEditable(.controlCenter))
+        XCTAssertFalse(AppSettings.homeIsEditable(.island))
+    }
 }

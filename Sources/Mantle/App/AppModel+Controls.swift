@@ -13,7 +13,7 @@ extension AppModel {
     }
 
     func refreshControls(full: Bool) {
-        let layout = settings.homeLayout
+        let layout = settings.activeHomeLayout
         if layout.contains(.sound) || full {
             let dev = AudioOutput.defaultDevice()
             set(\.output, dev)
