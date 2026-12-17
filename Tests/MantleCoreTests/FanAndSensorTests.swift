@@ -237,3 +237,53 @@ final class FanSteadySpeedTests: XCTestCase {
         XCTAssertFalse(FanMode.curve(.quiet).holdsSteadySpeed)
     }
 }
+
+final class FanHelperTrustTests: XCTestCase {
+    private let sampleHash = "0123456789abcdef0123456789abcdef01234567"
+    private let rootFile = FanHelperTrustFile.Stat(ownerUID: 0, mode: 0o644, isRegularFile: true)
+    private let rootDir = FanHelperTrustFile.Stat(ownerUID: 0, mode: 0o755, isRegularFile: true)
+
+    func testCDHashRequirement() {
+        XCTAssertEqual(FanHelperAccess.requirement(cdhash: sampleHash), "identifier \"app.mantle.Mantle\" and cdhash H\"\(sampleHash)\"")
+        XCTAssertEqual(FanHelperAccess.requirement(cdhash: sampleHash.uppercased()), FanHelperAccess.requirement(cdhash: sampleHash))
+        XCTAssertNil(FanHelperAccess.requirement(cdhash: String(sampleHash.dropLast())))
+        XCTAssertNil(FanHelperAccess.requirement(cdhash: sampleHash + "0"))
+        XCTAssertNil(FanHelperAccess.requirement(cdhash: String(sampleHash.dropLast()) + "g"))
+        XCTAssertNil(FanHelperAccess.requirement(cdhash: String(sampleHash.dropLast(2)) + "\" "))
+        XCTAssertNil(FanHelperAccess.requirement(cdhash: ""))
+    }
+
+    func testTrustsRootOwnedFileWithKnownShapes() {
+        let team = FanHelperAccess.requirement(teamID: "AB12CD34EF")!
+        let adhoc = FanHelperAccess.requirement(cdhash: sampleHash)!
+        XCTAssertEqual(FanHelperTrustFile.trustedRequirement(file: rootFile, directory: rootDir, contents: team + "\n"), team)
+        XCTAssertEqual(FanHelperTrustFile.trustedRequirement(file: rootFile, directory: rootDir, contents: adhoc), adhoc)
+    }
+
+    func testRefusesWrongOwnerOrWritableFileOrDirectory() {
+        let adhoc = FanHelperAccess.requirement(cdhash: sampleHash)!
+        func t(_ f: FanHelperTrustFile.Stat, _ d: FanHelperTrustFile.Stat) -> String? {
+            FanHelperTrustFile.trustedRequirement(file: f, directory: d, contents: adhoc)
+        }
+        XCTAssertNil(t(.init(ownerUID: 501, mode: 0o644, isRegularFile: true), rootDir))
+        XCTAssertNil(t(.init(ownerUID: 0, mode: 0o664, isRegularFile: true), rootDir))
+        XCTAssertNil(t(.init(ownerUID: 0, mode: 0o646, isRegularFile: true), rootDir))
+        XCTAssertNil(t(.init(ownerUID: 0, mode: 0o644, isRegularFile: false), rootDir)) // symlink
+        XCTAssertNil(t(rootFile, .init(ownerUID: 501, mode: 0o755, isRegularFile: true)))
+        XCTAssertNil(t(rootFile, .init(ownerUID: 0, mode: 0o775, isRegularFile: true)))
+        XCTAssertNil(t(rootFile, .init(ownerUID: 0, mode: 0o757, isRegularFile: true)))
+        XCTAssertNotNil(t(.init(ownerUID: 0, mode: 0o600, isRegularFile: true), .init(ownerUID: 0, mode: 0o700, isRegularFile: true)))
+    }
+
+    func testRefusesUnexpectedContents() {
+        func t(_ s: String) -> String? { FanHelperTrustFile.trustedRequirement(file: rootFile, directory: rootDir, contents: s) }
+        XCTAssertNil(t(""))
+        XCTAssertNil(t("anchor apple"))
+        XCTAssertNil(t("identifier \"app.mantle.Mantle\""))
+        XCTAssertNil(t("identifier \"app.mantle.Mantle\" and cdhash H\"\(sampleHash)\" or anchor apple"))
+        XCTAssertNil(t("identifier \"app.mantle.Mantle\" and cdhash H\"\(sampleHash)\"\nanchor apple"))
+        XCTAssertNil(t("identifier \"other.app\" and cdhash H\"\(sampleHash)\""))
+        XCTAssertNil(t("identifier \"app.mantle.Mantle\" and anchor apple generic and certificate leaf[subject.OU] = \"abcde12345\""))
+        XCTAssertNil(t(String(repeating: "a", count: 5000)))
+    }
+}
