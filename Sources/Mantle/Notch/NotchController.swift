@@ -24,7 +24,7 @@ final class NotchController: ObservableObject {
     var openSize: CGSize {
         let theme = AppModel.shared.theme
         return CGSize(width: theme.panelWidth + 2 * Self.earRadius,
-                      height: (geometry?.notch.height ?? 32) + 520)
+                      height: (geometry?.notch.height ?? 32) + 560)
     }
 
     /// Set by `--notch-anywhere` so CI (no notch) can still exercise the panel.

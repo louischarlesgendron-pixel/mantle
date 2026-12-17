@@ -1,10 +1,13 @@
 import SwiftUI
 import MantleCore
 
-/// Closed: a black shape exactly over the camera notch, so nothing shows.
-/// Open: the shape springs down and out into the panel and the content follows a beat
-/// later. Only cheap properties animate (shape size, opacity, a small scale): no blur, and
-/// the window never resizes, so the spring stays smooth at 120 Hz.
+/// Two ways to open, by style:
+///  - Island: a black shape grows out of the camera notch, like a Dynamic Island.
+///  - Glass styles: a glass card drops from just under the notch, like Control Center
+///    drops from the menu bar. It starts as a sliver the notch's width and springs out to
+///    full size, with the content fading in a beat later. Nothing black sits beside the
+///    notch, so there's no black-to-glass seam.
+/// Only cheap properties animate and the window never resizes, so it stays smooth.
 struct NotchRootView: View {
     @ObservedObject var notch: NotchController
     @EnvironmentObject private var model: AppModel
@@ -15,19 +18,53 @@ struct NotchRootView: View {
     var body: some View {
         let theme = model.theme
         let style = model.settings.panelStyle
+        Group {
+            if style == .island { island(theme) } else { glassCard(theme) }
+        }
+        .environment(\.theme, theme)
+        // Island is always black. Otherwise follow the theme, and with no theme preference,
+        // the Mac's own light or dark mode (forcing dark here made it look grey on a light Mac).
+        .modifier(ForcedScheme(scheme: style == .island ? .dark : theme.colorScheme))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(notch.isOpen ? Self.openSpring : Self.closeSpring, value: notch.isOpen)
+    }
+
+    private var notchSize: CGSize { notch.geometry?.notch.size ?? NotchGeometry.standInSize }
+
+    /// Gap between the bottom of the menu bar and the card.
+    static let cardGap: CGFloat = 6
+
+    private func glassCard(_ theme: Theme) -> some View {
         let open = notch.isOpen
-        let notchSize = notch.geometry?.notch.size ?? NotchGeometry.standInSize
+        let full = CGSize(width: theme.panelWidth, height: notch.openSize.height - notchSize.height - Self.cardGap)
+        let sliver = CGSize(width: notchSize.width * 0.7, height: 14)
+        let size = open ? full : sliver
+        let card = RoundedRectangle(cornerRadius: open ? theme.panelCornerRadius + 4 : sliver.height / 2, style: .continuous)
+
+        return PanelView(inNotch: true)
+            .frame(width: full.width, height: full.height)
+            .opacity(open ? 1 : 0)
+            .scaleEffect(open ? 1 : 0.96, anchor: .top)
+            .animation(open ? .easeOut(duration: 0.22).delay(0.08) : .easeOut(duration: 0.1), value: open)
+            .frame(width: size.width, height: size.height, alignment: .top)
+            .background { Color.clear.mantleGlass(in: card) }
+            .clipShape(card)
+            .shadow(color: .black.opacity(open ? 0.22 : 0), radius: 24, y: 12)
+            .opacity(open ? 1 : 0)
+            .allowsHitTesting(open)
+            .padding(.top, notchSize.height + Self.cardGap)
+    }
+
+    private func island(_ theme: Theme) -> some View {
+        let open = notch.isOpen
         let openSize = notch.openSize
-        let size = open ? openSize : CGSize(width: notchSize.width + 2 * NotchController.earRadius,
-                                            height: notchSize.height)
+        let size = open ? openSize : CGSize(width: notchSize.width + 2 * NotchController.earRadius, height: notchSize.height)
         let shape = NotchShape(earRadius: open ? NotchController.earRadius : 6,
                                bottomRadius: open ? theme.panelCornerRadius + 6 : 10)
-
-        ZStack(alignment: .top) {
-            body(style: style, shape: shape, open: open, notchHeight: notchSize.height, openHeight: openSize.height)
+        return ZStack(alignment: .top) {
+            shape.fill(Color.black)
                 .frame(width: size.width, height: size.height)
                 .shadow(color: .black.opacity(open ? 0.3 : 0), radius: 22, y: 10)
-
             PanelView(inNotch: true)
                 .frame(width: theme.panelWidth, height: openSize.height - notchSize.height)
                 .padding(.top, notchSize.height)
@@ -38,30 +75,6 @@ struct NotchRootView: View {
                 .allowsHitTesting(open)
                 .frame(width: size.width, height: size.height, alignment: .top)
                 .clipShape(shape)
-        }
-        .environment(\.theme, theme)
-        // Island is always black. Otherwise follow the theme, and with no theme preference,
-        // the Mac's own light or dark mode (forcing dark here made it look grey on a light Mac).
-        .modifier(ForcedScheme(scheme: style == .island ? .dark : theme.colorScheme))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(open ? Self.openSpring : Self.closeSpring, value: open)
-    }
-
-    @ViewBuilder
-    private func body(style: PanelStyle, shape: NotchShape, open: Bool, notchHeight: CGFloat, openHeight: CGFloat) -> some View {
-        if style == .island {
-            shape.fill(Color.black)
-        } else {
-            // Glass, with black only right under the camera so it still melts into the notch.
-            Color.clear
-                .mantleGlass(in: shape)
-                .overlay {
-                    shape.fill(LinearGradient(
-                        stops: [.init(color: .black, location: 0),
-                                .init(color: .black, location: open ? notchHeight / openHeight : 1),
-                                .init(color: .black.opacity(open ? 0 : 1), location: open ? (notchHeight + 14) / openHeight : 1)],
-                        startPoint: .top, endPoint: .bottom))
-                }
         }
     }
 }

@@ -19,7 +19,7 @@ struct PanelView: View {
         VStack(spacing: 0) {
             // Glass List keeps its controls in a footer, so its home has no header.
             if style == .glassList && page == nil {
-                Color.clear.frame(height: inNotch ? 8 : theme.padding)
+                Color.clear.frame(height: theme.padding)
             } else {
                 header
             }
@@ -113,7 +113,7 @@ struct PanelView: View {
             .help("More")
         }
         .padding(.horizontal, theme.padding)
-        .padding(.top, inNotch ? 6 : theme.padding)
+        .padding(.top, inNotch && style == .island ? 6 : theme.padding)
         .padding(.bottom, 8)
         .animation(.smooth(duration: 0.2), value: page)
     }

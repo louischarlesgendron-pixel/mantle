@@ -715,8 +715,10 @@ private struct GlassTile<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         let dark = scheme == .dark
         content
-            .background(shape.fill(dark ? Color.white.opacity(highlighted ? 0.2 : 0.1) : Color.white.opacity(highlighted ? 0.95 : 0.72)))
-            .overlay(shape.stroke(dark ? Color.white.opacity(0.1) : Color.white.opacity(0.9), lineWidth: 0.6))
-            .shadow(color: .black.opacity(dark ? 0 : 0.06), radius: 6, y: 2)
+            // Light enough to let the glass behind show through, like Control Center's modules.
+            .background(shape.fill(dark ? Color.white.opacity(highlighted ? 0.18 : 0.07) : Color.white.opacity(highlighted ? 0.7 : 0.38)))
+            .overlay(shape.stroke(LinearGradient(colors: [Color.white.opacity(dark ? 0.16 : 0.75), Color.white.opacity(dark ? 0.04 : 0.25)],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 0.6))
+            .shadow(color: .black.opacity(dark ? 0 : 0.04), radius: 4, y: 1)
     }
 }
