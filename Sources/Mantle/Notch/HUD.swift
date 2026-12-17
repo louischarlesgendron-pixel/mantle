@@ -125,7 +125,8 @@ final class HUDController: ObservableObject {
     var capsuleFrame: CGRect {
         guard let w = window else { return .zero }
         let f = w.frame
-        return CGRect(x: f.midX - 190, y: f.maxY - notchHeight - 8 - 56, width: 380, height: 56)
+        let w = Self.maxCapsuleWidth
+        return CGRect(x: f.midX - w / 2, y: f.maxY - notchHeight - 8 - 72, width: w, height: 72)
     }
 
     private func trackHover() {
@@ -143,6 +144,9 @@ final class HUDController: ObservableObject {
     // window both were cut off at the window's straight edges, which showed as a glossy
     // rectangle around the notice.
     private static let size = CGSize(width: 560, height: 180)
+    /// The widest a notice gets. With the 8% hover growth (~475 pt) it still leaves room in
+    /// the 560 pt window for the glass edge and its glow on both sides.
+    static let maxCapsuleWidth: CGFloat = 440
 
     private func ensureWindow() {
         guard window == nil else { return }
@@ -188,7 +192,7 @@ private struct HUDView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(m.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                         if let d = m.detail {
-                            Text(d).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
+                            Text(d).font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary).lineLimit(2)
                         }
                         if let hint = m.actionHint {
                             // Readable on any glass: plain text, brighter and underlined while hovered.
@@ -205,6 +209,10 @@ private struct HUDView: View {
                     }
                 }
                 .padding(.leading, 8).padding(.trailing, 18).padding(.vertical, 8)
+                // Long notices truncate instead of growing past the window: a capsule wider
+                // than the window got cut off by its straight edges (the glossy rectangle).
+                .frame(maxWidth: HUDController.maxCapsuleWidth)
+                .fixedSize(horizontal: false, vertical: true)
                 .background { Color.clear.mantleGlass(in: Capsule(style: .continuous)) }
                 .overlay {
                     if hud.hovered { Capsule(style: .continuous).stroke((m.tint ?? theme.accentColor).opacity(0.55), lineWidth: 1.2) }
