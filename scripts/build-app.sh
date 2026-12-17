@@ -48,6 +48,18 @@ if [[ -n "${BUILD_NUMBER:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
 fi
 
+# Builds from a clone report the release they came from (the newest vX.Y.Z tag), so the
+# in-app updater only offers releases that are really newer.
+if [[ -z "${VERSION:-}" ]]; then
+  TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)"
+  [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && VERSION="${TAG#v}"
+fi
+# Releases signed with a Developer ID record their team; the app then only accepts updates
+# signed by that team. Ad-hoc releases and builds from a clone leave it empty.
+if [[ -n "${UPDATE_TEAM:-}" ]]; then
+  /usr/libexec/PlistBuddy -c "Add :MantleUpdateTeam string $UPDATE_TEAM" "$APP/Contents/Info.plist"
+fi
+
 if [[ -n "${VERSION:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 fi

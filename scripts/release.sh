@@ -98,7 +98,12 @@ fi
 OUT="build/release"
 rm -rf "$OUT"
 mkdir -p "$OUT"
-CODESIGN_IDENTITY="$IDENTITY" VERSION="$VERSION" BUILD_NUMBER="$(git rev-list --count HEAD)" ./scripts/build-app.sh
+UPDATE_TEAM=""
+if [[ $ADHOC -eq 0 ]]; then
+  # "Developer ID Application: Name (TEAMID)": the team in parentheses.
+  UPDATE_TEAM="$(sed -nE 's/.*\(([A-Z0-9]{10})\)$/\1/p' <<<"$IDENTITY")"
+fi
+UPDATE_TEAM="$UPDATE_TEAM" CODESIGN_IDENTITY="$IDENTITY" VERSION="$VERSION" BUILD_NUMBER="$(git rev-list --count HEAD)" ./scripts/build-app.sh
 rm -rf "$OUT/Mantle.app"
 ditto build/Mantle.app "$OUT/Mantle.app"
 cd "$OUT"
