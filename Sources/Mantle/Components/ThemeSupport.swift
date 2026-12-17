@@ -96,7 +96,7 @@ struct Card<Content: View>: View {
                         Image(systemName: symbol).foregroundStyle(theme.accentColor)
                     }
                     Text(title).font(theme.font(0.92, weight: .semibold))
-                        .foregroundStyle(native ? AnyShapeStyle(Color.white.opacity(0.85)) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(native ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
                     Spacer(minLength: 0)
                     if let trailing { trailing }
                 }
@@ -107,20 +107,23 @@ struct Card<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             let shape = RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
-            if native {
-                // Same grey glass as the home modules, so white text reads on any wallpaper.
-                ZStack {
-                    shape.fill(Color.black.opacity(NativeLookTuning.moduleShade))
-                    shape.fill(Color.white.opacity(NativeLookTuning.moduleFill))
-                }
-            } else {
-                shape.fill(theme.cardFill?.color ?? Color.primary.opacity(0.055))
-            }
+            shape.fill(fill)
         }
         .overlay(
             RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
-                .strokeBorder(native ? Color.white.opacity(0.22) : Color.primary.opacity(theme.showCardBorders ? 0.12 : 0), lineWidth: native ? 0.8 : 1)
+                .strokeBorder(Color.primary.opacity(theme.showCardBorders ? 0.12 : 0), lineWidth: 1)
         )
+    }
+}
+
+extension Card {
+    /// The native look always draws white text, so a bright custom card fill would hide it.
+    /// Keep the custom fill only when white text still reads on it.
+    private var fill: Color {
+        if let custom = theme.cardFill, !(native && custom.tooBrightForWhiteText) {
+            return custom.color
+        }
+        return Color.primary.opacity(0.055)
     }
 }
 
