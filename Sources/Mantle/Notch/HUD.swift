@@ -139,7 +139,10 @@ final class HUDController: ObservableObject {
         if !over { scheduleHide() } // the countdown starts again once the pointer leaves
     }
 
-    private static let size = CGSize(width: 420, height: 120)
+    // Roomy on purpose: the capsule grows 8% on hover and casts a soft shadow. In a tighter
+    // window both were cut off at the window's straight edges, which showed as a glossy
+    // rectangle around the notice.
+    private static let size = CGSize(width: 560, height: 180)
 
     private func ensureWindow() {
         guard window == nil else { return }
@@ -208,7 +211,7 @@ private struct HUDView: View {
                 }
                 .contentShape(Capsule(style: .continuous))
                 .onTapGesture { hud.activate() }
-                .shadow(color: .black.opacity(hud.hovered ? 0.28 : 0.18), radius: hud.hovered ? 20 : 14, y: hud.hovered ? 9 : 6)
+                .modifier(HUDShadow(hovered: hud.hovered))
                 .scaleEffect(hud.hovered ? 1.08 : 1, anchor: .top)
                 .scaleEffect(hud.visible ? 1 : 0.4, anchor: .top)
                 .offset(y: hud.visible ? 0 : -30)
@@ -234,5 +237,28 @@ private struct HUDView: View {
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(m.tint ?? theme.accentColor))
         }
+    }
+}
+
+/// A drop shadow for the notice, only where it helps. Liquid Glass (macOS 26) draws its own
+/// depth, and a SwiftUI shadow on a glass view is computed from the glass's rectangular
+/// backing layer: it showed as a glossy rectangle around the capsule.
+private struct HUDShadow: ViewModifier {
+    var hovered: Bool
+
+    func body(content: Content) -> some View {
+        if usesNativeGlass {
+            content
+        } else {
+            content.shadow(color: .black.opacity(hovered ? 0.28 : 0.18), radius: hovered ? 20 : 14, y: hovered ? 9 : 6)
+        }
+    }
+
+    private var usesNativeGlass: Bool {
+        #if compiler(>=6.2)
+        if PreviewRenderer.isRendering { return false }
+        if #available(macOS 26.0, *) { return true }
+        #endif
+        return false
     }
 }

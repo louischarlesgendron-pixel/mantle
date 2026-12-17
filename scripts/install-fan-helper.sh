@@ -1,41 +1,123 @@
 #!/usr/bin/env bash
-# Installs the root fan helper as a LaunchDaemon. Run once:
-#   ./scripts/build-app.sh            (as yourself, not with sudo)
-#   sudo ./scripts/install-fan-helper.sh
+# Installs (or removes) the root fan helper as a LaunchDaemon. Needs root.
+#
+#   sudo ./install-fan-helper.sh [path/to/Mantle.app]
+#   sudo ./install-fan-helper.sh --uninstall
+#
+# Without a path it uses, in order: the app this script lives in (when run from
+# Contents/Resources of an app bundle), build/Mantle.app, /Applications/Mantle.app,
+# ~/Applications/Mantle.app. Mantle's Settings > Fans runs this for you, with a password prompt.
 #
 # The helper only changes fan speeds when Mantle asks, only inside each fan's own limits,
 # and hands control back to macOS if Mantle stops responding, quits, or the Mac gets too hot.
+#
+# Who may talk to the helper: a Mantle signed by the same developer team as the helper. For a
+# build with no team (ad-hoc), this script writes the exact build's CDHash to
+# /Library/Application Support/Mantle/fanhelper-requirement.txt (root-owned) and the helper
+# trusts only that. A rebuilt ad-hoc app has a new CDHash, so run this again after updating.
 set -euo pipefail
-cd "$(dirname "$0")/.."
 
 LABEL="app.mantle.fanhelper"
-SRC="build/Mantle.app/Contents/Helpers/$LABEL"
-[[ -f "$SRC" ]] || SRC="/Applications/Mantle.app/Contents/Helpers/$LABEL"
+BUNDLE_ID="app.mantle.Mantle"
 DEST="/Library/PrivilegedHelperTools/$LABEL"
 PLIST="/Library/LaunchDaemons/$LABEL.plist"
+REQ_DIR="/Library/Application Support/Mantle"
+REQ_FILE="$REQ_DIR/fanhelper-requirement.txt"
 
 if [[ $EUID -ne 0 ]]; then
-  echo "Run this with sudo: sudo $0" >&2
+  echo "Run this with sudo: sudo $0 $*" >&2
   exit 1
 fi
-if [[ ! -f "$SRC" ]]; then
-  echo "Helper binary not found. Build first (without sudo): ./scripts/build-app.sh" >&2
+# Predictable PATH and permissions, whatever the caller's environment.
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+umask 022
+
+if [[ "${1:-}" == "--uninstall" ]]; then
+  launchctl bootout "system/$LABEL" 2>/dev/null || true
+  rm -f -- "$DEST" "$PLIST" "$REQ_FILE"
+  rmdir -- "$REQ_DIR" 2>/dev/null || true
+  echo "Fan helper removed. Fans are back under macOS control."
+  exit 0
+fi
+
+if [[ $# -gt 1 ]]; then
+  echo "Usage: sudo $0 [path/to/Mantle.app] | --uninstall" >&2
   exit 1
 fi
 
-TEAM="$(codesign -dv "$SRC" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
-if [[ -z "$TEAM" || "$TEAM" == "not set" ]]; then
-  echo "The helper is not signed with an Apple Development certificate (ad-hoc build)." >&2
-  echo "It only trusts Mantle signed by the same developer team, so it would refuse every request." >&2
-  echo "Build on a Mac with your Apple Development certificate in the keychain, then run this again." >&2
-  exit 1
+# --- Find the app -----------------------------------------------------------------------
+APP="${1:-}"
+if [[ -z "$APP" ]]; then
+  SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+  CANDIDATES=()
+  if [[ "$SELF_DIR" == */Contents/Resources ]]; then
+    CANDIDATES+=("${SELF_DIR%/Contents/Resources}")
+  fi
+  CANDIDATES+=("$SELF_DIR/../build/Mantle.app" "/Applications/Mantle.app")
+  # Under sudo, ~ is root's home; use the invoking user's.
+  if [[ -n "${SUDO_USER:-}" ]]; then
+    USER_HOME="$(dscl . -read "/Users/$SUDO_USER" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
+    [[ -n "$USER_HOME" ]] && CANDIDATES+=("$USER_HOME/Applications/Mantle.app")
+  fi
+  for c in "${CANDIDATES[@]}"; do
+    if [[ -f "$c/Contents/Helpers/$LABEL" ]]; then APP="$c"; break; fi
+  done
+  if [[ -z "$APP" ]]; then
+    echo "Couldn't find Mantle.app. Pass its path: sudo $0 /path/to/Mantle.app" >&2
+    exit 1
+  fi
 fi
-echo "==> Helper will only accept Mantle signed by team $TEAM."
+APP="$(cd "$APP" 2>/dev/null && pwd -P)" || { echo "Not a folder: ${1:-}" >&2; exit 1; }
 
+# --- Validate it ------------------------------------------------------------------------
+SRC="$APP/Contents/Helpers/$LABEL"
+if [[ "$APP" != *.app ]]; then
+  echo "Not an app bundle (the name must end in .app): $APP" >&2; exit 1
+fi
+if [[ ! -f "$SRC" || -L "$SRC" ]]; then
+  echo "No fan helper inside $APP (expected Contents/Helpers/$LABEL)." >&2; exit 1
+fi
+FOUND_ID="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist" 2>/dev/null || true)"
+if [[ "$FOUND_ID" != "$BUNDLE_ID" ]]; then
+  echo "$APP is not Mantle (bundle id '$FOUND_ID', expected '$BUNDLE_ID')." >&2; exit 1
+fi
+if ! codesign --verify --strict "$APP" >/dev/null 2>&1; then
+  echo "Mantle's code signature is not valid. Rebuild or reinstall it first." >&2; exit 1
+fi
+
+# --- Decide who the helper will trust ---------------------------------------------------
+# Read the app's signature, not just the helper's: the app is what connects.
+SIGINFO="$(codesign -dvvv "$APP" 2>&1 || true)"
+TEAM="$(printf '%s\n' "$SIGINFO" | sed -n 's/^TeamIdentifier=//p' | head -1)"
+if [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]]; then
+  REQUIREMENT="identifier \"$BUNDLE_ID\" and anchor apple generic and certificate leaf[subject.OU] = \"$TEAM\""
+  echo "==> The helper will accept Mantle signed by team $TEAM."
+else
+  CDHASH="$(printf '%s\n' "$SIGINFO" | sed -n 's/^CDHash=//p' | head -1)"
+  if [[ ! "$CDHASH" =~ ^[0-9a-fA-F]{40}$ ]]; then
+    echo "Couldn't read a valid CDHash from $APP." >&2; exit 1
+  fi
+  CDHASH="$(printf '%s' "$CDHASH" | tr 'A-F' 'a-f')"
+  REQUIREMENT="identifier \"$BUNDLE_ID\" and cdhash H\"$CDHASH\""
+  echo "==> This copy of Mantle has no developer team, so the helper will accept only this exact build."
+  echo "    After you update Mantle, install the fan helper again."
+fi
+
+# --- Install ----------------------------------------------------------------------------
 launchctl bootout "system/$LABEL" 2>/dev/null || true
 
-mkdir -p /Library/PrivilegedHelperTools
-install -o root -g wheel -m 755 "$SRC" "$DEST"
+mkdir -p -- /Library/PrivilegedHelperTools
+install -o root -g wheel -m 755 -- "$SRC" "$DEST"
+
+# The helper reads this only if it is root-owned and not writable by anyone else.
+mkdir -p -- "$REQ_DIR"
+chown root:wheel "$REQ_DIR"
+chmod 755 "$REQ_DIR"
+TMP_REQ="$(mktemp "$REQ_DIR/.requirement.XXXXXX")"
+printf '%s\n' "$REQUIREMENT" > "$TMP_REQ"
+chown root:wheel "$TMP_REQ"
+chmod 644 "$TMP_REQ"
+mv -f -- "$TMP_REQ" "$REQ_FILE"
 
 cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
