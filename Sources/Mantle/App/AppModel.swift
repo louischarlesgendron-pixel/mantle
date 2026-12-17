@@ -73,6 +73,7 @@ final class AppModel: ObservableObject {
     // MARK: Controls (sound, display, timer, music)
 
     let nowPlaying = NowPlayingController()
+    let net = NetworkToolsModel()
     @Published var volume: Double?
     @Published var muted = false
     @Published var outputs: [AudioDevice] = []
