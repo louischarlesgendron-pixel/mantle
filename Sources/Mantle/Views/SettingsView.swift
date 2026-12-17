@@ -10,18 +10,58 @@ final class SettingsTab: ObservableObject {
 
 struct SettingsView: View {
     @ObservedObject private var tab = SettingsTab.shared
+
+    /// Eight sections never fit as tabs across 560 pt (their names got cut off), so they
+    /// sit in a sidebar like System Settings: every name whole, every row the same height.
+    static let sections: [(tag: String, title: String, symbol: String)] = [
+        ("general", "General", "gearshape"),
+        ("home", "Home", "square.grid.2x2"),
+        ("appearance", "Appearance", "paintbrush"),
+        ("clipboard", "Clipboard", "doc.on.clipboard"),
+        ("shortcuts", "Shortcuts", "keyboard"),
+        ("alerts", "Alerts", "bell"),
+        ("fans", "Fans", "fan"),
+        ("permissions", "Permissions", "lock.shield"),
+    ]
+    static let sidebarWidth: CGFloat = 180
+
     var body: some View {
-        TabView(selection: $tab.selected) {
-            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
-            HomeSettings().tabItem { Label("Home", systemImage: "square.grid.2x2") }.tag("home")
-            AppearanceSettings().tabItem { Label("Appearance", systemImage: "paintbrush") }.tag("appearance")
-            ClipboardSettings().tabItem { Label("Clipboard", systemImage: "doc.on.clipboard") }.tag("clipboard")
-            ShortcutSettings().tabItem { Label("Shortcuts", systemImage: "keyboard") }.tag("shortcuts")
-            AlertSettings().tabItem { Label("Alerts", systemImage: "bell") }.tag("alerts")
-            FanSettings().tabItem { Label("Fans", systemImage: "fan") }.tag("fans")
-            PermissionSettings().tabItem { Label("Permissions", systemImage: "lock.shield") }.tag("permissions")
+        HStack(spacing: 0) {
+            VStack(spacing: 2) {
+                ForEach(Self.sections, id: \.tag) { s in
+                    let on = tab.selected == s.tag
+                    Button { tab.selected = s.tag } label: {
+                        Label(s.title, systemImage: s.symbol)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10).frame(height: 30)
+                            .foregroundStyle(on ? Color.white : Color.primary)
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(on ? Color.accentColor : .clear))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 10).padding(.top, 12)
+            .frame(width: Self.sidebarWidth)
+            .background(.background.secondary)
+            Divider()
+            Group {
+                switch tab.selected {
+                case "home": HomeSettings()
+                case "appearance": AppearanceSettings()
+                case "clipboard": ClipboardSettings()
+                case "shortcuts": ShortcutSettings()
+                case "alerts": AlertSettings()
+                case "fans": FanSettings()
+                case "permissions": PermissionSettings()
+                default: GeneralSettings()
+                }
+            }
+            .frame(width: 560)
+            .frame(maxHeight: .infinity, alignment: .top)
         }
-        .frame(width: 560)
     }
 }
 
