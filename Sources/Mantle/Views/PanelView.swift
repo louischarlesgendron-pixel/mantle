@@ -12,6 +12,9 @@ struct PanelView: View {
 
     @State private var page: PanelPage? = AppModel.shared.pageToRestore()
     @State private var islandTab: PanelPage = .overview
+    /// The content's own height. The menu-bar window sizes itself to the panel, and a scroll
+    /// view on its own asks for no height, so the window opened as an empty strip.
+    @State private var contentHeight: CGFloat = 0
 
     private var style: PanelStyle { model.settings.panelStyle }
 
@@ -26,16 +29,21 @@ struct PanelView: View {
             if PreviewRenderer.isRendering {
                 paddedContent // offscreen renders can't draw scroll views
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView { paddedContent }
-                        .scrollIndicators(.never)
-                        .frame(maxHeight: inNotch ? .infinity : 560)
-                        // A widget added in edit mode may land out of view: bring it in.
-                        .onChange(of: model.homeHighlight) { _, w in
-                            guard let w else { return }
-                            withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(w) }
-                        }
+                ScrollView {
+                    ScrollViewReader { proxy in
+                        paddedContent
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                            // A widget added in edit mode may land out of view: bring it in.
+                            .onChange(of: model.homeHighlight) { _, w in
+                                guard let w else { return }
+                                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(w) }
+                            }
+                    }
                 }
+                .scrollIndicators(.never)
+                // The notch panel gets its height from the notch; the menu-bar one from its content, up to 560.
+                .frame(height: inNotch ? nil : min(max(contentHeight, 1), 560))
+                .frame(maxHeight: inNotch ? .infinity : nil)
             }
         }
         .frame(width: theme.panelWidth)
@@ -43,6 +51,10 @@ struct PanelView: View {
         .tint(theme.accentColor)
         .environment(\.panelStyle, style)
         .modifier(PanelChrome(theme: theme, style: style, enabled: !inNotch))
+        // The menu-bar window grows with the panel but never shrinks: fit it after each change.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+            if !inNotch { MenuBarWindowFit.fit(height: h) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .mantleOpenPage)) { note in
             if let p = note.object as? PanelPage {
                 // Handled here, so it mustn't also reopen this page the next time the panel opens.
@@ -222,6 +234,23 @@ extension FeatureID {
         switch self {
         case .keepAwake, .toggles, .quitApps, .colorPicker, .cleanURL: return true
         default: return false
+        }
+    }
+}
+
+/// Fits the menu-bar window (top edge fixed) to the panel. SwiftUI grows that window when the
+/// panel gets taller but leaves it tall when the panel shrinks (a shorter page or style).
+@MainActor
+enum MenuBarWindowFit {
+    static func fit(height: CGFloat) {
+        DispatchQueue.main.async {
+            guard let window = NSApp.windows.first(where: { String(describing: type(of: $0)).contains("MenuBarExtra") })
+            else { return }
+            guard height > 1, abs(window.frame.height - height) > 0.5 else { return }
+            var frame = window.frame
+            frame.origin.y += frame.height - height
+            frame.size.height = height
+            window.setFrame(frame, display: true)
         }
     }
 }
