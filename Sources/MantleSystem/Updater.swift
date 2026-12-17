@@ -189,7 +189,9 @@ public final class Updater: NSObject, @unchecked Sendable {
         let parent = current.deletingLastPathComponent()
 
         if fm.isWritableFile(atPath: parent.path) {
-            let backup = fm.temporaryDirectory.appendingPathComponent("MantleOld-\(UUID().uuidString).app")
+            // Back up next to the app (same volume), so moving the old copy aside is an instant
+            // rename that can always be undone, never a copy that could fail halfway.
+            let backup = parent.appendingPathComponent(".Mantle-old-\(UUID().uuidString).app")
             do {
                 try fm.moveItem(at: current, to: backup)
             } catch { throw UpdateError.installFailed(error.localizedDescription) }
