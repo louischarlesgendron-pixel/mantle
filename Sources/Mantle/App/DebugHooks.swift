@@ -160,6 +160,12 @@ enum DebugHooks {
         case "update-check": model.checkForUpdates(userInitiated: true)
         case "update-install":
             if case .available(let release) = model.updateState { model.installUpdate(release) }
+        case "speed-start": model.net.startSpeedTest()
+        case "speed-stop": model.net.cancelSpeedTest()
+        case "eject": model.net.ejectAll()
+        case "mixer-watch": model.mixer.watching = parts.dropFirst().first == "on"
+        case "mixer-set":
+            if parts.count > 2, let v = Double(parts[2]), let a = model.mixer.apps.first(where: { $0.id == parts[1] }) { model.mixer.setLevel(v, for: a) }
         case "dump": dump()
         default: break
         }
@@ -203,6 +209,11 @@ enum DebugHooks {
             "volume": model.volume ?? -1,
             "outputs": model.outputs.map(\.name),
             "brightness": model.brightness ?? -1,
+            "speed": String(describing: model.net.speed),
+            "ejectPlan": EjectPlanner.ejectable(DiskEjector.mountedVolumes()).map(\.path),
+            "mixerApps": model.mixer.apps.map { ["id": $0.id, "name": $0.name, "playing": $0.isPlaying, "level": model.mixer.level($0.id)] as [String: Any] },
+            "mixerProblem": model.mixer.problem ?? "",
+            "appVolumes": model.settings.appVolumes,
             "updateState": String(describing: model.updateState),
         ]
         if let data = try? JSONSerialization.data(withJSONObject: state, options: [.prettyPrinted, .sortedKeys]) {
