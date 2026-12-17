@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import MantleCore
 import MantleSystem
 
@@ -105,5 +106,36 @@ extension AppModel {
     func skipUpdate(_ release: ReleaseInfo) {
         settings.skippedVersion = release.version?.description ?? release.tagName
         updateState = .idle
+    }
+}
+
+
+/// A small "Update to 1.2" button that stays in the panel while an update is waiting, so
+/// missing the notice doesn't mean missing the update. Shows progress while it installs.
+struct UpdatePill: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        switch model.updateState {
+        case .available(let release) where release.isInstallable:
+            Button { model.installUpdate(release) } label: {
+                Label("Update to \(release.version?.description ?? release.tagName)", systemImage: "arrow.down.circle.fill")
+                    .font(theme.font(0.82, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Capsule().fill(theme.accentColor))
+                    .fixedSize()
+            }
+            .buttonStyle(PressStyle())
+            .help("Download and install the new version, then relaunch")
+        case .downloading(let p):
+            Label("Updating \(Int((p * 100).rounded()))%", systemImage: "arrow.down.circle")
+                .font(theme.font(0.82, weight: .medium)).monospacedDigit().fixedSize()
+        case .installing:
+            Label("Installing…", systemImage: "arrow.triangle.2.circlepath")
+                .font(theme.font(0.82, weight: .medium)).fixedSize()
+        default:
+            EmptyView()
+        }
     }
 }
