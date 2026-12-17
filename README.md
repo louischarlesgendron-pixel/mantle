@@ -5,7 +5,7 @@
 <p align="center">
   <b>Free, open source, native.</b> One panel that drops out of your MacBook's notch with system stats,
   fan control, clipboard history, window snapping, screen capture and a dozen small tools.<br>
-  macOS 14 Sonoma or newer · Apple Silicon and Intel · MIT licensed
+  macOS 14 Sonoma or newer · built and tested on Apple Silicon · MIT licensed
 </p>
 
 <p align="center">
@@ -47,6 +47,10 @@ history and notes stay. To check right away: **Settings > General > Check for Up
 
 Running the install command again also updates Mantle. Built it from a clone instead? The same
 in-app update works, or `git pull && ./scripts/install-from-source.sh`.
+
+> **Heads-up:** releases aren't signed with an Apple Developer ID yet, so after an update macOS may
+> ask again for Accessibility and Screen Recording. Re-allow Mantle in **System Settings > Privacy
+> & Security** and you're set.
 
 ## Uninstall
 
