@@ -659,7 +659,7 @@ struct GlassListHome: View {
                     .help("Go back to the standard layout")
             }
             if hidden.isEmpty {
-                Text("Everything is on your home screen. Press and hold a widget, then drag it to move it.")
+                Text("Everything is on your home screen. Drag any widget to move it.")
                     .font(theme.font(0.82)).foregroundStyle(.secondary)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
@@ -679,7 +679,7 @@ struct GlassListHome: View {
                         .transition(.scale.combined(with: .opacity))
                     }
                 }
-                Text("Press and hold a widget, then drag it to move it.").font(theme.font(0.78)).foregroundStyle(.secondary)
+                Text("Drag any widget to move it.").font(theme.font(0.78)).foregroundStyle(.secondary)
             }
         }
         .padding(14)
