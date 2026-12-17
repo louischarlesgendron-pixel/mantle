@@ -84,7 +84,9 @@ public enum SystemSampler {
                 if Int32(header.ifm_type) == RTM_IFINFO2, offset + MemoryLayout<if_msghdr2>.size <= length {
                     let h2 = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr2.self)
                     let isLoopback = (h2.ifm_flags & IFF_LOOPBACK) != 0
-                    if !isLoopback {
+                    var nameBuffer = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
+                    let name = if_indextoname(UInt32(h2.ifm_index), &nameBuffer).map { String(cString: $0) } ?? ""
+                    if !isLoopback, NetworkCounters.countsTowardThroughput(interface: name) {
                         bytesIn &+= h2.ifm_data.ifi_ibytes
                         bytesOut &+= h2.ifm_data.ifi_obytes
                     }

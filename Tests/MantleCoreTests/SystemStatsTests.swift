@@ -96,4 +96,11 @@ final class SystemStatsTests: XCTestCase {
         XCTAssertEqual(Format.countdown(seconds: 59.2), "1:00")
         XCTAssertEqual(Format.celsius(64.6), "65°")
     }
+
+    func testOnlyRealLinksCountTowardThroughput() {
+        for n in ["en0", "en1", "pdp_ip0"] { XCTAssertTrue(NetworkCounters.countsTowardThroughput(interface: n), n) }
+        for n in ["utun3", "ipsec0", "awdl0", "llw0", "bridge0", "lo0", "gif0", "stf0", "anpi0", ""] {
+            XCTAssertFalse(NetworkCounters.countsTowardThroughput(interface: n), n)
+        }
+    }
 }

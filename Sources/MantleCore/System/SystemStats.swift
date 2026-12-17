@@ -218,3 +218,13 @@ public enum Format {
 
     public static func celsius(_ value: Double) -> String { "\(Int(value.rounded()))°" }
 }
+
+
+extension NetworkCounters {
+    /// Only the links traffic really leaves by: Ethernet/Wi-Fi (en*) and cellular (pdp_ip*).
+    /// A VPN tunnel (utun, ipsec) carries the same bytes as the en* link under it, so adding
+    /// both doubled the rate; AirDrop (awdl, llw), bridges and 6to4 aren't internet traffic.
+    public static func countsTowardThroughput(interface name: String) -> Bool {
+        name.hasPrefix("en") || name.hasPrefix("pdp_ip")
+    }
+}

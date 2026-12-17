@@ -154,4 +154,18 @@ final class FanCurveNameTests: XCTestCase {
         let custom = FanCurve(points: [.init(celsius: 50, percent: 10), .init(celsius: 90, percent: 100)])
         XCTAssertEqual(custom.name, "Custom")
     }
+
+    func testClearedShortcutStaysClearedAfterReload() {
+        var s = AppSettings()
+        let key = ShortcutAction.colorPicker.storageKey
+        s.shortcuts[key] = nil
+        let reloaded = AppSettings.decode(s.encoded())
+        XCTAssertNil(reloaded.shortcuts[key])
+        // Setting it again brings it back for good.
+        var again = reloaded
+        again.shortcuts[key] = DefaultShortcuts.map[key]
+        XCTAssertEqual(AppSettings.decode(again.encoded()).shortcuts[key], DefaultShortcuts.map[key])
+        // Other defaults are untouched.
+        XCTAssertEqual(reloaded.shortcuts[ShortcutAction.keepAwakeToggle.storageKey], DefaultShortcuts.map[ShortcutAction.keepAwakeToggle.storageKey])
+    }
 }

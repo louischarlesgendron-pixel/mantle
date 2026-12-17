@@ -397,10 +397,12 @@ final class AppModel: ObservableObject {
                     ? self.urlCleaner.cleanedClipboardText(text) : nil
             }
         }
+        pasteboard.onAnyChange = { [weak self] in
+            MainActor.assumeIsolated { () -> Void in self?.lastCopyDate = Date() }
+        }
         pasteboard.onCopy = { [weak self] item in
             guard let self else { return }
             MainActor.assumeIsolated { () -> Void in
-                self.lastCopyDate = Date()
                 guard self.settings.enabledFeatures.contains(.clipboard) else { return }
                 if self.clipboard.add(item) { self.scheduleClipboardSave() }
             }

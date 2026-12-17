@@ -112,7 +112,16 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var autoCleanCopiedLinks: Bool = false
 
     public var windowGap: Double = 0
-    public var shortcuts: [String: KeyCombo] = DefaultShortcuts.map
+    public var shortcuts: [String: KeyCombo] = DefaultShortcuts.map {
+        // A default the person cleared stays cleared: remember it, so loading doesn't
+        // bring the default back (a missing key otherwise means "new action, use default").
+        didSet {
+            for key in Set(oldValue.keys).subtracting(shortcuts.keys) { clearedShortcuts.insert(key) }
+            for key in shortcuts.keys { clearedShortcuts.remove(key) }
+        }
+    }
+    /// Actions whose shortcut was removed on purpose.
+    public var clearedShortcuts: Set<String> = []
     public var shortcutsEnabled: Bool = true
 
     public var keepAwakePreventDisplaySleep: Bool = true
@@ -157,7 +166,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         windowGap = min(max(v(.windowGap, d.windowGap), 0), 40)
         // Keep user overrides, and add defaults for any action that is new.
         let saved: [String: KeyCombo] = v(.shortcuts, [:])
-        shortcuts = d.shortcuts.merging(saved) { _, user in user }
+        let cleared: Set<String> = v(.clearedShortcuts, [])
+        shortcuts = d.shortcuts.filter { !cleared.contains($0.key) }.merging(saved) { _, user in user }
+        clearedShortcuts = cleared.subtracting(shortcuts.keys)
         shortcutsEnabled = v(.shortcutsEnabled, d.shortcutsEnabled)
         keepAwakePreventDisplaySleep = v(.keepAwakePreventDisplaySleep, d.keepAwakePreventDisplaySleep)
         protectedApps = v(.protectedApps, d.protectedApps)
