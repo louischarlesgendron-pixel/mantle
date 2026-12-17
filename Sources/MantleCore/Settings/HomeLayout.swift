@@ -10,6 +10,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
     case colors, notes, timer, quitApps, cleanLink, darkMode, desktopIcons, lock, sleepDisplay, activity
     case screenshot, copyText, scanQR
     case snippets, shelf
+    case speedTest, ejectDisks, mixer
 
     public var id: String { rawValue }
 
@@ -19,7 +20,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         switch self {
         case .keepAwake, .clipboard: return .pill
         case .system: return .card
-        case .nowPlaying, .sound, .display, .windows, .fans: return .wide
+        case .nowPlaying, .sound, .display, .windows, .fans, .mixer: return .wide
         default: return .tile
         }
     }
@@ -49,6 +50,9 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .scanQR: return "Scan QR"
         case .snippets: return "Snippets"
         case .shelf: return "File shelf"
+        case .speedTest: return "Speed test"
+        case .ejectDisks: return "Eject disks"
+        case .mixer: return "Volume mixer"
         }
     }
 
@@ -77,6 +81,9 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .scanQR: return "qrcode.viewfinder"
         case .snippets: return "text.quote"
         case .shelf: return "tray.full"
+        case .speedTest: return "speedometer"
+        case .ejectDisks: return "eject.fill"
+        case .mixer: return "slider.vertical.3"
         }
     }
 
@@ -93,7 +100,8 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .quitApps: return .quitApps
         case .cleanLink: return .cleanURL
         case .darkMode, .desktopIcons, .lock, .sleepDisplay: return .toggles
-        case .nowPlaying, .sound, .display, .timer, .screenshot, .copyText, .scanQR, .snippets, .shelf: return nil
+        case .nowPlaying, .sound, .display, .timer, .screenshot, .copyText, .scanQR, .snippets, .shelf,
+             .speedTest, .ejectDisks, .mixer: return nil
         }
     }
 }
@@ -109,7 +117,8 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         .colors, .notes, .timer, .quitApps,
         .darkMode, .lock, .sleepDisplay, .cleanLink,
         .screenshot, .copyText, .scanQR,
-        .snippets, .shelf,
+        .snippets, .shelf, .speedTest, .ejectDisks,
+        .mixer,
         .fans,
     ])
 

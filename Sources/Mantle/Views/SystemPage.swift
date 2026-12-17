@@ -76,6 +76,7 @@ struct SystemPage: View {
                             .buttonStyle(.borderless)
                     }
                 }
+                SpeedTestSection(net: model.net)
             }
 
             if let battery = model.battery {

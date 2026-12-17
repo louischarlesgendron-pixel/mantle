@@ -72,6 +72,12 @@ extension AppModel {
                 add("snap." + s.rawValue, s.title, s.symbol, subtitle: "Front window", keywords: ["window", "snap", "move"]) { [weak self] in self?.snap(s) }
             }
         }
+        add("speedTest", "Test Internet Speed", "speedometer", keywords: ["network", "wifi", "bandwidth"]) { [weak self] in
+            self?.net.startSpeedTest()
+            self?.openPage(.system)
+        }
+        add("ejectDisks", "Eject All Disks", "eject.fill", keywords: ["unmount", "drive", "usb"]) { [weak self] in self?.net.ejectAll() }
+        add("mixer", "Volume Mixer", "slider.vertical.3", keywords: ["sound", "audio", "per app", "volume"]) { [weak self] in self?.openPage(.mixer) }
         for s in snippets.items {
             let title = s.label
             add("snippet." + s.id.uuidString, title, "text.quote", subtitle: "Copy snippet", keywords: ["snippet", s.text]) { [weak self] in

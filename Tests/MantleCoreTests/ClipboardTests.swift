@@ -128,4 +128,59 @@ final class ClipboardTests: XCTestCase {
         XCTAssertNil(JSONFileStore<ClipboardHistory>(url: url).load())
         try? FileManager.default.removeItem(at: url)
     }
+
+    // MARK: Images
+
+    private let hashA = String(repeating: "a", count: 64) + ".png"
+    private let hashB = String(repeating: "b", count: 64) + ".png"
+
+    func testImageItemPreviewAndSearch() {
+        let img = ClipItem.image(fileName: hashA, width: 1200, height: 800, sourceApp: "Preview")
+        XCTAssertEqual(img.kind, .image)
+        XCTAssertEqual(img.preview, "Image, 1200 × 800")
+        XCTAssertEqual(img.imageFileName, hashA)
+        XCTAssertNil(ClipItem.fromText("x").imageFileName)
+        var h = ClipboardHistory()
+        h.add(.fromText("aaaa text"))
+        h.add(img)
+        // The hash in the file name must not match a search for "aaa"; "image" must.
+        XCTAssertEqual(h.filtered("aaa").map(\.kind), [.text])
+        XCTAssertEqual(h.filtered("image").map(\.kind), [.image])
+        XCTAssertEqual(h.filtered("preview").count, 1)
+    }
+
+    func testSameImageTwiceIsOneEntry() {
+        var h = ClipboardHistory()
+        h.add(.image(fileName: hashA, width: 10, height: 10))
+        h.add(.fromText("between"))
+        h.add(.image(fileName: hashA, width: 10, height: 10))
+        XCTAssertEqual(h.items.count, 2)
+        XCTAssertEqual(h.items.first?.kind, .image)
+    }
+
+    func testImageFilesInUseAndOrphans() {
+        var h = ClipboardHistory()
+        h.add(.image(fileName: hashA, width: 1, height: 1))
+        h.add(.fromText("t"))
+        XCTAssertEqual(h.imageFileNames, [hashA])
+        let folder = [hashA, hashB, "notes.txt", "ABC.png", String(repeating: "A", count: 64) + ".png"]
+        // Only Mantle-named PNGs that nothing uses get deleted; strays are left alone.
+        XCTAssertEqual(ClipImageFiles.orphans(in: folder, referenced: h.imageFileNames), [hashB])
+        h.clearAll()
+        XCTAssertEqual(ClipImageFiles.orphans(in: folder, referenced: h.imageFileNames), [hashA, hashB])
+    }
+
+    func testImageItemsSurviveSaveAndOldFilesStillLoad() throws {
+        let h = ClipboardHistory(items: [.image(fileName: hashA, width: 3, height: 4)])
+        let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
+        let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
+        let back = try d.decode(ClipboardHistory.self, from: e.encode(h))
+        XCTAssertEqual(back.items.first?.imageWidth, 3)
+        XCTAssertEqual(back.items.first?.imageHeight, 4)
+        // A history saved before images existed has no size fields.
+        let old = #"{"items":[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","kind":"text","content":"hi","date":"2026-12-01T00:00:00Z","pinned":false}],"maxItems":200}"#
+        let loaded = try d.decode(ClipboardHistory.self, from: Data(old.utf8))
+        XCTAssertEqual(loaded.items.first?.content, "hi")
+        XCTAssertNil(loaded.items.first?.imageWidth)
+    }
 }

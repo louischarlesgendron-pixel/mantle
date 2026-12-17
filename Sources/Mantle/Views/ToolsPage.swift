@@ -57,6 +57,7 @@ struct ToolsPage: View {
                         if action.needsConfirmation { confirmTrash = true } else { model.run(action) }
                     }
                 }
+                EjectTile(net: model.net)
             }
         }
     }
@@ -172,5 +173,17 @@ struct ScratchpadPage: View {
                 .font(theme.font(0.85))
             }
         }
+    }
+}
+
+/// Ejects external drives, SD cards and disk images; says "Ejecting…" while it works.
+private struct EjectTile: View {
+    @ObservedObject var net: NetworkToolsModel
+
+    var body: some View {
+        TileButton(title: net.ejecting ? "Ejecting…" : "Eject Disks", symbol: "eject.fill", isOn: net.ejecting) {
+            net.ejectAll()
+        }
+        .disabled(net.ejecting)
     }
 }
