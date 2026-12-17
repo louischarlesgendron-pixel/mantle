@@ -51,6 +51,13 @@ enum DebugHooks {
         case "home-reset": model.settings.homeLayout = .standard
         case "timer": if let s = parts.dropFirst().first.flatMap(Double.init) { model.startTimer(s) }
         case "timer-cancel": model.cancelTimer()
+        case "capture":
+            // capture:<text|qr|screenshot>:<image path> runs everything after the selection.
+            if parts.count == 3 {
+                let kind: AppModel.CaptureKind = parts[1] == "text" ? .text : parts[1] == "qr" ? .qr : .screenshot
+                let url = URL(fileURLWithPath: parts[2])
+                Task { await model.processCapture(kind, file: url) }
+            }
         case "dump": dump()
         default: break
         }

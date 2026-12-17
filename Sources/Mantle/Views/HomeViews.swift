@@ -535,6 +535,9 @@ struct GlassListHome: View {
         case .lock: t = Tool(w.symbol, w.title) { model.run(.lockScreen) }
         case .sleepDisplay: t = Tool(w.symbol, w.title) { model.run(.sleepDisplay) }
         case .activity: t = Tool(w.symbol, w.title) { open(.activity) }
+        case .screenshot: t = Tool(w.symbol, w.title) { model.capture(.screenshot) }
+        case .copyText: t = Tool(w.symbol, w.title) { model.capture(.text) }
+        case .scanQR: t = Tool(w.symbol, w.title) { model.capture(.qr) }
         default: t = Tool(w.symbol, w.title) {}
         }
         return tileButton(t, live: w == .timer ? AnyView(TimerTileLabel()) : nil)
