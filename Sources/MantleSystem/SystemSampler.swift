@@ -119,39 +119,72 @@ public enum SystemSampler {
 
     // MARK: Battery
 
+    /// Cycle count and health change over weeks: read them at most once a minute.
+    nonisolated(unsafe) private static var slowBattery: (at: TimeInterval, cycles: Int?, health: Int?)?
+
     public static func battery() -> BatteryInfo? {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
         for source in list {
             guard let desc = IOPSGetPowerSourceDescription(blob, source)?.takeUnretainedValue() as? [String: Any],
                   var info = BatteryInfo.parse(desc) else { continue }
-            info.cycleCount = batteryRegistryInt("CycleCount")
-            let design = batteryRegistryInt("DesignCapacity") ?? batteryDataInt("DesignCapacity")
-            let maxCap = batteryRegistryInt("AppleRawMaxCapacity") ?? batteryRegistryInt("NominalChargeCapacity")
-                ?? batteryDataInt("FccComp1") ?? batteryDataInt("MaximumFCC")
-            if let design, design > 0, let maxCap, maxCap > 0 {
-                info.healthPercent = min(100, Int((Double(maxCap) / Double(design) * 100).rounded()))
+            let now = ProcessInfo.processInfo.systemUptime
+            if let cached = slowBattery, now - cached.at < 60 {
+                info.cycleCount = cached.cycles
+                info.healthPercent = cached.health
+            } else {
+                // One registry read for every battery number, instead of one per key.
+                let props = smartBatteryProperties() ?? [:]
+                let data = props["BatteryData"] as? [String: Any] ?? [:]
+                func int(_ k: String) -> Int? { (props[k] as? NSNumber)?.intValue }
+                func dataInt(_ k: String) -> Int? { (data[k] as? NSNumber)?.intValue }
+                info.cycleCount = int("CycleCount")
+                let design = int("DesignCapacity") ?? dataInt("DesignCapacity")
+                let maxCap = int("AppleRawMaxCapacity") ?? int("NominalChargeCapacity")
+                    ?? dataInt("FccComp1") ?? dataInt("MaximumFCC")
+                if let design, design > 0, let maxCap, maxCap > 0 {
+                    info.healthPercent = min(100, Int((Double(maxCap) / Double(design) * 100).rounded()))
+                }
+                slowBattery = (now, info.cycleCount, info.healthPercent)
             }
             return info
         }
         return nil
     }
 
-    private static func batteryRegistryInt(_ key: String) -> Int? {
+    /// Every property of the battery's registry entry, in one call.
+    static func smartBatteryProperties() -> [String: Any]? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
         guard service != 0 else { return nil }
         defer { IOObjectRelease(service) }
-        let value = IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
-        return (value as? NSNumber)?.intValue
+        var props: Unmanaged<CFMutableDictionary>?
+        guard IORegistryEntryCreateCFProperties(service, &props, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+              let dict = props?.takeRetainedValue() as? [String: Any] else { return nil }
+        return dict
     }
 
-    /// Newer Macs keep some battery numbers inside a "BatteryData" dictionary.
-    private static func batteryDataInt(_ key: String) -> Int? {
-        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
-        guard service != 0 else { return nil }
-        defer { IOObjectRelease(service) }
-        let value = IORegistryEntryCreateCFProperty(service, "BatteryData" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
-        return ((value as? [String: Any])?[key] as? NSNumber)?.intValue
+    // MARK: Power flow
+
+    /// Watts in from the charger, used by the Mac, and in or out of the battery. Nil on a Mac
+    /// without a battery. Reads the registry once; call it only while someone is looking.
+    public static func powerFlow() -> PowerFlow? {
+        guard let props = smartBatteryProperties() else { return nil }
+        func int64(_ k: String) -> Int64? { (props[k] as? NSNumber)?.int64Value }
+        let onAdapter = (props["ExternalConnected"] as? NSNumber)?.boolValue ?? false
+        let adapter = IOPSCopyExternalPowerAdapterDetails()?.takeRetainedValue() as? [String: Any]
+        // "InstantAmperage" follows the load more closely than the averaged "Amperage".
+        let amps = int64("InstantAmperage") ?? int64("Amperage")
+        return PowerFlow.make(telemetry: props["PowerTelemetryData"] as? [String: Any],
+                              amperageMA: amps.map(signed16), voltageMV: int64("Voltage"),
+                              adapter: adapter, onAdapter: onAdapter)
+    }
+
+    /// Some Macs report a negative current as a large unsigned number.
+    /// (A laptop battery never carries more than about 10 A, so those ranges can't be real.)
+    static func signed16(_ v: Int64) -> Int64 {
+        if (32_768...65_535).contains(v) { return v - 65_536 }
+        if (2_147_483_648...4_294_967_295).contains(v) { return v - 4_294_967_296 }
+        return v
     }
 
     // MARK: Uptime

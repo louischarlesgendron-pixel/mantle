@@ -142,7 +142,6 @@ struct UsageBar: View {
             }
         }
         .frame(height: theme.compact ? 5 : 7)
-        .animation(.easeOut(duration: 0.35), value: fraction)
     }
 
     private var barColor: Color {
@@ -201,7 +200,6 @@ struct Ring: View {
                 .trim(from: 0, to: max(0, min(1, fraction.isFinite ? fraction : 0)))
                 .stroke(theme.accentColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .animation(.easeOut(duration: 0.35), value: fraction)
             Text(label).font(theme.font(0.85, weight: .semibold)).monospacedDigit()
         }
         .frame(width: size, height: size)

@@ -6,6 +6,7 @@ import MantleSystem
 struct MantleApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel.shared
+    @StateObject private var label = MenuBarLabelModel.shared
 
     var body: some Scene {
         MenuBarExtra {
@@ -14,7 +15,7 @@ struct MantleApp: App {
                 .environment(\.theme, model.theme)
                 .preferredColorScheme(model.theme.colorScheme)
         } label: {
-            MenuBarLabel().environmentObject(model)
+            MenuBarLabel(label: label)
         }
         .menuBarExtraStyle(.window)
     }
@@ -29,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let args = ProcessInfo.processInfo.arguments
             NotchController.shared.allowWithoutNotch = args.contains("--notch-anywhere")
             NotchController.shared.start()
+            PrivacyController.shared.start()
             HoldToEdit.shared.install()
             DebugHooks.installIfEnabled()
             // Used by CI and on-Mac checks to prove these windows really open.
@@ -48,17 +50,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 struct MenuBarLabel: View {
-    @EnvironmentObject private var model: AppModel
+    @ObservedObject var label: MenuBarLabelModel
 
     var body: some View {
-        let text = model.menuBarText
         HStack(spacing: 4) {
-            // A typo'd or half-typed symbol name drew nothing, and the menu bar item vanished.
-            Image(systemName: model.keepAwakeActive ? "cup.and.saucer.fill"
-                  : (NSImage(systemSymbolName: model.settings.menuBarSymbol, accessibilityDescription: nil) != nil
-                     ? model.settings.menuBarSymbol : "square.grid.2x2"))
-            if !text.isEmpty {
-                Text(text).monospacedDigit()
+            Image(systemName: label.symbol)
+            if !label.text.isEmpty {
+                Text(label.text).monospacedDigit()
             }
         }
     }

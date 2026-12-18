@@ -136,6 +136,22 @@ final class FanHelper: NSObject, FanHelperProtocol, NSXPCListenerDelegate {
         }
     }
 
+    func setLowPowerMode(_ on: Bool, reply: @escaping (String?) -> Void) {
+        // A fixed tool with fixed arguments: the caller only chooses on or off.
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+        p.arguments = ["-a", "lowpowermode", on ? "1" : "0"]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do {
+            try p.run()
+            p.waitUntilExit()
+            reply(p.terminationStatus == 0 ? nil : "pmset failed (\(p.terminationStatus))")
+        } catch {
+            reply(String(describing: error))
+        }
+    }
+
     func watchdog() {
         queue.async {
             guard self.manual, let smc = self.smc else { return }

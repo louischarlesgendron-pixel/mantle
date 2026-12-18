@@ -189,7 +189,6 @@ struct MiniGauge: View {
                     .trim(from: 0, to: max(0.001, min(1, fraction.isFinite ? fraction : 0)))
                     .stroke(tint ?? theme.accentColor, style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .animation(.smooth(duration: 0.5), value: fraction)
                 Text(value).font(theme.font(0.78, weight: .semibold)).monospacedDigit()
                     .minimumScaleFactor(0.6).lineLimit(1).padding(.horizontal, 5)
             }

@@ -7,7 +7,9 @@ extension AppModel {
     /// Called every second. Reads sound and brightness only while the panel is open (they
     /// can change from the keyboard), music every third second, and checks the timer.
     func tickControls() {
-        if countdown.finished() { timerDone() }
+        // On a copy: a mutating call on a @Published value redraws everything, changed or not.
+        var c = countdown
+        if c.finished() { countdown = c; timerDone() }
         guard panelVisible else { return }
         refreshControls(full: false)
     }

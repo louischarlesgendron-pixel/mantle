@@ -34,7 +34,7 @@ struct FanProfilePicker: View {
             Text(current.detail).font(theme.font(0.82)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if case .curve(let curve) = model.settings.fanMode {
-                FanCurvePreview(curve: curve, celsius: model.hottestCPU)
+                Live { FanCurvePreview(curve: curve, celsius: model.hottestCPU) }
                     .frame(height: 86)
             }
             FanHelperNotice()
@@ -145,6 +145,7 @@ struct PillSegments<Value: Hashable>: View {
 /// One fan: live speed, its range, and (in Manual) automatic or a set speed.
 struct FanRow: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var live = AppModel.shared.live
     @Environment(\.theme) private var theme
     let fan: FanInfo
     /// While the slider is held: the value under the thumb, committed on release.

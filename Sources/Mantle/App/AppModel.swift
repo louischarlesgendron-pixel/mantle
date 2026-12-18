@@ -28,18 +28,23 @@ final class AppModel: ObservableObject {
 
     // MARK: Live system state
 
-    @Published private(set) var cpu: CPUUsage = .zero
-    @Published private(set) var cpuHistory = RingBuffer<Double>(capacity: 60)
-    @Published private(set) var memory: MemoryStats?
-    @Published private(set) var disk: DiskStats?
-    @Published private(set) var network: NetworkRate = .zero
-    @Published private(set) var networkInHistory = RingBuffer<Double>(capacity: 60)
-    @Published private(set) var networkOutHistory = RingBuffer<Double>(capacity: 60)
-    @Published private(set) var battery: BatteryInfo?
-    @Published private(set) var localIP: String?
-    @Published private(set) var temperatures: [TemperatureReading] = []
-    @Published private(set) var fans: [FanInfo] = []
-    @Published private(set) var smcAvailable = true
+    /// The readings themselves; the properties below are shortcuts to them. Views that show
+    /// one must observe `live` (see `Live`), or they won't refresh.
+    let live = LiveStats()
+    var cpu: CPUUsage { live.cpu }
+    var cpuHistory: RingBuffer<Double> { live.cpuHistory }
+    var memory: MemoryStats? { live.memory }
+    var disk: DiskStats? { live.disk }
+    var network: NetworkRate { live.network }
+    var networkInHistory: RingBuffer<Double> { live.networkInHistory }
+    var networkOutHistory: RingBuffer<Double> { live.networkOutHistory }
+    var battery: BatteryInfo? { live.battery }
+    var localIP: String? { live.localIP }
+    var temperatures: [TemperatureReading] { live.temperatures }
+    var fans: [FanInfo] { live.fans }
+    var smcAvailable: Bool { live.smcAvailable }
+    var gpu: Double? { live.gpu }
+    var gpuHistory: RingBuffer<Double> { live.gpuHistory }
     @Published private(set) var fanHelperVersion: String?
     @Published private(set) var fanHelperStatus: FanHelperStatus = .notInstalled
     /// True while the password prompt or the install/uninstall is running.
@@ -76,6 +81,8 @@ final class AppModel: ObservableObject {
     let net = NetworkToolsModel()
     let quitGuard = QuitGuardController()
     let mixer = VolumeMixerModel()
+    let power = PowerModel()
+    let wifi = WiFiModel()
     @Published var volume: Double?
     @Published var muted = false
     @Published var outputs: [AudioDevice] = []
@@ -101,6 +108,7 @@ final class AppModel: ObservableObject {
 
     private var timer: Timer?
     private var tickCount = 0
+    private var toggleStates: [QuickAction] = []
     private var lastCPUTicks: CPUTicks?
     private var lastNetwork: NetworkCounters?
     private var lastCopyDate: Date?
@@ -112,7 +120,14 @@ final class AppModel: ObservableObject {
     /// may still be forced at its old speed.
     private var fanReleasePending = false
     /// The installed helper is older than this app expects (re-run the install script).
-    var fanHelperOutdated: Bool { fanHelperVersion.map { $0 != FanHelperInfo.version } ?? false }
+    /// Too old to control the fans with this app (re-run the install script).
+    var fanHelperOutdated: Bool {
+        fanHelperVersion.map { FanHelperInfo.number($0) < FanHelperInfo.minimumForFans } ?? false
+    }
+    /// Older than this app's helper: works for fans, but has no Low Power Mode switch.
+    var fanHelperBehind: Bool {
+        fanHelperVersion.map { FanHelperInfo.number($0) < FanHelperInfo.number(FanHelperInfo.version) } ?? false
+    }
     private var saveClipboardTask: Task<Void, Never>?
     private var saveNotesTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
@@ -196,14 +211,21 @@ final class AppModel: ObservableObject {
         refreshFanHelper()
         startUpdateChecks()
         configureQuitGuard()
+        power.start()
         sample()
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { () -> Void in self?.tick() }
         }
-        t.tolerance = 0.2
+        t.tolerance = Self.closedTolerance
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
+
+    /// How late the once-a-second tick may fire. Generous while nothing is on screen, so
+    /// macOS can bundle Mantle's wake-up with other work (fewer CPU wake-ups, less energy);
+    /// tight while the panel shows live numbers.
+    static let closedTolerance: TimeInterval = 0.5
+    static let openTolerance: TimeInterval = 0.1
 
     func configureQuitGuard() {
         quitGuard.configure(enabled: settings.quitHoldEnabled, holdDuration: settings.quitHoldDuration,
@@ -240,6 +262,7 @@ final class AppModel: ObservableObject {
             // Starts the ⌘Q tap as soon as Accessibility is granted (and stops it if revoked).
             configureQuitGuard()
         }
+        if panelVisible { refreshToggleStates() }
         tickControls()
         tickHooks.forEach { $0() }
         mixer.heartbeat()
@@ -261,6 +284,7 @@ final class AppModel: ObservableObject {
     func panelAppeared(_ on: Bool) {
         let was = panelVisible
         panelViewers = max(0, panelViewers + (on ? 1 : -1))
+        timer?.tolerance = panelVisible ? Self.openTolerance : Self.closedTolerance
         if panelVisible && !was {
             refreshRunningApps()
             refreshControls(full: true)
@@ -329,26 +353,26 @@ final class AppModel: ObservableObject {
     func sample(_ plan: SamplingPlan) {
         if plan.stats {
             if let ticks = SystemSampler.cpuTicks() {
-                if let last = lastCPUTicks { set(\.cpu, CPUUsage.between(last, ticks)) }
+                if let last = lastCPUTicks { live.set(\.cpu, CPUUsage.between(last, ticks)) }
                 lastCPUTicks = ticks
-                if plan.histories { cpuHistory.append(cpu.total) }
+                if plan.histories { live.cpuHistory.append(cpu.total) }
             }
-            set(\.memory, SystemSampler.memory())
-            if tickCount % 10 == 0 || disk == nil { set(\.disk, SystemSampler.disk()) }
+            live.set(\.memory, SystemSampler.memory())
+            if tickCount % 10 == 0 || disk == nil { live.set(\.disk, SystemSampler.disk()) }
             if let counters = SystemSampler.networkCounters() {
-                if let last = lastNetwork { set(\.network, NetworkRate.between(last, counters)) }
+                if let last = lastNetwork { live.set(\.network, NetworkRate.between(last, counters)) }
                 lastNetwork = counters
                 if plan.histories {
-                    networkInHistory.append(network.inPerSecond)
-                    networkOutHistory.append(network.outPerSecond)
+                    live.networkInHistory.append(network.inPerSecond)
+                    live.networkOutHistory.append(network.outPerSecond)
                 }
             }
-            set(\.battery, SystemSampler.battery())
-            if plan.histories, tickCount % 15 == 0 || localIP == nil { set(\.localIP, SystemSampler.localIPv4()) }
+            live.set(\.battery, SystemSampler.battery())
+            if plan.histories, tickCount % 15 == 0 || localIP == nil { live.set(\.localIP, SystemSampler.localIPv4()) }
         }
         if plan.gpu, let g = ProcessSampler.gpuUtilization() {
-            set(\.gpu, g)
-            if plan.histories { gpuHistory.append(g) }
+            live.set(\.gpu, g)
+            if plan.histories { live.gpuHistory.append(g) }
         }
         if plan.processes { sampleProcesses() }
         if plan.smc { sampleSMC() } else if plan.stats { evaluateAlerts() }
@@ -356,15 +380,17 @@ final class AppModel: ObservableObject {
 
     private func sampleSMC() {
         let box = smcBox
+        // Everything but the Fans page only uses the hottest CPU sensor.
+        let cpuOnly = sensorWatchers == 0
         smcQueue.async {
             let client = box.client()
-            let temps = client?.temperatures() ?? []
+            let temps = client?.temperatures(cpuOnly: cpuOnly) ?? []
             let fans = client?.fans() ?? []
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { () -> Void in
-                    self.set(\.smcAvailable, client != nil)
-                    self.set(\.temperatures, temps)
-                    self.set(\.fans, fans)
+                    self.live.set(\.smcAvailable, client != nil)
+                    self.live.set(\.temperatures, temps)
+                    self.live.set(\.fans, fans)
                     self.hotSmoother.add(self.hottestCPU)
                     self.evaluateAlerts()
                     switch self.settings.fanMode {
@@ -601,6 +627,14 @@ final class AppModel: ObservableObject {
     // MARK: Quick actions
 
     func isOn(_ action: QuickAction) -> Bool { ActionRunner.isOn(action) }
+
+    /// The switches can also be flipped outside Mantle: redraw them when that happens.
+    private func refreshToggleStates() {
+        let now = QuickAction.allCases.filter { $0.isToggle && ActionRunner.isOn($0) }
+        guard now != toggleStates else { return }
+        toggleStates = now
+        objectWillChange.send()
+    }
 
     func run(_ action: QuickAction) {
         let work = { try ActionRunner.run(action) }
@@ -857,7 +891,13 @@ final class AppModel: ObservableObject {
     // MARK: Processes
 
     @Published private(set) var processes: [ProcessUsage] = []
-    @Published var activityRanking: ProcessRanking = .cpu
+    @Published var activityRanking: ProcessRanking = .cpu {
+        didSet {
+            guard activityRanking != oldValue else { return }
+            if activityRanking == .network, processWatchers > 0 { sampleNetTop() }
+            if oldValue == .network { lastNetTop = nil; netRates = [] }
+        }
+    }
     /// The page the panel shows (for checks and Esc).
     var currentPage = "overview"
 
@@ -873,8 +913,14 @@ final class AppModel: ObservableObject {
         guard let last = lastPage, Date().timeIntervalSince(last.at) < 15 else { return nil }
         return last.page
     }
-    @Published private(set) var gpu: Double?
-    @Published private(set) var gpuHistory = RingBuffer<Double>(capacity: 60)
+    private var sensorWatchers = 0
+
+    /// The Fans page, which lists every sensor, calls this on appear and disappear.
+    func watchSensors(_ on: Bool) {
+        sensorWatchers = max(0, sensorWatchers + (on ? 1 : -1))
+        if on { sampleSMC() }
+    }
+
     private var processWatchers = 0
     private var lastProcessSample: (date: Date, list: [ProcessSample])?
 
@@ -883,18 +929,58 @@ final class AppModel: ObservableObject {
     func watchProcesses(_ on: Bool) {
         processWatchers = max(0, processWatchers + (on ? 1 : -1))
         if on { sampleProcesses() }
-        if processWatchers == 0 { lastProcessSample = nil }
+        if processWatchers == 0 { lastProcessSample = nil; lastNetTop = nil; netRates = [] }
     }
 
     func sampleProcesses() {
         let now = Date()
         let list = ProcessSampler.snapshot()
+        var usage: [ProcessUsage]
         if let last = lastProcessSample {
-            processes = ProcessUsage.between(last.list, list, interval: now.timeIntervalSince(last.date))
+            usage = ProcessUsage.between(last.list, list, interval: now.timeIntervalSince(last.date))
         } else {
-            processes = ProcessUsage.between([], list, interval: 1)
+            usage = ProcessUsage.between([], list, interval: 1)
         }
         lastProcessSample = (now, list)
+        // Per-app traffic comes from nettop, a separate tool: only run it for the Network list.
+        if activityRanking == .network {
+            usage = ProcessUsage.merging(usage, network: netRates)
+            sampleNetTop()
+        }
+        processes = usage
+    }
+
+    // MARK: Per-app network
+
+    private var lastNetTop: (date: Date, list: [NetTopSample])?
+    private var netRates: [AppNetRate] = []
+    private var netTopRunning = false
+    /// nettop couldn't be run (shown on the Network list instead of "Measuring…").
+    @Published private(set) var netTopFailed = false
+    /// The first nettop reading has no rates yet; the list fills from the second one on.
+    var netTopWarmingUp: Bool { activityRanking == .network && lastNetTop != nil && netRates.isEmpty }
+
+    private func sampleNetTop() {
+        guard !netTopRunning else { return }
+        netTopRunning = true
+        DispatchQueue.global(qos: .utility).async {
+            let sample = PowerTools.netTopSample()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { () -> Void in
+                    self.netTopRunning = false
+                    self.set(\.netTopFailed, sample == nil)
+                    guard let sample, self.processWatchers > 0 else { return }
+                    let now = Date()
+                    if let last = self.lastNetTop {
+                        self.netRates = NetTop.rates(last.list, sample, interval: now.timeIntervalSince(last.date))
+                    }
+                    self.lastNetTop = (now, sample)
+                    if self.activityRanking == .network {
+                        self.processes = ProcessUsage.merging(self.processes, network: self.netRates)
+                    }
+                }
+            }
+        }
     }
 
     func quitProcess(_ p: ProcessUsage) {

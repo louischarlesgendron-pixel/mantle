@@ -4,7 +4,7 @@ import MantleSystem
 
 /// The pages you can open from a home screen.
 enum PanelPage: String, Hashable, CaseIterable, Identifiable {
-    case overview, system, activity, colors, timer, fans, clipboard, windows, notes, snippets, shelf, ports, cleanup, mixer, tools
+    case overview, system, activity, power, wifi, colors, timer, fans, clipboard, windows, notes, snippets, shelf, ports, cleanup, mixer, tools
 
     var id: String { rawValue }
 
@@ -13,6 +13,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .overview: return "Overview"
         case .system: return "System"
         case .activity: return "Activity"
+        case .power: return "Power & Battery"
+        case .wifi: return "Wi-Fi"
         case .colors: return "Colors"
         case .timer: return "Timer"
         case .fans: return "Fans & Temperatures"
@@ -33,6 +35,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .overview: return "square.grid.2x2.fill"
         case .system: return "cpu"
         case .activity: return "chart.bar.xaxis"
+        case .power: return "bolt.fill"
+        case .wifi: return "wifi"
         case .colors: return "eyedropper"
         case .timer: return "timer"
         case .fans: return "fan"
@@ -52,7 +56,7 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
     var feature: FeatureID? {
         switch self {
         case .overview, .tools, .snippets, .shelf, .ports, .cleanup, .mixer: return nil
-        case .system, .activity: return .system
+        case .system, .activity, .power, .wifi: return .system
         case .colors: return .colorPicker
         case .timer: return .toggles
         case .fans: return .fans
@@ -68,6 +72,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .overview: EmptyView()
         case .system: SystemPage()
         case .activity: ActivityPage()
+        case .power: PowerPage()
+        case .wifi: WiFiPage()
         case .colors: ColorsPage()
         case .timer: TimerPage()
         case .fans: FansPage()
@@ -132,6 +138,7 @@ struct HomeFacts {
 /// click the grid button by Settings) to make everything wiggle, then remove, add or drag.
 struct ControlCenterHome: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var power = AppModel.shared.power
     @Environment(\.theme) private var theme
     var open: (PanelPage) -> Void
     private let gap: CGFloat = 10
@@ -223,20 +230,22 @@ struct ControlCenterHome: View {
         case .moreTools:
             FeaturePill(symbol: "square.grid.3x3", title: "More Tools", subtitle: f.appsSubtitle, open: { open(.tools) })
         case .system:
-            InfoModule(title: "System", symbol: "cpu", open: { open(.system) }) { systemGauges(f) }
+            InfoModule(title: "System", symbol: "cpu", open: { open(.system) }) { Live { systemGauges(f) } }
         case .fans:
             InfoModule(title: "Fans", symbol: "fan", open: { open(.fans) }) {
-                bigNumber(f.fanRPM.map { "\(Int($0))" } ?? "–", unit: "rpm")
+                Live { bigNumber(f.fanRPM.map { "\(Int($0))" } ?? "–", unit: "rpm") }
                 Text(model.settings.fanMode.name).font(theme.font(0.78)).foregroundStyle(.secondary)
             }
         case .network:
             InfoModule(title: "Network", symbol: "network", open: { open(.system) }) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Label(Format.rate(model.network.inPerSecond), systemImage: "arrow.down")
-                    Label(Format.rate(model.network.outPerSecond), systemImage: "arrow.up")
-                        .foregroundStyle(.secondary)
+                Live {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(Format.rate(model.network.inPerSecond), systemImage: "arrow.down")
+                        Label(Format.rate(model.network.outPerSecond), systemImage: "arrow.up")
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(theme.font(0.85, weight: .medium)).monospacedDigit().lineLimit(1)
                 }
-                .font(theme.font(0.85, weight: .medium)).monospacedDigit().lineLimit(1)
             }
         case .nowPlaying: NowPlayingCard(controller: model.nowPlaying)
         case .sound: SoundRow()
@@ -280,6 +289,11 @@ struct ControlCenterHome: View {
                 open(.system)
             }
         case .ejectDisks: RoundButton(symbol: w.symbol, help: "Eject all disks") { model.net.ejectAll() }
+        case .power: RoundButton(symbol: w.symbol, help: "Power & Battery") { open(.power) }
+        case .lowPower:
+            RoundButton(symbol: w.symbol, help: "Low Power Mode", isOn: power.lowPowerOn) { power.setLowPower(!power.lowPowerOn) }
+        case .wifi: RoundButton(symbol: w.symbol, help: "Wi-Fi signal") { open(.wifi) }
+        case .cleanKeyboard: RoundButton(symbol: w.symbol, help: "Clean the keyboard") { CleanModeController.shared.start() }
         default: RoundButton(symbol: w.symbol, help: w.title) {}
         }
     }
@@ -362,11 +376,13 @@ struct IslandHome: View {
     private var overview: some View {
         let f = HomeFacts(model: model)
         return VStack(spacing: 8) {
-            HStack(spacing: 6) {
-                stat("CPU", Format.percent(model.cpu.total))
-                stat("Memory", model.memory.map { Format.percent($0.usedFraction) } ?? "–")
-                stat("Temp", f.temperature.map(Format.celsius) ?? "–")
-                if let b = model.battery { stat(b.isCharging ? "Charging" : "Battery", "\(b.percent)%") }
+            Live {
+                HStack(spacing: 6) {
+                    stat("CPU", Format.percent(model.cpu.total))
+                    stat("Memory", model.memory.map { Format.percent($0.usedFraction) } ?? "–")
+                    stat("Temp", f.temperature.map(Format.celsius) ?? "–")
+                    if let b = model.battery { stat(b.isCharging ? "Charging" : "Battery", "\(b.percent)%") }
+                }
             }
             if f.on(.keepAwake) {
                 FeaturePill(symbol: model.keepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer",
@@ -419,6 +435,7 @@ struct IslandHome: View {
 /// A grouped list like System Settings: status first, then features, then switches.
 struct ClassicHome: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var power = AppModel.shared.power
     @Environment(\.theme) private var theme
     var open: (PanelPage) -> Void
 
@@ -427,16 +444,22 @@ struct ClassicHome: View {
         VStack(alignment: .leading, spacing: 14) {
             if f.on(.system) {
                 group("Status") {
-                    row("cpu", .blue, "Processor", Format.percent(model.cpu.total)) { open(.system) }
-                    if let m = model.memory {
-                        row("memorychip", .green, "Memory", "\(Format.memory(m.used)) of \(Format.memory(m.total))") { open(.system) }
+                    Live {
+                        VStack(spacing: 0) {
+                            row("cpu", .blue, "Processor", Format.percent(model.cpu.total)) { open(.system) }
+                            if let m = model.memory {
+                                row("memorychip", .green, "Memory", "\(Format.memory(m.used)) of \(Format.memory(m.total))") { open(.system) }
+                            }
+                            if let b = model.battery {
+                                row(b.isCharging ? "battery.100.bolt" : "battery.75", .green, "Battery", "\(b.percent)%") { open(.system) }
+                            }
+                            if f.on(.fans) {
+                                row("thermometer.medium", .orange, "Temperature", f.temperature.map(Format.celsius) ?? "–") { open(.fans) }
+                            }
+                        }
                     }
-                    if let b = model.battery {
-                        row(b.isCharging ? "battery.100.bolt" : "battery.75", .green, "Battery", "\(b.percent)%") { open(.system) }
-                    }
-                    if f.on(.fans) {
-                        row("thermometer.medium", .orange, "Temperature", f.temperature.map(Format.celsius) ?? "–") { open(.fans) }
-                    }
+                    row("bolt.fill", .yellow, "Power", power.thermal.isThrottling ? "Hot, slowed down" : "Details") { open(.power) }
+                    row("wifi", .blue, "Wi-Fi", "Signal") { open(.wifi) }
                 }
             }
             group("Features") {
@@ -444,14 +467,17 @@ struct ClassicHome: View {
                 if f.on(.windows) { row("rectangle.split.2x1", .indigo, "Windows", f.windowsSubtitle) { open(.windows) } }
                 if f.on(.scratchpad) { row("note.text", .yellow, "Notes", f.noteSubtitle) { open(.notes) } }
                 if f.on(.fans) {
-                    row("fan", .teal, "Fans", f.fanRPM.map { "\(Int($0)) rpm" } ?? "–") { open(.fans) }
+                    Live { row("fan", .teal, "Fans", f.fanRPM.map { "\(Int($0)) rpm" } ?? "–") { open(.fans) } }
                 }
                 row("square.grid.3x3", .gray, "More Tools", f.appsSubtitle) { open(.tools) }
             }
-            if f.on(.keepAwake) || f.on(.toggles) {
+            if f.on(.keepAwake) || f.on(.toggles) || f.on(.system) {
                 group("Switches") {
                     if f.on(.keepAwake) {
                         switchRow("cup.and.saucer", .brown, "Keep Awake", isOn: model.keepAwakeActive) { _ in f.toggleKeepAwake() }
+                    }
+                    if f.on(.system) {
+                        switchRow("leaf.fill", .green, "Low Power Mode", isOn: power.lowPowerOn) { power.setLowPower($0) }
                     }
                     if f.on(.toggles) {
                         ForEach([QuickAction.toggleDarkMode, .toggleDesktopIcons, .toggleHiddenFiles]) { a in
@@ -533,6 +559,7 @@ private struct RowStyle: ButtonStyle {
 /// White tiles on light glass in light mode, smoked tiles in dark mode, following the Mac.
 struct GlassListHome: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var power = AppModel.shared.power
     @Environment(\.theme) private var theme
     @Environment(\.colorScheme) private var scheme
     @Environment(\.nativeLook) private var nativeLook
@@ -638,6 +665,10 @@ struct GlassListHome: View {
         case .snippets: t = Tool(w.symbol, w.title) { open(.snippets) }
         case .ports: t = Tool(w.symbol, w.title) { open(.ports) }
         case .cleanup: t = Tool(w.symbol, w.title) { open(.cleanup) }
+        case .power: t = Tool(w.symbol, w.title) { open(.power) }
+        case .lowPower: t = Tool(w.symbol, w.title, isOn: power.lowPowerOn) { power.setLowPower(!power.lowPowerOn) }
+        case .wifi: t = Tool(w.symbol, w.title) { open(.wifi) }
+        case .cleanKeyboard: t = Tool(w.symbol, w.title) { CleanModeController.shared.start() }
         case .shelf:
             // Files can be dropped right on the tile, without opening the shelf.
             let n = model.shelf.items.count
@@ -741,18 +772,27 @@ struct GlassListHome: View {
             }
             .buttonStyle(.plain)
             .help("System details")
-            meterButton("CPU", Format.percent(model.cpu.total), model.cpu.total, .cpu)
-            if let m = model.memory {
-                meterButton("Memory", Format.memory(m.used), m.usedFraction, .memory)
-            }
-            if let g = model.gpu {
-                meterButton("GPU", Format.percent(g), g, .gpu)
-            }
-            if let t = f.temperature {
-                Button { open(.fans) } label: {
-                    meter("CPU temp", Format.celsius(t) + "C", t / 100, tint: t >= 85 ? .red : nil).contentShape(Rectangle())
+            Live {
+                VStack(alignment: .leading, spacing: 6) {
+                    meterButton("CPU", Format.percent(model.cpu.total), model.cpu.total, .cpu)
+                    if let m = model.memory {
+                        meterButton("Memory", Format.memory(m.used), m.usedFraction, .memory)
+                    }
+                    if let g = model.gpu {
+                        meterButton("GPU", Format.percent(g), g, .gpu)
+                    }
+                    if let t = f.temperature {
+                        Button { open(.fans) } label: {
+                            meter("CPU temp", Format.celsius(t) + "C", t / 100, tint: t >= 85 ? .red : nil).contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressStyle()).help("Temperatures and fans")
+                    }
                 }
-                .buttonStyle(PressStyle()).help("Temperatures and fans")
+            }
+            // Only when it matters: macOS is warm or slowing the Mac down.
+            if power.thermal != .nominal {
+                Button { open(.power) } label: { ThermalBadge(level: power.thermal) }
+                    .buttonStyle(PressStyle()).help(power.thermal.detail)
             }
         }
         .padding(14)
@@ -791,7 +831,6 @@ struct GlassListHome: View {
             }
         }
         .frame(height: 5)
-        .animation(.smooth(duration: 0.5), value: fraction)
     }
 
     /// The three snaps people use most, plus the full set one tap away.
@@ -841,8 +880,7 @@ struct GlassListHome: View {
     }
 
     private func fanCard(_ f: HomeFacts) -> some View {
-        let fan = model.fans.max { $0.currentRPM < $1.currentRPM }
-        return VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Button { open(.fans) } label: {
                     Text("Fan").font(theme.font(1.0, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
@@ -872,11 +910,14 @@ struct GlassListHome: View {
                 .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).fixedSize()
                 .help(model.fanHelperVersion == nil ? "Changing fan speed needs the fan helper" : "Fan mode")
             }
-            HStack(spacing: 10) {
-                Image(systemName: "fan").font(.system(size: 13)).foregroundStyle(.secondary)
-                bar(fan?.fraction ?? 0, tint: accent)
-                Text(fan.flatMap { $0.currentRPM.isFinite ? "\(Int($0.currentRPM)) rpm" : nil } ?? "–").font(theme.font(0.85))
-                    .foregroundStyle(.secondary).monospacedDigit()
+            Live {
+                let fan = model.fans.max { $0.currentRPM < $1.currentRPM }
+                HStack(spacing: 10) {
+                    Image(systemName: "fan").font(.system(size: 13)).foregroundStyle(.secondary)
+                    bar(fan?.fraction ?? 0, tint: accent)
+                    Text(fan.flatMap { $0.currentRPM.isFinite ? "\(Int($0.currentRPM)) rpm" : nil } ?? "–").font(theme.font(0.85))
+                        .foregroundStyle(.secondary).monospacedDigit()
+                }
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
@@ -888,8 +929,10 @@ struct GlassListHome: View {
     /// Battery on the left; the panel's own controls bottom right, out of the way.
     private var footer: some View {
         HStack(spacing: 16) {
-            if let b = model.battery {
-                Text(batteryText(b)).font(theme.font(0.88)).foregroundStyle(.secondary).monospacedDigit()
+            Live {
+                if let b = model.battery {
+                    Text(batteryText(b)).font(theme.font(0.88)).foregroundStyle(.secondary).monospacedDigit()
+                }
             }
             UpdatePill()
             Spacer()

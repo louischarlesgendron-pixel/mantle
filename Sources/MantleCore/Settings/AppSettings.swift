@@ -1,7 +1,12 @@
 import Foundation
 
 public enum FeatureID: String, Codable, CaseIterable, Sendable, Identifiable {
-    case system, clipboard, windows, keepAwake, toggles, quitApps, scratchpad, colorPicker, cleanURL, alerts, fans
+    case system, clipboard, windows, keepAwake, toggles, quitApps, scratchpad, colorPicker, cleanURL, alerts, fans, privacy
+
+    /// The features that existed before settings remembered which ones they knew. A feature
+    /// added later is switched on for people upgrading, like it is for new installs.
+    static let firstKnown: Set<FeatureID> = [.system, .clipboard, .windows, .keepAwake, .toggles, .quitApps,
+                                             .scratchpad, .colorPicker, .cleanURL, .alerts, .fans]
 
     public var id: String { rawValue }
 
@@ -18,6 +23,7 @@ public enum FeatureID: String, Codable, CaseIterable, Sendable, Identifiable {
         case .cleanURL: return "Clean Links"
         case .alerts: return "Alerts"
         case .fans: return "Fans & Temperatures"
+        case .privacy: return "Mic & Camera Light"
         }
     }
 
@@ -34,6 +40,7 @@ public enum FeatureID: String, Codable, CaseIterable, Sendable, Identifiable {
         case .cleanURL: return "link"
         case .alerts: return "bell.badge"
         case .fans: return "fan"
+        case .privacy: return "mic.fill"
         }
     }
 
@@ -43,6 +50,7 @@ public enum FeatureID: String, Codable, CaseIterable, Sendable, Identifiable {
         case .toggles: return "Dark mode and Empty Trash ask for Automation permission the first time."
         case .fans: return "Reading works as is. Changing fan speed needs the fan helper (installed once with admin rights)."
         case .alerts: return "Needs Notifications permission."
+        case .privacy: return "Lights a dot on the notch while an app uses the microphone or camera. Needs no permission."
         default: return nil
         }
     }
@@ -99,6 +107,8 @@ public enum PanelStyle: String, Codable, CaseIterable, Identifiable, Sendable {
 /// falls back to its default, so updates never wipe settings.
 public struct AppSettings: Codable, Equatable, Sendable {
     public var enabledFeatures: Set<FeatureID> = Set(FeatureID.allCases)
+    /// Every feature that existed when these settings were saved (see FeatureID.firstKnown).
+    public var knownFeatures: Set<FeatureID> = Set(FeatureID.allCases)
     public var featureOrder: [FeatureID] = FeatureID.allCases
     public var themeName: String = Theme.standard.name
     public var customTheme: Theme? = nil
@@ -160,6 +170,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var lastUpdateCheck: Date? = nil
     /// A version the person chose not to be told about again.
     public var skippedVersion: String? = nil
+    /// A notice drops from the notch when an app starts using the mic or camera.
+    public var privacyNotices: Bool = true
+    /// How long keyboard cleaning blocks the keys, in seconds.
+    public var cleanModeSeconds: Double = CleanSession.defaultDuration
 
     public init() {}
 
@@ -171,6 +185,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
             return fallback
         }
         enabledFeatures = v(.enabledFeatures, d.enabledFeatures)
+        // Features added since this was saved start switched on, as for a new install.
+        let known: Set<FeatureID> = v(.knownFeatures, FeatureID.firstKnown)
+        enabledFeatures.formUnion(Set(FeatureID.allCases).subtracting(known))
+        knownFeatures = Set(FeatureID.allCases)
         // New features added in later versions get appended so they show up.
         let order: [FeatureID] = v(.featureOrder, d.featureOrder)
         featureOrder = order + FeatureID.allCases.filter { !order.contains($0) }
@@ -220,6 +238,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         autoCheckUpdates = v(.autoCheckUpdates, d.autoCheckUpdates)
         lastUpdateCheck = (try? c.decodeIfPresent(Date.self, forKey: .lastUpdateCheck)) ?? nil
         skippedVersion = (try? c.decodeIfPresent(String.self, forKey: .skippedVersion)) ?? nil
+        privacyNotices = v(.privacyNotices, d.privacyNotices)
+        cleanModeSeconds = min(max(v(.cleanModeSeconds, d.cleanModeSeconds), 5), 600)
     }
 
     public var theme: Theme {

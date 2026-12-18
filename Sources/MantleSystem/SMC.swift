@@ -94,8 +94,10 @@ public final class SMCClient {
 
     private var temperatureKeys: [String]?
 
-    /// Every plausible temperature sensor. The list of keys is discovered once.
-    public func temperatures() -> [TemperatureReading] {
+    /// Every plausible temperature sensor, or just the CPU's (all of them if none is known to
+    /// be the CPU's). Each sensor is a call into the kernel, so ask for what you need.
+    /// The list of keys is discovered once.
+    public func temperatures(cpuOnly: Bool = false) -> [TemperatureReading] {
         if temperatureKeys == nil {
             temperatureKeys = allKeys().filter { key in
                 guard key.hasPrefix("T"), let v = try? read(key) else { return false }
@@ -104,7 +106,12 @@ public final class SMCClient {
                 return v.number.map(TemperatureSensors.isPlausible) ?? false
             }
         }
-        return (temperatureKeys ?? []).compactMap { key in
+        var keys = temperatureKeys ?? []
+        if cpuOnly {
+            let cpu = keys.filter { TemperatureSensors.group(forKey: $0) == .cpu }
+            if !cpu.isEmpty { keys = cpu }
+        }
+        return keys.compactMap { key in
             guard let c = number(key), TemperatureSensors.isPlausible(c) else { return nil }
             return TemperatureReading(key: key, celsius: c)
         }

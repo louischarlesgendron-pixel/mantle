@@ -130,6 +130,7 @@ struct ColorsPage: View {
 /// Which apps are using the CPU, memory, GPU or battery right now, with a way to quit them.
 struct ActivityPage: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var live = AppModel.shared.live
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -143,7 +144,7 @@ struct ActivityPage: View {
 
             VStack(spacing: 0) {
                 if rows.isEmpty {
-                    Text(model.processes.isEmpty ? "Measuring…" : "Nothing is using the \(ranking.title) right now.")
+                    Text(emptyText(ranking))
                         .font(theme.font(0.9)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding(.vertical, 24)
                 }
@@ -160,6 +161,17 @@ struct ActivityPage: View {
         }
         .onAppear { model.watchProcesses(true) }
         .onDisappear { model.watchProcesses(false) }
+    }
+
+    private func emptyText(_ r: ProcessRanking) -> String {
+        if model.processes.isEmpty { return "Measuring…" }
+        if r == .network {
+            if model.netTopFailed { return "Couldn't read per-app traffic (nettop didn't answer)." }
+            if model.netTopWarmingUp || model.processes.allSatisfy({ $0.netIn == 0 && $0.netOut == 0 }) {
+                return model.netTopWarmingUp ? "Measuring…" : "No app is using the network right now."
+            }
+        }
+        return "Nothing is using the \(r.title) right now."
     }
 
     /// Glass segmented control (the system one can't take the panel's look).
@@ -193,6 +205,8 @@ struct ActivityPage: View {
             case .energy:
                 let w = model.processes.reduce(0) { $0 + $1.power }
                 return (String(format: "%.1f W", w), "used by apps")
+            case .network:
+                return ("↓" + Format.rate(model.network.inPerSecond) + "  ↑" + Format.rate(model.network.outPerSecond), "all apps")
             }
         }()
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -209,6 +223,7 @@ struct ActivityPage: View {
         case .memory: return "Memory each app has in use, like Activity Monitor's Memory column."
         case .gpu: return "Share of GPU time each app used since the last update."
         case .energy: return "Estimated power each app is drawing."
+        case .network: return "Download and upload speed of each app, measured with macOS's nettop while this list is open."
         }
     }
 }

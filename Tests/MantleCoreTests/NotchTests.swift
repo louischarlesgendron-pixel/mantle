@@ -47,6 +47,16 @@ final class NotchTests: XCTestCase {
     }
 
     /// Pushing the pointer against the top edge parks it exactly on the screen's top line.
+    /// The notch has no pixels: the mic and camera light must sit beside it, not inside.
+    func testLightSitsBesideTheNotch() {
+        let g = NotchGeometry.make(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), safeAreaTop: 32,
+                                   leftAreaWidth: 663.5, rightAreaWidth: 663.5)
+        let f = g.lightFrame(visibleWidth: 38)
+        XCTAssertEqual(f.maxX - g.notch.maxX, 38, "all of the visible part is past the notch")
+        XCTAssertEqual(f.minX, g.notch.maxX - NotchGeometry.lightOverlap)
+        XCTAssertEqual(f.height, g.notch.height)
+    }
+
     func testPointerPinnedToTheTopEdgeCounts() {
         let g = NotchGeometry.make(screen: screen, safeAreaTop: 32, leftAreaWidth: 663, rightAreaWidth: 664)
         XCTAssertTrue(g.hoverZone().contains(CGPoint(x: g.notch.midX, y: screen.maxY)))

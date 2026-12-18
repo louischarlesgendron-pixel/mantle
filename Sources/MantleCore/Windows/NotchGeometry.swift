@@ -45,6 +45,16 @@ public struct NotchGeometry: Equatable, Sendable {
                width: notch.width + 2 * padding, height: notch.height + below + 2)
     }
 
+    /// How far the mic and camera light reaches under the notch, so no gap shows between them.
+    public static let lightOverlap: CGFloat = 10
+
+    /// The mic and camera light: a small black tab that continues the notch to the right. The
+    /// notch itself has no pixels (a dot drawn inside it shows in screenshots, never to you).
+    public func lightFrame(visibleWidth: CGFloat) -> CGRect {
+        CGRect(x: notch.maxX - Self.lightOverlap, y: notch.minY,
+               width: Self.lightOverlap + visibleWidth, height: notch.height)
+    }
+
     /// Frame of the opened panel: centred on the notch, its top flush with the top of
     /// the screen, and kept on screen.
     public func expandedFrame(size: CGSize) -> CGRect {
