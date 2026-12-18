@@ -12,6 +12,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
     case snippets, shelf
     case speedTest, ejectDisks, mixer
     case ports, cleanup
+    case power, lowPower, wifi, cleanKeyboard
     // Control Center style only
     case network, moreTools
 
@@ -79,6 +80,10 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .mixer: return "Volume mixer"
         case .ports: return "Ports"
         case .cleanup: return "Clean up"
+        case .power: return "Power"
+        case .lowPower: return "Low Power"
+        case .wifi: return "Wi-Fi"
+        case .cleanKeyboard: return "Clean keys"
         case .network: return "Network"
         case .moreTools: return "More Tools"
         }
@@ -114,6 +119,10 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .mixer: return "slider.vertical.3"
         case .ports: return "server.rack"
         case .cleanup: return "internaldrive"
+        case .power: return "bolt.fill"
+        case .lowPower: return "leaf.fill"
+        case .wifi: return "wifi"
+        case .cleanKeyboard: return "keyboard"
         case .network: return "network"
         case .moreTools: return "square.grid.3x3"
         }
@@ -124,7 +133,8 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         switch self {
         case .keepAwake: return .keepAwake
         case .clipboard: return .clipboard
-        case .system, .activity, .network: return .system
+        case .system, .activity, .network, .power, .lowPower, .wifi: return .system
+        case .cleanKeyboard: return .toggles
         case .windows: return .windows
         case .fans: return .fans
         case .colors: return .colorPicker
@@ -155,6 +165,7 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         .darkMode, .lock, .sleepDisplay, .cleanLink,
         .screenshot, .copyText, .scanQR,
         .snippets, .shelf, .speedTest, .ejectDisks, .ports, .cleanup,
+        .power, .lowPower, .wifi, .cleanKeyboard,
         .mixer,
         .fans,
     ])
