@@ -333,7 +333,7 @@ struct TimerPage: View {
             }
             HStack(spacing: 12) {
                 Text("\(Int(customMinutes)) min").font(theme.font(0.95, weight: .semibold)).monospacedDigit().frame(width: 64, alignment: .leading)
-                Slider(value: $customMinutes, in: 1...180, step: 1)
+                Slider(value: $customMinutes.snapped(to: 1, in: 1...180), in: 1...180)
                 Button("Start") { model.startTimer(customMinutes * 60) }
                     .buttonStyle(PressStyle())
                     .font(theme.font(0.9, weight: .semibold)).foregroundStyle(.white)

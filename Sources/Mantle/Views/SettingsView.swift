@@ -294,7 +294,7 @@ private struct GeneralSettings: View {
                 .disabled(!model.settings.notchPanelEnabled)
                 if model.settings.notchOpenMode == .hover {
                     LabeledContent("Open after") {
-                        Slider(value: $model.settings.notchOpenDelay, in: 0...1, step: 0.05)
+                        Slider(value: $model.settings.notchOpenDelay.snapped(to: 0.05, in: 0...1), in: 0...1)
                         Text("\(Int(model.settings.notchOpenDelay * 1000)) ms").monospacedDigit().frame(width: 60, alignment: .trailing)
                     }
                     .disabled(!model.settings.notchPanelEnabled)
@@ -445,12 +445,12 @@ private struct AppearanceSettings: View {
                 Picker("Font", selection: binding(\.font)) {
                     ForEach(FontStyle.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }
-                Slider(value: binding(\.baseFontSize), in: 10...20, step: 1) { Text("Text size") }
-                Slider(value: binding(\.panelCornerRadius), in: 0...40, step: 1) { Text("Panel corners") }
-                Slider(value: binding(\.cardCornerRadius), in: 0...32, step: 1) { Text("Card corners") }
-                Slider(value: binding(\.spacing), in: 2...32, step: 1) { Text("Spacing") }
-                Slider(value: binding(\.padding), in: 4...40, step: 1) { Text("Padding") }
-                Slider(value: binding(\.panelWidth), in: 300...640, step: 10) { Text("Panel width") }
+                Slider(value: binding(\.baseFontSize).snapped(to: 1, in: 10...20), in: 10...20) { Text("Text size") }
+                Slider(value: binding(\.panelCornerRadius).snapped(to: 1, in: 0...40), in: 0...40) { Text("Panel corners") }
+                Slider(value: binding(\.cardCornerRadius).snapped(to: 1, in: 0...32), in: 0...32) { Text("Card corners") }
+                Slider(value: binding(\.spacing).snapped(to: 1, in: 2...32), in: 2...32) { Text("Spacing") }
+                Slider(value: binding(\.padding).snapped(to: 1, in: 4...40), in: 4...40) { Text("Padding") }
+                Slider(value: binding(\.panelWidth).snapped(to: 10, in: 300...640), in: 300...640) { Text("Panel width") }
                 Toggle("Card borders", isOn: binding(\.showCardBorders))
                 Toggle("Compact", isOn: binding(\.compact))
             }
@@ -878,7 +878,7 @@ private struct QuitProtectionSection: View {
         Section("Quit Protection") {
             Toggle("Hold ⌘Q to quit apps", isOn: $model.settings.quitHoldEnabled)
             LabeledContent("Hold for") {
-                Slider(value: $model.settings.quitHoldDuration, in: QuitHold.holdRange, step: 0.1)
+                Slider(value: $model.settings.quitHoldDuration.snapped(to: 0.1, in: QuitHold.holdRange), in: QuitHold.holdRange)
                 Text(String(format: "%.1f s", model.settings.quitHoldDuration)).monospacedDigit()
                     .frame(width: 50, alignment: .trailing)
             }
