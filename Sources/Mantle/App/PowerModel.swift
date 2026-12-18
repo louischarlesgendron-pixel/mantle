@@ -50,7 +50,7 @@ final class PowerModel: ObservableObject {
     /// The menu-bar panel keeps its page loaded while hidden, so onDisappear never comes:
     /// AppModel calls this when panels show or hide, and the watcher count is kept.
     func updateTimer() {
-        let run = watchers > 0 && AppModel.shared.panelVisible
+        let run = watchers > 0 && AppModel.shared.pagesVisible
         if run, timer == nil {
             sample()
             let t = Timer(timeInterval: max(1, AppModel.shared.settings.refreshInterval), repeats: true) { [weak self] _ in
@@ -148,7 +148,7 @@ final class WiFiModel: ObservableObject {
     /// The menu-bar panel keeps its page loaded while hidden, so onDisappear never comes:
     /// AppModel calls this when panels show or hide, and the watcher count is kept.
     func updateTimer() {
-        let run = watchers > 0 && AppModel.shared.panelVisible
+        let run = watchers > 0 && AppModel.shared.pagesVisible
         if run, timer == nil {
             sample()
             let t = Timer(timeInterval: max(1, AppModel.shared.settings.refreshInterval), repeats: true) { [weak self] _ in

@@ -691,7 +691,7 @@ private struct FanSettings: View {
         }
         .formStyle(.grouped)
         // Read fans live while this pane is on screen (counts like an open panel).
-        .background(WindowVisibilityReader { model.panelAppeared($0) })
+        .background(WindowVisibilityReader { model.panelAppeared($0, fromSettings: true) })
     }
 }
 
