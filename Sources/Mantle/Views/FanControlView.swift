@@ -198,6 +198,9 @@ struct FanRow: View {
                        in: sliderRange) { editing in
                     if !editing, let d = draft { commit(d); draft = nil }
                 }
+                // In Settings' grouped Form an unlabeled slider still gets a label column,
+                // which left a wide gap after the minus button.
+                .labelsHidden()
                 stepButton("plus", 1)
                 Text(unit == .rpm ? "\(Int(draft ?? sliderValue))" : "\(Int(draft ?? sliderValue))%")
                     .font(theme.font(0.85, weight: .medium)).monospacedDigit()
