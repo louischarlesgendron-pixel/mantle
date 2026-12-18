@@ -188,6 +188,8 @@ private final class FlowDotsView: NSView {
             a.duration = 1.2
             a.timeOffset = 1.2 * Double(i) / 3
             a.repeatCount = .infinity
+            // Slow dots look the same at 30 fps; full ProMotion rate makes the glass window recomposite 120 times a second.
+            a.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
             a.isRemovedOnCompletion = false
             a.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
             d.add(a, forKey: "flow")
