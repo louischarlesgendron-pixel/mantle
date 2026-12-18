@@ -3,8 +3,9 @@
 #
 #   ./scripts/release.sh 0.2.0              # build everything, print the publish commands
 #   ./scripts/release.sh 0.2.0 --publish    # ...and push the tag and create the GitHub release
-#   ./scripts/release.sh 0.2.0 --adhoc      # no Apple Developer account: ad-hoc signed, not
-#                                           # notarized (works with the curl install; see README)
+#   ./scripts/release.sh 0.2.0 --adhoc      # no Developer ID: signed with your Apple Development
+#                                           # certificate (ad hoc if there is none), not notarized
+#                                           # (works with the curl install; see README)
 #
 # Env: CODESIGN_IDENTITY (default: first "Developer ID Application" identity in the keychain)
 #      NOTARY_PROFILE    (default: mantle-notary)
@@ -49,7 +50,20 @@ fi
 
 IDENTITY="${CODESIGN_IDENTITY:-}"
 if [[ $ADHOC -eq 1 ]]; then
-  IDENTITY="-"
+  # No Developer ID: still sign with a real certificate when there is one. macOS ties
+  # Accessibility, Screen Recording and audio permissions to the signature; an ad-hoc
+  # signature changes with every build, so every update would silently lose them
+  # (System Settings keeps showing the old copy switched on). An "Apple Development"
+  # signature stays the same from one release to the next.
+  if [[ -z "$IDENTITY" ]]; then
+    IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $2; exit}')"
+  fi
+  if [[ -z "$IDENTITY" ]]; then
+    IDENTITY="-"
+    echo "WARNING: no Apple Development certificate found; signing ad hoc." >&2
+    echo "         Everyone who updates to this release must allow Mantle's permissions again." >&2
+    echo "         (Xcode > Settings > Accounts > Manage Certificates > + > Apple Development)" >&2
+  fi
 elif [[ -z "$IDENTITY" ]]; then
   IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
 fi

@@ -11,8 +11,9 @@ extension AppModel {
         NotchController.shared.close()
         // Without Screen Recording, macOS hands back only the wallpaper: ask first instead
         // of failing with "no text found".
+        // (askPermission also handles the case where Settings shows Mantle on but macOS
+        // still refuses it: an older copy's switch, or a grant that needs a relaunch.)
         if !CGPreflightScreenCaptureAccess() {
-            CGRequestScreenCaptureAccess()
             let name = kind == .text ? "Copy text" : kind == .qr ? "Scan QR" : "Screenshot"
             return askPermission(.screenRecording, for: name)
         }

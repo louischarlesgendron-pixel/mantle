@@ -86,12 +86,59 @@ struct FanUnitToggle: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        Picker("Show speeds in", selection: $model.settings.fanUnit) {
-            ForEach(FanUnit.allCases, id: \.self) { Text($0.title).tag($0) }
+        PillSegments(options: FanUnit.allCases.map { ($0, $0.title) },
+                       selection: $model.settings.fanUnit, compact: true)
+            .accessibilityLabel("Show speeds in")
+            .fixedSize()
+    }
+}
+
+/// A switch between a few choices: the chosen one sits on a solid white pill (like Control
+/// Center's on-state), the others are plain text on a grey track.
+///
+/// Not the system segmented control: in the panel (a window that is never key) it greys out
+/// the chosen side and leaves the other one bright, so with Manual chosen, Automatic looked
+/// selected.
+struct PillSegments<Value: Hashable>: View {
+    @Environment(\.theme) private var theme
+    let options: [(Value, String)]
+    @Binding var selection: Value
+    /// Fits its labels (for small switches) instead of filling the width.
+    var compact = false
+    @Namespace private var pill
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options.indices, id: \.self) { i in
+                let value = options[i].0
+                let on = value == selection
+                Button {
+                    guard !on else { return }
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.78)) { selection = value }
+                } label: {
+                    Text(options[i].1)
+                        .font(theme.font(compact ? 0.78 : 0.88, weight: .semibold))
+                        .lineLimit(1)
+                        .frame(maxWidth: compact ? nil : .infinity)
+                        .padding(.horizontal, compact ? 10 : 8)
+                        .padding(.vertical, compact ? 3 : 5)
+                        .foregroundStyle(on ? Color.black : Color.primary.opacity(0.7))
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .fill(Color.white)
+                                    .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
+                                    .matchedGeometryEffect(id: "pill", in: pill)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.12)))
     }
 }
 
@@ -135,14 +182,11 @@ struct FanRow: View {
     }
 
     @ViewBuilder private var manualControls: some View {
-        Picker("Fan \(fan.index + 1) control", selection: Binding(
-            get: { target == .automatic ? 0 : 1 },
-            set: { $0 == 0 ? set(.automatic) : set(startTarget) }
-        )) {
-            Text("Automatic").tag(0)
-            Text("Manual").tag(1)
-        }
-        .pickerStyle(.segmented).labelsHidden()
+        PillSegments(options: [(false, "Automatic"), (true, "Manual")], selection: Binding(
+            get: { target != .automatic },
+            set: { $0 ? set(startTarget) : set(.automatic) }
+        ))
+        .accessibilityLabel("Fan \(fan.index + 1) control")
         .padding(.top, 2)
 
         if target != .automatic {
