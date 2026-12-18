@@ -285,6 +285,7 @@ final class AppModel: ObservableObject {
         let was = panelVisible
         panelViewers = max(0, panelViewers + (on ? 1 : -1))
         timer?.tolerance = panelVisible ? Self.openTolerance : Self.closedTolerance
+        if panelVisible != was { power.updateTimer(); wifi.updateTimer() }
         if panelVisible && !was {
             refreshRunningApps()
             refreshControls(full: true)
