@@ -193,8 +193,9 @@ struct FanRow: View {
         if target != .automatic {
             HStack(spacing: 8) {
                 stepButton("minus", -1)
-                Slider(value: Binding(get: { draft ?? sliderValue }, set: { draft = $0 }),
-                       in: sliderRange, step: unit == .rpm ? 50 : 1) { editing in
+                Slider(value: Binding(get: { draft ?? sliderValue }, set: { draft = $0 })
+                        .snapped(to: unit == .rpm ? 50 : 1, in: sliderRange),
+                       in: sliderRange) { editing in
                     if !editing, let d = draft { commit(d); draft = nil }
                 }
                 stepButton("plus", 1)
