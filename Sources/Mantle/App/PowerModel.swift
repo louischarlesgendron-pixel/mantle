@@ -44,7 +44,14 @@ final class PowerModel: ObservableObject {
     /// Pages showing the flow call this on appear and disappear.
     func watch(_ on: Bool) {
         watchers = max(0, watchers + (on ? 1 : -1))
-        if watchers > 0, timer == nil {
+        updateTimer()
+    }
+
+    /// The menu-bar panel keeps its page loaded while hidden, so onDisappear never comes:
+    /// AppModel calls this when panels show or hide, and the watcher count is kept.
+    func updateTimer() {
+        let run = watchers > 0 && AppModel.shared.pagesVisible
+        if run, timer == nil {
             sample()
             let t = Timer(timeInterval: max(1, AppModel.shared.settings.refreshInterval), repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { () -> Void in self?.sample() }
@@ -52,7 +59,7 @@ final class PowerModel: ObservableObject {
             t.tolerance = 0.3
             RunLoop.main.add(t, forMode: .common)
             timer = t
-        } else if watchers == 0 {
+        } else if !run {
             timer?.invalidate(); timer = nil
         }
     }
@@ -135,7 +142,14 @@ final class WiFiModel: ObservableObject {
 
     func watch(_ on: Bool) {
         watchers = max(0, watchers + (on ? 1 : -1))
-        if watchers > 0, timer == nil {
+        updateTimer()
+    }
+
+    /// The menu-bar panel keeps its page loaded while hidden, so onDisappear never comes:
+    /// AppModel calls this when panels show or hide, and the watcher count is kept.
+    func updateTimer() {
+        let run = watchers > 0 && AppModel.shared.pagesVisible
+        if run, timer == nil {
             sample()
             let t = Timer(timeInterval: max(1, AppModel.shared.settings.refreshInterval), repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { () -> Void in self?.sample() }
@@ -143,9 +157,9 @@ final class WiFiModel: ObservableObject {
             t.tolerance = 0.3
             RunLoop.main.add(t, forMode: .common)
             timer = t
-        } else if watchers == 0 {
+        } else if !run {
             timer?.invalidate(); timer = nil
-            rssiHistory = RingBuffer(capacity: 60)
+            if watchers == 0 { rssiHistory = RingBuffer(capacity: 60) }
         }
     }
 

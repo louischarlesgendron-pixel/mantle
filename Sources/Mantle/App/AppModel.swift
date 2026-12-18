@@ -280,11 +280,18 @@ final class AppModel: ObservableObject {
     /// How many panels (notch, menu bar) are on screen. Mantle measures little while none is.
     private var panelViewers = 0
     var panelVisible: Bool { panelViewers > 0 }
+    /// Notch or menu-bar panel only. A Settings pane that reads live values counts as a viewer
+    /// for sampling, but must not wake pages left loaded in a hidden menu-bar panel.
+    private var pageViewers = 0
+    var pagesVisible: Bool { pageViewers > 0 }
 
-    func panelAppeared(_ on: Bool) {
+    func panelAppeared(_ on: Bool, fromSettings: Bool = false) {
         let was = panelVisible
+        let pagesWere = pagesVisible
         panelViewers = max(0, panelViewers + (on ? 1 : -1))
+        if !fromSettings { pageViewers = max(0, pageViewers + (on ? 1 : -1)) }
         timer?.tolerance = panelVisible ? Self.openTolerance : Self.closedTolerance
+        if pagesVisible != pagesWere { power.updateTimer(); wifi.updateTimer() }
         if panelVisible && !was {
             refreshRunningApps()
             refreshControls(full: true)
@@ -310,7 +317,7 @@ final class AppModel: ObservableObject {
         // Keep reading the fans until a saved fixed speed is actually in force.
         if settings.fanMode.holdsSteadySpeed, lastFanTargets == nil, fanHelperVersion != nil { n.fanCurve = true }
         if fanReleasePending { n.fanCurve = true }
-        n.watchingProcesses = processWatchers > 0 && panelVisible
+        n.watchingProcesses = processWatchers > 0 && pagesVisible
         return n
     }
 
