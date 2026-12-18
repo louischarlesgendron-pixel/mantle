@@ -58,11 +58,16 @@ if [[ $ADHOC -eq 1 ]]; then
   if [[ -z "$IDENTITY" ]]; then
     IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $2; exit}')"
   fi
-  if [[ -z "$IDENTITY" ]]; then
+  if [[ -z "$IDENTITY" && "${ALLOW_UNSIGNED:-}" == "1" ]]; then
     IDENTITY="-"
-    echo "WARNING: no Apple Development certificate found; signing ad hoc." >&2
-    echo "         Everyone who updates to this release must allow Mantle's permissions again." >&2
-    echo "         (Xcode > Settings > Accounts > Manage Certificates > + > Apple Development)" >&2
+    echo "WARNING: signing ad hoc. Everyone who updates must allow Mantle's permissions and" >&2
+    echo "         install the fan helper again." >&2
+  elif [[ -z "$IDENTITY" ]]; then
+    echo "error: no Apple Development certificate found. Nothing was changed." >&2
+    echo "  Without one, everyone who updates loses Mantle's permissions and the fan helper." >&2
+    echo "  Add it in Xcode > Settings > Accounts > Manage Certificates > + > Apple Development." >&2
+    echo "  (To release anyway: ALLOW_UNSIGNED=1.)" >&2
+    exit 1
   fi
 elif [[ -z "$IDENTITY" ]]; then
   IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Developer ID Application/ {print $2; exit}')"
@@ -162,6 +167,11 @@ if ! grep -q "Notarized Developer ID" <<<"$SPCTL"; then
 fi
 fi
 cd - >/dev/null
+
+# ---- Will people who update keep their permissions and fan helper? ----
+./scripts/check-update-identity.sh "$OUT/Mantle.app" "$REPO" || {
+  [[ "${ALLOW_IDENTITY_CHANGE:-}" == "1" ]] || die "not tagged or published. To release anyway: ALLOW_IDENTITY_CHANGE=1."
+}
 git tag -a "$TAG" -m "Mantle $VERSION"
 
 echo

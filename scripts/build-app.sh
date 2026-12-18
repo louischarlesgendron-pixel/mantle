@@ -84,5 +84,19 @@ else
   codesign --force --sign "$IDENTITY" "$APP/Contents/Helpers/app.mantle.fanhelper"
   codesign --force --sign "$IDENTITY" "$APP"
 fi
+
+# macOS ties Accessibility, Screen Recording and audio permissions to the app's "designated
+# requirement". By default that names this one certificate, so renewing it (or moving to a
+# Developer ID) would make every user allow Mantle again. Name the developer team instead: it
+# stays the same for every certificate the team ever uses. The fan helper trusts the same team.
+TEAM="$(codesign -dvv "$APP" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+if [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]]; then
+  REQ="designated => identifier \"app.mantle.Mantle\" and anchor apple generic and certificate leaf[subject.OU] = \"$TEAM\""
+  RESIGN=(--force --sign "$IDENTITY" "-r=$REQ")
+  if [[ "$IDENTITY" == *"Developer ID Application"* ]]; then
+    RESIGN+=(--options runtime --timestamp --entitlements Resources/Mantle.entitlements)
+  fi
+  codesign "${RESIGN[@]}" "$APP"
+fi
 codesign --verify --strict "$APP"
 echo "==> Done: $APP"
