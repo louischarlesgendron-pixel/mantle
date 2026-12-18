@@ -316,13 +316,17 @@ Then, from a clean `main`:
 ```
 
 **Without the developer account.** `./scripts/release.sh 0.2.0 --adhoc --publish` skips Developer
-ID signing and notarization. The curl install above still works, because files downloaded with
-`curl` aren't flagged by macOS. The differences for people using such a release:
+ID signing and notarization. It signs with your **Apple Development** certificate when the
+keychain has one, and only falls back to an ad-hoc signature when it doesn't. The curl install
+above still works, because files downloaded with `curl` aren't flagged by macOS. The differences
+for people using such a release:
 
 - Downloading `Mantle.zip` in a browser and opening it is blocked by Gatekeeper.
-- After each update, macOS asks again for Accessibility (window snapping, paste) and Screen
-  Recording, and the fan helper needs one "Reconnect" click with the password. macOS ties these
-  permissions to the app's signature, and an ad-hoc signature changes with every build.
+- With an Apple Development signature, permissions carry over from one update to the next.
+- With an ad-hoc signature (no certificate), every update loses Accessibility, Screen Recording
+  and System Audio Recording, while System Settings keeps showing Mantle switched on (that
+  switch belongs to the old copy). Mantle notices a second refusal and offers to reset its old
+  entry and ask again; Settings > Permissions also has **Reset Mantle's Permissions**.
 
 
 `./scripts/release.sh X.Y.Z --publish` sets the version, builds, signs, notarizes, staples, zips, pushes the tag and creates the

@@ -66,7 +66,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var keepAwakeActive = false
     @Published private(set) var keepAwakeRemaining: TimeInterval?
     @Published private(set) var runningApps: [RunningAppInfo] = []
-    @Published private(set) var accessibilityGranted = AccessibilityPermission.isGranted
+    @Published var accessibilityGranted = AccessibilityPermission.isGranted
     @Published private(set) var launchAtLogin = SMAppService.mainApp.status == .enabled
     @Published var toast: String?
 
@@ -473,7 +473,7 @@ final class AppModel: ObservableObject {
         again.date = Date()
         clipboard.add(again)
         scheduleClipboardSave()
-        if paste && accessibilityGranted {
+        if paste && AccessibilityPermission.isGranted {
             activateLastExternalApp()
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 150_000_000)
@@ -821,17 +821,6 @@ final class AppModel: ObservableObject {
     // MARK: Toast
 
     /// Shows a short glass confirmation under the notch. Warnings get an orange "!" instead of a check.
-    /// "Allow Mantle in …": grows when hovered, and a click opens that exact Settings pane.
-    func askPermission(_ p: Permission, for feature: String) {
-        // macOS only lists Mantle under Accessibility once it has asked for it.
-        if p == .accessibility { AccessibilityPermission.request() }
-        toast = "Allow Mantle in \(p.name)"
-        HUDController.shared.show(HUDMessage(title: "\(feature) needs \(p.name) access",
-                                             symbol: "lock.fill", tint: .orange,
-                                             action: { p.openSettings() },
-                                             actionHint: "Click to allow Mantle in System Settings"))
-    }
-
     /// `page` / `settings`: where a click on the notice takes you (default: the panel's home).
     func showToast(_ text: String, detail: String? = nil, symbol: String? = nil, warning: Bool = false,
                    page: PanelPage? = nil, settings: String? = nil) {

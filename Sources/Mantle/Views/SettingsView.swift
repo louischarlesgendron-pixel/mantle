@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import CoreGraphics
 import MantleCore
 import MantleSystem
 
@@ -753,6 +754,8 @@ private struct FanHelperCard: View {
 
 private struct PermissionSettings: View {
     @EnvironmentObject private var model: AppModel
+    /// Read when the pane draws. (macOS only updates it for Mantle after a relaunch.)
+    private var screenGranted: Bool { CGPreflightScreenCaptureAccess() }
 
     var body: some View {
         Form {
@@ -762,11 +765,35 @@ private struct PermissionSettings: View {
                         .foregroundStyle(model.accessibilityGranted ? .green : .red)
                     Text(model.accessibilityGranted ? "Granted" : "Not granted")
                     Spacer()
-                    Button("Request") { AccessibilityPermission.request() }
-                    Button("Open Settings") { AccessibilityPermission.openSettings() }
+                    if model.accessibilityGranted {
+                        Button("Open Settings") { AccessibilityPermission.openSettings() }
+                    } else {
+                        Button("Allow…") { model.repairPermission(.accessibility) }
+                    }
                 }
-                Text("Used for window snapping, pasting from clipboard history and Lock Screen.")
+                Text("Used for window snapping, pasting from clipboard history, Hold ⌘Q to quit and Lock Screen.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Screen Recording") {
+                HStack {
+                    Image(systemName: screenGranted ? "checkmark.circle.fill" : "xmark.circle")
+                        .foregroundStyle(screenGranted ? .green : .red)
+                    Text(screenGranted ? "Granted" : "Not granted")
+                    Spacer()
+                    if screenGranted {
+                        Button("Open Settings") { Permission.screenRecording.openSettings() }
+                    } else {
+                        Button("Allow…") { model.repairPermission(.screenRecording) }
+                        Button("Relaunch") { model.relaunch() }
+                    }
+                }
+                Text("Used for Screenshot, Copy Text and Scan QR. macOS applies it after Mantle relaunches.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Not working after an update?") {
+                Text("macOS ties each permission to one exact copy of Mantle. After an update, System Settings can show Mantle switched on while macOS still refuses it. Reset clears Mantle's old entries; each feature then asks again.")
+                    .font(.callout)
+                Button("Reset Mantle's Permissions") { model.resetAllPermissions() }
             }
             Section("Automation") {
                 Text("Dark Mode asks to control System Events, Empty Trash asks to control Finder. macOS shows the prompt the first time you use them.")

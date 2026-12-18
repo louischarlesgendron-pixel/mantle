@@ -94,6 +94,15 @@ final class VolumeMixerModel: ObservableObject {
         if problem != text { problem = text }
     }
 
+    /// System Settings shows Mantle on but taps still hear nothing: the switch is an older
+    /// copy's. Clear Mantle's entry and try again, so macOS asks fresh for this copy.
+    func repairPermission() {
+        PrivacyReset.reset(.audioCapture)
+        blockedIDs.removeAll()
+        problem = nil
+        applyLevels()
+    }
+
     static func openAudioPrivacySettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!)
     }
@@ -178,8 +187,11 @@ private struct MixerList: View {
                             .foregroundStyle(.orange).font(theme.font(0.85))
                             .fixedSize(horizontal: false, vertical: true)
                         if problem.hasPrefix("Mantle isn't allowed") {
-                            Button("Open Privacy Settings") { VolumeMixerModel.openAudioPrivacySettings() }
-                                .buttonStyle(.borderless).font(theme.font(0.85, weight: .semibold))
+                            HStack(spacing: 14) {
+                                Button("Open Privacy Settings") { VolumeMixerModel.openAudioPrivacySettings() }
+                                Button("Already on? Reset and ask again") { mixer.repairPermission() }
+                            }
+                            .buttonStyle(.borderless).font(theme.font(0.85, weight: .semibold))
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
