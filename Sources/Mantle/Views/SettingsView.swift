@@ -842,6 +842,7 @@ private struct QuitProtectionSection: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
+        let candidates = self.candidates
         Section("Quit Protection") {
             Toggle("Hold ⌘Q to quit apps", isOn: $model.settings.quitHoldEnabled)
             LabeledContent("Hold for") {
@@ -886,7 +887,18 @@ private struct QuitProtectionSection: View {
         return Array(Set(ids)).sorted { appName($0).localizedCaseInsensitiveCompare(appName($1)) == .orderedAscending }
     }
 
+    /// Looking a name up asks macOS about every open app, and this section redraws with each
+    /// new reading: remember the answers.
+    private static var names: [String: String] = [:]
+
     private func appName(_ id: String) -> String {
+        if let known = Self.names[id] { return known }
+        let name = lookUpName(id)
+        Self.names[id] = name
+        return name
+    }
+
+    private func lookUpName(_ id: String) -> String {
         if let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == id }),
            let name = app.localizedName { return name }
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {

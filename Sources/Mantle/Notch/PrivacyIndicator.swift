@@ -69,16 +69,16 @@ final class PrivacyController: ObservableObject {
 
     // MARK: The light
 
-    private func notchFrame() -> CGRect? {
+    private func notchGeometry() -> NotchGeometry? {
         guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) else { return nil }
         let g = NotchGeometry.make(screen: screen.frame, safeAreaTop: screen.safeAreaInsets.top,
                                    leftAreaWidth: screen.auxiliaryTopLeftArea?.width,
                                    rightAreaWidth: screen.auxiliaryTopRightArea?.width)
-        return g.isHardware ? g.notch : nil
+        return g.isHardware ? g : nil
     }
 
     private func updateWindow() {
-        guard state.isActive, enabled, notchFrame() != nil else {
+        guard state.isActive, enabled, notchGeometry() != nil else {
             window?.orderOut(nil)
             return
         }
@@ -99,25 +99,27 @@ final class PrivacyController: ObservableObject {
         window?.orderFrontRegardless()
     }
 
-    /// Inside the notch's right end, where the black hides the window's edges.
+    /// Right beside the notch, joined to it.
     private func positionWindow() {
-        guard let window, let notch = notchFrame() else { window?.orderOut(nil); return }
-        let size = CGSize(width: 44, height: notch.height)
-        window.setFrame(CGRect(x: notch.maxX - size.width - 6, y: notch.minY, width: size.width, height: size.height),
-                        display: true)
+        guard let window, let g = notchGeometry() else { window?.orderOut(nil); return }
+        window.setFrame(g.lightFrame(visibleWidth: PrivacyDots.maxWidth), display: true)
     }
 }
 
 private struct PrivacyDots: View {
     @ObservedObject var controller: PrivacyController
+    /// Room for both dots.
+    static let maxWidth: CGFloat = 38
 
     var body: some View {
         HStack(spacing: 5) {
-            Spacer(minLength: 0)
             if controller.state.cameraInUse { dot(.green) }
             if controller.state.micInUse { dot(.orange) }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.leading, NotchGeometry.lightOverlap + 6).padding(.trailing, 11)
+        .frame(maxHeight: .infinity)
+        .background(UnevenRoundedRectangle(bottomTrailingRadius: 10, style: .continuous).fill(.black))
+        .frame(maxWidth: .infinity, alignment: .leading)
         .animation(.spring(response: 0.35, dampingFraction: 0.6), value: controller.state)
     }
 

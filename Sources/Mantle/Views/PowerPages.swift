@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import MantleCore
 import MantleSystem
@@ -101,31 +102,96 @@ struct PowerFlowDiagram: View {
     }
 }
 
-/// A track with dots moving along it while power flows. Redraws only while it moves.
+/// A track with dots moving along it while power flows. Core Animation moves the dots, so
+/// Mantle itself does no work per frame (drawing them in SwiftUI took most of this page's CPU).
 private struct FlowLine: View {
     var active: Bool
     var forward: Bool
     var tint: Color
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !active)) { ctx in
-            Canvas { g, size in
-                let y = size.height / 2
-                g.fill(Path(roundedRect: CGRect(x: 0, y: y - 1.5, width: size.width, height: 3), cornerRadius: 1.5),
-                       with: .color(Color.primary.opacity(0.1)))
-                guard active else { return }
-                let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2
-                for i in 0..<3 {
-                    var p = (t + Double(i) / 3).truncatingRemainder(dividingBy: 1)
-                    if !forward { p = 1 - p }
-                    let x = size.width * p
-                    g.fill(Path(ellipseIn: CGRect(x: x - 3, y: y - 3, width: 6, height: 6)), with: .color(tint))
-                }
+        Group {
+            if PreviewRenderer.isRendering {
+                Capsule().fill(active ? tint : Color.primary.opacity(0.1)).frame(height: 3)
+            } else {
+                FlowDots(active: active, forward: forward, tint: NSColor(tint), dark: scheme == .dark)
             }
         }
         .frame(height: 12)
         .frame(maxWidth: .infinity)
         .padding(.bottom, 30) // line up with the icons, not the labels
+    }
+}
+
+private struct FlowDots: NSViewRepresentable {
+    var active: Bool
+    var forward: Bool
+    var tint: NSColor
+    var dark: Bool
+
+    func makeNSView(context: Context) -> FlowDotsView { FlowDotsView() }
+
+    func updateNSView(_ v: FlowDotsView, context: Context) {
+        v.show(.init(active: active, forward: forward, tint: tint, dark: dark))
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: FlowDotsView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 40, height: 12))
+    }
+}
+
+private final class FlowDotsView: NSView {
+    struct Look: Equatable { var active = false, forward = true, tint = NSColor.green, dark = false }
+
+    private let track = CALayer()
+    private let dots = (0..<3).map { _ in CALayer() }
+    private var look = Look()
+    private var drawn: (look: Look, size: CGSize)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.masksToBounds = true
+        track.cornerRadius = 1.5
+        layer?.addSublayer(track)
+        for d in dots {
+            d.bounds = CGRect(x: 0, y: 0, width: 6, height: 6)
+            d.cornerRadius = 3
+            layer?.addSublayer(d)
+        }
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func show(_ new: Look) { look = new; rebuild() }
+    override func layout() { super.layout(); rebuild() }
+
+    /// Only when the look or size changed: a new reading each second must not restart the dots.
+    private func rebuild() {
+        let size = bounds.size
+        guard size.width > 0, drawn?.look != look || drawn?.size != size else { return }
+        drawn = (look, size)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        track.frame = CGRect(x: 0, y: size.height / 2 - 1.5, width: size.width, height: 3)
+        track.backgroundColor = (look.dark ? NSColor.white : .black).withAlphaComponent(0.1).cgColor
+        for (i, d) in dots.enumerated() {
+            d.removeAllAnimations()
+            d.isHidden = !look.active
+            d.backgroundColor = look.tint.cgColor
+            d.position = CGPoint(x: 0, y: size.height / 2)
+            guard look.active else { continue }
+            let a = CABasicAnimation(keyPath: "position.x")
+            a.fromValue = look.forward ? 0 : size.width
+            a.toValue = look.forward ? size.width : 0
+            a.duration = 1.2
+            a.timeOffset = 1.2 * Double(i) / 3
+            a.repeatCount = .infinity
+            a.isRemovedOnCompletion = false
+            a.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+            d.add(a, forKey: "flow")
+        }
+        CATransaction.commit()
     }
 }
 
@@ -156,12 +222,20 @@ private struct LowPowerCard: View {
                 .font(theme.font(0.85)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if !power.lowPowerAvailable {
-                Button(model.fanHelperVersion == nil ? "Install Mantle's helper to switch it here…" : "Update the helper to switch it here…") {
+                Button(helperTitle) {
                     SettingsTab.shared.selected = "fans"
                     SettingsWindowController.shared.show()
                 }
                 .buttonStyle(.link).font(theme.font(0.85))
             }
+        }
+    }
+
+    private var helperTitle: String {
+        switch model.fanHelperStatus {
+        case .notInstalled: return "Install Mantle's helper to switch it here…"
+        case .installedButRefusing: return "Reconnect Mantle's helper to switch it here…"
+        case .running: return "Update the helper to switch it here…"
         }
     }
 
@@ -258,7 +332,7 @@ private struct SleepDrainCard: View {
         let cal = Calendar.current
         let time = DateFormatter.localizedString(from: d, dateStyle: .none, timeStyle: .short)
         if cal.isDateInToday(d) { return "Today, \(time)" }
-        if cal.isDateInYesterday(d) { return "Last night, \(time)" }
+        if cal.isDateInYesterday(d) { return (cal.component(.hour, from: d) >= 18 ? "Last night, " : "Yesterday, ") + time }
         return dayFormatter.string(from: d)
     }
 }

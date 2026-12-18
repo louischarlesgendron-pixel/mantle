@@ -34,7 +34,7 @@ public struct PowerFlow: Equatable, Sendable {
                             adapter: [String: Any]?, onAdapter: Bool) -> PowerFlow {
         func watts(_ key: String) -> Double? {
             guard let mw = (telemetry?[key] as? NSNumber)?.doubleValue else { return nil }
-            let w = mw / 1000
+            let w = abs(mw) / 1000  // "BatteryPower" is negative while discharging
             return plausible.contains(w) ? w : nil
         }
         var flow = PowerFlow(onAdapter: onAdapter)
@@ -48,12 +48,15 @@ public struct PowerFlow: Equatable, Sendable {
             let w = Double(a) * Double(v) / 1_000_000
             if abs(w) <= plausible.upperBound { flow.batteryWatts = abs(w) < 0.05 ? 0 : w }
         }
+        // macOS refreshes its telemetry only now and then. Just after plugging in it still says
+        // nothing comes from the charger, while the battery's current has already changed.
+        let telemetryBehind = onAdapter && (watts("SystemPowerIn") ?? 0) < 0.3
         // Telemetry's own battery figure is more precise; keep the current's direction.
-        if let b = watts("BatteryPower"), let sign = flow.batteryWatts.map({ $0 < 0 ? -1.0 : 1.0 }) {
+        if !telemetryBehind, let b = watts("BatteryPower"), let sign = flow.batteryWatts.map({ $0 < 0 ? -1.0 : 1.0 }) {
             flow.batteryWatts = b < 0.05 ? 0 : b * sign
         }
 
-        flow.inputWatts = onAdapter ? watts("SystemPowerIn") : nil
+        flow.inputWatts = onAdapter && !telemetryBehind ? watts("SystemPowerIn") : nil
         flow.systemWatts = watts("SystemLoad")
         if flow.systemWatts == nil {
             if onAdapter, let input = flow.inputWatts, let battery = flow.batteryWatts {
@@ -63,7 +66,8 @@ public struct PowerFlow: Equatable, Sendable {
             }
         }
         if onAdapter, flow.inputWatts == nil, let system = flow.systemWatts {
-            flow.inputWatts = system + max(0, flow.batteryWatts ?? 0)
+            // What the battery doesn't cover (or takes) comes from the charger.
+            flow.inputWatts = max(0, system + (flow.batteryWatts ?? 0))
         }
         return flow
     }

@@ -73,10 +73,15 @@ final class PowerModel: ObservableObject {
         let app = AppModel.shared
         guard lowPowerAvailable else {
             // Switching it needs root: Mantle's helper does it. Without one, say how to get it.
-            let outdated = app.fanHelperVersion != nil
             HUDController.shared.show(HUDMessage(
-                title: outdated ? "Update the helper for Low Power Mode" : "Low Power Mode needs Mantle's helper",
-                detail: "Installed once with your password", symbol: "leaf.fill", tint: .orange,
+                title: {
+                    switch app.fanHelperStatus {
+                    case .notInstalled: return "Low Power Mode needs Mantle's helper"
+                    case .installedButRefusing: return "Reconnect the helper for Low Power Mode"
+                    case .running: return "Update the helper for Low Power Mode"
+                    }
+                }(),
+                detail: "Asks for your password once", symbol: "leaf.fill", tint: .orange,
                 action: { SettingsTab.shared.selected = "fans"; SettingsWindowController.shared.show() },
                 actionHint: "Click to set it up in Settings"))
             return

@@ -31,6 +31,22 @@ final class PowerFlowTests: XCTestCase {
         XCTAssertEqual(f.batteryWatts!, -9.5, accuracy: 0.001)
     }
 
+    /// Read from an M6 MacBook Pro: telemetry's battery figure carries its own minus sign.
+    func testNegativeTelemetryBatteryIsUsed() {
+        let t: [String: Any] = ["SystemPowerIn": 0, "SystemLoad": 29_086, "BatteryPower": -29_086]
+        let f = PowerFlow.make(telemetry: t, amperageMA: -2_410, voltageMV: 11_277, adapter: nil, onAdapter: false)
+        XCTAssertEqual(f.batteryWatts!, -29.086, accuracy: 0.001)
+        XCTAssertEqual(f.summary, "Mac 29 W · Battery −29 W")
+    }
+
+    /// Same Mac, seconds after plugging in: telemetry still says 3 mW from the charger.
+    func testJustPluggedInDoesNotShowAnEmptyCharger() {
+        let t: [String: Any] = ["SystemPowerIn": 3, "SystemLoad": 13_259, "BatteryPower": -13_256]
+        let f = PowerFlow.make(telemetry: t, amperageMA: -480, voltageMV: 11_229, adapter: ["Watts": 68], onAdapter: true)
+        XCTAssertEqual(f.batteryWatts!, -5.39, accuracy: 0.01)
+        XCTAssertEqual(f.inputWatts!, 13.259 - 5.39, accuracy: 0.01)
+    }
+
     func testFullBatteryOnChargerIsIdleAndInputFallsBackToSystem() {
         let f = PowerFlow.make(telemetry: ["SystemLoad": 7_000], amperageMA: 0, voltageMV: 13_000, adapter: ["Watts": 70], onAdapter: true)
         XCTAssertEqual(f.batteryDirection, .idle)
@@ -197,6 +213,19 @@ final class SleepLogTests: XCTestCase {
         XCTAssertEqual(Format.hoursMinutes(night.duration), "8 h")
         XCTAssertEqual(Format.hoursMinutes(42 * 60), "42 min")
         XCTAssertEqual(Format.hoursMinutes(7 * 3600 + 48 * 60), "7 h 48 min")
+    }
+
+    /// Every real sleep is followed by a "Wake Requests" line, which is not a wake.
+    func testWakeRequestsDoNotEndASleep() {
+        let log = """
+        2026-12-17 23:00:00 -0500 Sleep               \tEntering Sleep state due to 'Clamshell Sleep':TCPKeepAlive=active Using Batt (Charge:80%) 415 secs
+        2026-12-17 23:00:02 -0500 Wake Requests       \t[process=dasd request=SleepService deltaSecs=973 wakeAt=2026-12-17 23:16:15 info="com.apple.dasd:501"]
+        2026-12-18 07:00:00 -0500 Wake                \tWake from Deep Idle [CDNVA] : due to SMC.OutboxNotEmpty lid/UserActivity Assertion Using BATT (Charge:76%)
+        """
+        let s = SleepLog.sessions(SleepLog.events(from: log))
+        XCTAssertEqual(s.count, 1)
+        XCTAssertEqual(s.first?.duration, 8 * 3600)
+        XCTAssertEqual(s.first?.chargeLost, 4)
     }
 
     func testFriendlyReasons() {

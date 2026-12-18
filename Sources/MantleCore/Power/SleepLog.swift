@@ -87,6 +87,8 @@ public enum SleepLog {
             let stamp = String(line.prefix(25))
             guard let date = dateFormatter.date(from: stamp) else { continue }
             let rest = line.dropFirst(25).drop(while: { $0 == " " })
+            // "Wake Requests" follows every sleep and lists timers; nothing woke up.
+            if rest.hasPrefix("Wake Requests") { continue }
             let typeEnd = rest.firstIndex(where: { $0 == " " || $0 == "\t" }) ?? rest.endIndex
             let kind: PowerEvent.Kind
             switch rest[..<typeEnd] {

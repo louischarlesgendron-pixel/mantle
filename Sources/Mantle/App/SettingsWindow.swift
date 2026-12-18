@@ -8,6 +8,7 @@ import MantleCore
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowController()
     private(set) var window: NSWindow?
+    private var lastOrigin: NSPoint?
 
     func show() {
         // Close the menu bar panel first so Settings isn't hidden behind it.
@@ -27,12 +28,21 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             w.isReleasedWhenClosed = false
             w.setContentSize(NSSize(width: 980 + SettingsView.sidebarWidth, height: 660))
             w.delegate = self
-            w.center()
+            if let lastOrigin { w.setFrameOrigin(lastOrigin) } else { w.center() }
             window = w
         }
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
         window?.orderFrontRegardless()
+    }
+
+    /// Lets go of the window when it closes. Kept around hidden, its views went on redrawing
+    /// every second with each new reading, for as long as Mantle ran.
+    func windowWillClose(_ notification: Notification) {
+        guard let w = window, notification.object as? NSWindow === w else { return }
+        lastOrigin = w.frame.origin
+        window = nil
+        DispatchQueue.main.async { w.contentViewController = nil }
     }
 }
 
