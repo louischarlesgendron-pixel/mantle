@@ -4,7 +4,7 @@ import MantleSystem
 
 /// The pages you can open from a home screen.
 enum PanelPage: String, Hashable, CaseIterable, Identifiable {
-    case overview, system, activity, colors, timer, fans, clipboard, windows, notes, snippets, shelf, ports, cleanup, mixer, tools
+    case overview, system, activity, power, wifi, colors, timer, fans, clipboard, windows, notes, snippets, shelf, ports, cleanup, mixer, tools
 
     var id: String { rawValue }
 
@@ -13,6 +13,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .overview: return "Overview"
         case .system: return "System"
         case .activity: return "Activity"
+        case .power: return "Power & Battery"
+        case .wifi: return "Wi-Fi"
         case .colors: return "Colors"
         case .timer: return "Timer"
         case .fans: return "Fans & Temperatures"
@@ -33,6 +35,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .overview: return "square.grid.2x2.fill"
         case .system: return "cpu"
         case .activity: return "chart.bar.xaxis"
+        case .power: return "bolt.fill"
+        case .wifi: return "wifi"
         case .colors: return "eyedropper"
         case .timer: return "timer"
         case .fans: return "fan"
@@ -52,7 +56,7 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
     var feature: FeatureID? {
         switch self {
         case .overview, .tools, .snippets, .shelf, .ports, .cleanup, .mixer: return nil
-        case .system, .activity: return .system
+        case .system, .activity, .power, .wifi: return .system
         case .colors: return .colorPicker
         case .timer: return .toggles
         case .fans: return .fans
@@ -68,6 +72,8 @@ enum PanelPage: String, Hashable, CaseIterable, Identifiable {
         case .overview: EmptyView()
         case .system: SystemPage()
         case .activity: ActivityPage()
+        case .power: PowerPage()
+        case .wifi: WiFiPage()
         case .colors: ColorsPage()
         case .timer: TimerPage()
         case .fans: FansPage()
@@ -132,6 +138,7 @@ struct HomeFacts {
 /// click the grid button by Settings) to make everything wiggle, then remove, add or drag.
 struct ControlCenterHome: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var power = AppModel.shared.power
     @Environment(\.theme) private var theme
     var open: (PanelPage) -> Void
     private let gap: CGFloat = 10
@@ -280,6 +287,11 @@ struct ControlCenterHome: View {
                 open(.system)
             }
         case .ejectDisks: RoundButton(symbol: w.symbol, help: "Eject all disks") { model.net.ejectAll() }
+        case .power: RoundButton(symbol: w.symbol, help: "Power & Battery") { open(.power) }
+        case .lowPower:
+            RoundButton(symbol: w.symbol, help: "Low Power Mode", isOn: power.lowPowerOn) { power.setLowPower(!power.lowPowerOn) }
+        case .wifi: RoundButton(symbol: w.symbol, help: "Wi-Fi signal") { open(.wifi) }
+        case .cleanKeyboard: RoundButton(symbol: w.symbol, help: "Clean the keyboard") { CleanModeController.shared.start() }
         default: RoundButton(symbol: w.symbol, help: w.title) {}
         }
     }
@@ -419,6 +431,7 @@ struct IslandHome: View {
 /// A grouped list like System Settings: status first, then features, then switches.
 struct ClassicHome: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var power = AppModel.shared.power
     @Environment(\.theme) private var theme
     var open: (PanelPage) -> Void
 
@@ -437,6 +450,8 @@ struct ClassicHome: View {
                     if f.on(.fans) {
                         row("thermometer.medium", .orange, "Temperature", f.temperature.map(Format.celsius) ?? "–") { open(.fans) }
                     }
+                    row("bolt.fill", .yellow, "Power", power.thermal.isThrottling ? "Hot, slowed down" : "Details") { open(.power) }
+                    row("wifi", .blue, "Wi-Fi", "Signal") { open(.wifi) }
                 }
             }
             group("Features") {
@@ -448,10 +463,13 @@ struct ClassicHome: View {
                 }
                 row("square.grid.3x3", .gray, "More Tools", f.appsSubtitle) { open(.tools) }
             }
-            if f.on(.keepAwake) || f.on(.toggles) {
+            if f.on(.keepAwake) || f.on(.toggles) || f.on(.system) {
                 group("Switches") {
                     if f.on(.keepAwake) {
                         switchRow("cup.and.saucer", .brown, "Keep Awake", isOn: model.keepAwakeActive) { _ in f.toggleKeepAwake() }
+                    }
+                    if f.on(.system) {
+                        switchRow("leaf.fill", .green, "Low Power Mode", isOn: power.lowPowerOn) { power.setLowPower($0) }
                     }
                     if f.on(.toggles) {
                         ForEach([QuickAction.toggleDarkMode, .toggleDesktopIcons, .toggleHiddenFiles]) { a in
@@ -533,6 +551,7 @@ private struct RowStyle: ButtonStyle {
 /// White tiles on light glass in light mode, smoked tiles in dark mode, following the Mac.
 struct GlassListHome: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var power = AppModel.shared.power
     @Environment(\.theme) private var theme
     @Environment(\.colorScheme) private var scheme
     @Environment(\.nativeLook) private var nativeLook
@@ -638,6 +657,10 @@ struct GlassListHome: View {
         case .snippets: t = Tool(w.symbol, w.title) { open(.snippets) }
         case .ports: t = Tool(w.symbol, w.title) { open(.ports) }
         case .cleanup: t = Tool(w.symbol, w.title) { open(.cleanup) }
+        case .power: t = Tool(w.symbol, w.title) { open(.power) }
+        case .lowPower: t = Tool(w.symbol, w.title, isOn: power.lowPowerOn) { power.setLowPower(!power.lowPowerOn) }
+        case .wifi: t = Tool(w.symbol, w.title) { open(.wifi) }
+        case .cleanKeyboard: t = Tool(w.symbol, w.title) { CleanModeController.shared.start() }
         case .shelf:
             // Files can be dropped right on the tile, without opening the shelf.
             let n = model.shelf.items.count
@@ -753,6 +776,11 @@ struct GlassListHome: View {
                     meter("CPU temp", Format.celsius(t) + "C", t / 100, tint: t >= 85 ? .red : nil).contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle()).help("Temperatures and fans")
+            }
+            // Only when it matters: macOS is warm or slowing the Mac down.
+            if power.thermal != .nominal {
+                Button { open(.power) } label: { ThermalBadge(level: power.thermal) }
+                    .buttonStyle(PressStyle()).help(power.thermal.detail)
             }
         }
         .padding(14)

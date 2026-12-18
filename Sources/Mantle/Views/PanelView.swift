@@ -103,13 +103,18 @@ struct PanelView: View {
     @ViewBuilder
     private var content: some View {
         if style == .island {
-            IslandHome(tab: $islandTab)
+            VStack(spacing: 10) {
+                if islandTab == .overview { PrivacyBanner() }
+                IslandHome(tab: $islandTab)
+            }
         } else if let page {
             page.content
                 .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
                                         removal: .move(edge: .trailing).combined(with: .opacity)))
         } else {
-            Group {
+            VStack(spacing: 10) {
+                // While an app records or films, say so first.
+                PrivacyBanner()
                 switch style {
                 case .classic: ClassicHome(open: go)
                 case .glassList: GlassListHome(open: go)

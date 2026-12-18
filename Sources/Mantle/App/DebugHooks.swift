@@ -179,6 +179,29 @@ enum DebugHooks {
         case "mixer-watch": model.mixer.watching = parts.dropFirst().first == "on"
         case "mixer-set":
             if parts.count > 2, let v = Double(parts[2]), let a = model.mixer.apps.first(where: { $0.id == parts[1] }) { model.mixer.setLevel(v, for: a) }
+        // privacy:<mic app names, comma-separated, or "-" for none>:<camera 0|1>, or privacy:real
+        case "privacy":
+            if parts.count > 1, parts[1] == "real" {
+                PrivacyController.shared.simulate(nil)
+            } else if parts.count > 2 {
+                let names = parts[1] == "-" ? [] : parts[1].split(separator: ",").map(String.init)
+                PrivacyController.shared.simulate(PrivacyState(micInUse: !names.isEmpty,
+                    micUsers: names.map { SensorUser(id: $0, name: $0) }, cameraInUse: parts[2] == "1"))
+            }
+        case "power-watch": model.power.watch(parts.dropFirst().first == "on")
+        case "sleep-load": model.power.loadSleep(force: true)
+        case "lowpower": model.power.setLowPower(parts.dropFirst().first == "on")
+        case "wifi-watch": model.wifi.watch(parts.dropFirst().first == "on")
+        // clean:start | clean:stop | clean:key:<code>:<down|up>
+        case "clean":
+            switch parts.dropFirst().first ?? "" {
+            case "start": CleanModeController.shared.start()
+            case "stop": CleanModeController.shared.stop()
+            case let rest where rest.hasPrefix("key"):
+                let bits = command.split(separator: ":").map(String.init)
+                if bits.count == 4, let code = Int64(bits[2]) { CleanModeController.shared.simulateKey(code, down: bits[3] == "down") }
+            default: break
+            }
         case "dump": dump()
         default: DevToolsDebug.handle(command)
         }
@@ -229,6 +252,24 @@ enum DebugHooks {
             "mixerProblem": model.mixer.problem ?? "",
             "appVolumes": model.settings.appVolumes,
             "updateState": String(describing: model.updateState),
+            "privacy": ["mic": PrivacyController.shared.state.micInUse, "camera": PrivacyController.shared.state.cameraInUse,
+                        "apps": PrivacyController.shared.state.micUsers.map(\.name),
+                        "lightShown": NSApp.windows.contains { $0.title == "Mantle Privacy Light" && $0.isVisible }] as [String: Any],
+            "power": ["summary": model.power.flow?.summary ?? "", "input": model.power.flow?.inputWatts ?? -1,
+                      "system": model.power.flow?.systemWatts ?? -1, "battery": model.power.flow?.batteryWatts ?? -999,
+                      "rated": model.power.flow?.adapterRatedWatts ?? -1, "thermal": model.power.thermal.title,
+                      "lowPower": model.power.lowPowerOn, "lowPowerAvailable": model.power.lowPowerAvailable,
+                      "sleepSessions": (model.power.sessions ?? []).prefix(5).map {
+                          ["start": "\($0.start)", "hours": $0.duration / 3600, "lost": $0.chargeLost ?? -1,
+                           "darkWakes": $0.darkWakes, "top": $0.reasons.first?.name ?? ""] as [String: Any] },
+                      "sleepLoading": model.power.sleepLoading] as [String: Any],
+            "wifi": model.wifi.reading.map { ["rssi": $0.rssi, "noise": $0.noise, "quality": $0.quality.title,
+                                               "rate": $0.transmitRate, "band": $0.band?.rawValue ?? "",
+                                               "channel": $0.channel ?? -1, "standard": $0.standard ?? ""] as [String: Any] } ?? [:],
+            "netTopFailed": model.netTopFailed,
+            "clean": ["active": CleanModeController.shared.isActive,
+                      "remaining": CleanModeController.shared.session?.remaining(at: Date()) ?? -1,
+                      "unlock": CleanModeController.shared.session?.unlockProgress(at: Date()) ?? -1] as [String: Any],
         ]
         state.merge(DevToolsDebug.state()) { a, _ in a }
         if let data = try? JSONSerialization.data(withJSONObject: state, options: [.prettyPrinted, .sortedKeys]) {

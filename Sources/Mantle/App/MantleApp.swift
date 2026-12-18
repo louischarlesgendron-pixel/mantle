@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let args = ProcessInfo.processInfo.arguments
             NotchController.shared.allowWithoutNotch = args.contains("--notch-anywhere")
             NotchController.shared.start()
+            PrivacyController.shared.start()
             HoldToEdit.shared.install()
             DebugHooks.installIfEnabled()
             // Used by CI and on-Mac checks to prove these windows really open.

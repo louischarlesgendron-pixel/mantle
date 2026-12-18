@@ -10,11 +10,20 @@ import MantleCore
     /// Hands one fan back to macOS (version 2 and later).
     func setFanAutomatic(index: Int, reply: @escaping (String?) -> Void)
     func heartbeat()
+    /// Turns macOS Low Power Mode on or off for every power source (version 3 and later).
+    /// Runs only `/usr/bin/pmset -a lowpowermode 0|1`.
+    func setLowPowerMode(_ on: Bool, reply: @escaping (String?) -> Void)
 }
 
 public enum FanHelperInfo {
     public static let machServiceName = "app.mantle.fanhelper"
-    public static let version = "2"
+    public static let version = "3"
+    /// Fan control works with any helper from this version on; only Low Power Mode needs 3.
+    public static let minimumForFans = 2
+    public static let minimumForLowPower = 3
+
+    /// "3" → 3; anything unreadable counts as 0.
+    public static func number(_ version: String?) -> Int { version.flatMap { Int($0) } ?? 0 }
     public static let installedPath = "/Library/PrivilegedHelperTools/app.mantle.fanhelper"
     public static var isInstalled: Bool { FileManager.default.fileExists(atPath: installedPath) }
 }
@@ -113,6 +122,11 @@ public final class FanHelperClient {
             self?.lastError = firstError
             done(firstError)
         }
+    }
+
+    public func setLowPowerMode(_ on: Bool, done: @escaping (String?) -> Void) {
+        guard let p = proxy(onError: { done($0) }) else { return done("The helper isn't installed.") }
+        p.setLowPowerMode(on) { err in DispatchQueue.main.async { done(err) } }
     }
 
     private func startHeartbeat() {

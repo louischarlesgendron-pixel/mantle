@@ -76,6 +76,8 @@ final class AppModel: ObservableObject {
     let net = NetworkToolsModel()
     let quitGuard = QuitGuardController()
     let mixer = VolumeMixerModel()
+    let power = PowerModel()
+    let wifi = WiFiModel()
     @Published var volume: Double?
     @Published var muted = false
     @Published var outputs: [AudioDevice] = []
@@ -112,7 +114,14 @@ final class AppModel: ObservableObject {
     /// may still be forced at its old speed.
     private var fanReleasePending = false
     /// The installed helper is older than this app expects (re-run the install script).
-    var fanHelperOutdated: Bool { fanHelperVersion.map { $0 != FanHelperInfo.version } ?? false }
+    /// Too old to control the fans with this app (re-run the install script).
+    var fanHelperOutdated: Bool {
+        fanHelperVersion.map { FanHelperInfo.number($0) < FanHelperInfo.minimumForFans } ?? false
+    }
+    /// Older than this app's helper: works for fans, but has no Low Power Mode switch.
+    var fanHelperBehind: Bool {
+        fanHelperVersion.map { FanHelperInfo.number($0) < FanHelperInfo.number(FanHelperInfo.version) } ?? false
+    }
     private var saveClipboardTask: Task<Void, Never>?
     private var saveNotesTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
@@ -196,14 +205,21 @@ final class AppModel: ObservableObject {
         refreshFanHelper()
         startUpdateChecks()
         configureQuitGuard()
+        power.start()
         sample()
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { () -> Void in self?.tick() }
         }
-        t.tolerance = 0.2
+        t.tolerance = Self.closedTolerance
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
+
+    /// How late the once-a-second tick may fire. Generous while nothing is on screen, so
+    /// macOS can bundle Mantle's wake-up with other work (fewer CPU wake-ups, less energy);
+    /// tight while the panel shows live numbers.
+    static let closedTolerance: TimeInterval = 0.5
+    static let openTolerance: TimeInterval = 0.1
 
     func configureQuitGuard() {
         quitGuard.configure(enabled: settings.quitHoldEnabled, holdDuration: settings.quitHoldDuration,
@@ -261,6 +277,7 @@ final class AppModel: ObservableObject {
     func panelAppeared(_ on: Bool) {
         let was = panelVisible
         panelViewers = max(0, panelViewers + (on ? 1 : -1))
+        timer?.tolerance = panelVisible ? Self.openTolerance : Self.closedTolerance
         if panelVisible && !was {
             refreshRunningApps()
             refreshControls(full: true)
@@ -857,7 +874,13 @@ final class AppModel: ObservableObject {
     // MARK: Processes
 
     @Published private(set) var processes: [ProcessUsage] = []
-    @Published var activityRanking: ProcessRanking = .cpu
+    @Published var activityRanking: ProcessRanking = .cpu {
+        didSet {
+            guard activityRanking != oldValue else { return }
+            if activityRanking == .network, processWatchers > 0 { sampleNetTop() }
+            if oldValue == .network { lastNetTop = nil; netRates = [] }
+        }
+    }
     /// The page the panel shows (for checks and Esc).
     var currentPage = "overview"
 
@@ -883,18 +906,58 @@ final class AppModel: ObservableObject {
     func watchProcesses(_ on: Bool) {
         processWatchers = max(0, processWatchers + (on ? 1 : -1))
         if on { sampleProcesses() }
-        if processWatchers == 0 { lastProcessSample = nil }
+        if processWatchers == 0 { lastProcessSample = nil; lastNetTop = nil; netRates = [] }
     }
 
     func sampleProcesses() {
         let now = Date()
         let list = ProcessSampler.snapshot()
+        var usage: [ProcessUsage]
         if let last = lastProcessSample {
-            processes = ProcessUsage.between(last.list, list, interval: now.timeIntervalSince(last.date))
+            usage = ProcessUsage.between(last.list, list, interval: now.timeIntervalSince(last.date))
         } else {
-            processes = ProcessUsage.between([], list, interval: 1)
+            usage = ProcessUsage.between([], list, interval: 1)
         }
         lastProcessSample = (now, list)
+        // Per-app traffic comes from nettop, a separate tool: only run it for the Network list.
+        if activityRanking == .network {
+            usage = ProcessUsage.merging(usage, network: netRates)
+            sampleNetTop()
+        }
+        processes = usage
+    }
+
+    // MARK: Per-app network
+
+    private var lastNetTop: (date: Date, list: [NetTopSample])?
+    private var netRates: [AppNetRate] = []
+    private var netTopRunning = false
+    /// nettop couldn't be run (shown on the Network list instead of "Measuring…").
+    @Published private(set) var netTopFailed = false
+    /// The first nettop reading has no rates yet; the list fills from the second one on.
+    var netTopWarmingUp: Bool { activityRanking == .network && lastNetTop != nil && netRates.isEmpty }
+
+    private func sampleNetTop() {
+        guard !netTopRunning else { return }
+        netTopRunning = true
+        DispatchQueue.global(qos: .utility).async {
+            let sample = PowerTools.netTopSample()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { () -> Void in
+                    self.netTopRunning = false
+                    self.set(\.netTopFailed, sample == nil)
+                    guard let sample, self.processWatchers > 0 else { return }
+                    let now = Date()
+                    if let last = self.lastNetTop {
+                        self.netRates = NetTop.rates(last.list, sample, interval: now.timeIntervalSince(last.date))
+                    }
+                    self.lastNetTop = (now, sample)
+                    if self.activityRanking == .network {
+                        self.processes = ProcessUsage.merging(self.processes, network: self.netRates)
+                    }
+                }
+            }
+        }
     }
 
     func quitProcess(_ p: ProcessUsage) {

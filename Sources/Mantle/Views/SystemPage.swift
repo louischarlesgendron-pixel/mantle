@@ -3,6 +3,7 @@ import MantleCore
 
 struct SystemPage: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var power = AppModel.shared.power
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -16,6 +17,13 @@ struct SystemPage: View {
                         if let hot = model.hottestCPU {
                             StatRow(label: "Temperature", value: Format.celsius(hot) + "C")
                         }
+                        HStack {
+                            Text("Thermal state").foregroundStyle(.secondary)
+                            Spacer()
+                            ThermalBadge(level: power.thermal)
+                        }
+                        .font(theme.font(0.95))
+                        .help(power.thermal.detail)
                     }
                 }
                 Sparkline(values: model.cpuHistory.values, maxValue: 1).frame(height: 34)
@@ -58,7 +66,7 @@ struct SystemPage: View {
                 }
             }
 
-            Card("Network", symbol: "network") {
+            Card("Network", symbol: "network", trailing: appsLink(.network)) {
                 HStack {
                     Label(Format.rate(model.network.inPerSecond), systemImage: "arrow.down")
                     Spacer()
@@ -76,11 +84,12 @@ struct SystemPage: View {
                             .buttonStyle(.borderless)
                     }
                 }
+                pageLink("Wi-Fi signal and link", symbol: "wifi", page: .wifi)
                 SpeedTestSection(net: model.net)
             }
 
             if let battery = model.battery {
-                Card("Battery", symbol: batterySymbol(battery)) {
+                Card("Battery", symbol: batterySymbol(battery), trailing: AnyView(detailsLink)) {
                     HStack {
                         Text("\(battery.percent)%").font(theme.font(1.1, weight: .semibold))
                         Text(batteryStatus(battery)).foregroundStyle(.secondary)
@@ -90,9 +99,37 @@ struct SystemPage: View {
                              tint: battery.percent <= 15 && !battery.isPluggedIn ? .red : .green)
                     if let cycles = battery.cycleCount { StatRow(label: "Cycles", value: "\(cycles)") }
                     if let health = battery.healthPercent { StatRow(label: "Capacity vs. new", value: "\(health)%") }
+                    if let flow = power.flow { StatRow(label: "Power", value: flow.summary) }
+                    pageLink("Power flow, Low Power Mode and sleep drain", symbol: "bolt.fill", page: .power)
                 }
             }
         }
+        .onAppear { power.watch(true) }
+        .onDisappear { power.watch(false) }
+    }
+
+    private var detailsLink: some View {
+        Button { NotificationCenter.default.post(name: .mantleOpenPage, object: PanelPage.power) } label: {
+            HStack(spacing: 2) { Text("Details"); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)) }
+                .font(theme.font(0.8, weight: .semibold)).foregroundStyle(theme.accentColor)
+        }
+        .buttonStyle(.plain)
+        .help("Power flow, Low Power Mode and battery drain while asleep")
+    }
+
+    /// A row that opens another page.
+    private func pageLink(_ title: String, symbol: String, page: PanelPage) -> some View {
+        Button { NotificationCenter.default.post(name: .mantleOpenPage, object: page) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).frame(width: 16).foregroundStyle(theme.accentColor)
+                Text(title).lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
+            }
+            .font(theme.font(0.85))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// "Apps ›" in a card's corner: opens the apps behind that number.

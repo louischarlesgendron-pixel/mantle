@@ -295,6 +295,27 @@ private struct GeneralSettings: View {
                     Text("No screen with a notch is connected right now.").font(.caption).foregroundStyle(.secondary)
                 }
             }
+            Section("Mic & Camera Light") {
+                let on = model.settings.enabledFeatures.contains(.privacy)
+                Toggle("Light a dot on the notch while an app uses the mic or camera", isOn: Binding(
+                    get: { on },
+                    set: { if $0 { model.settings.enabledFeatures.insert(.privacy) } else { model.settings.enabledFeatures.remove(.privacy) } }))
+                Toggle("Show a notice when one starts", isOn: $model.settings.privacyNotices)
+                    .disabled(!on)
+                Text(PrivacyMonitor.knowsWhichApp
+                     ? "Names the app using the microphone. macOS doesn't tell apps which app uses the camera, only that it's on. Needs no permission."
+                     : "Naming the app using the microphone needs macOS 14.2 or later. Needs no permission.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Keyboard Cleaning") {
+                Picker("Block keys and trackpad for", selection: $model.settings.cleanModeSeconds) {
+                    ForEach(CleanSession.durations, id: \.self) { Text("\(Int($0)) seconds").tag($0) }
+                }
+                Text("To stop early, hold Esc and Return together for 3 seconds. Needs Accessibility permission.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Start Cleaning Now") { CleanModeController.shared.start() }
+                    .disabled(!model.settings.enabledFeatures.contains(.toggles))
+            }
             QuitProtectionSection()
             Section("Startup") {
                 Toggle("Open Mantle at login", isOn: Binding(
@@ -700,7 +721,7 @@ private struct FanHelperCard: View {
             case .installedButRefusing:
                 Button("Reconnect Fan Helper…") { model.installFanHelper() }
             case .running:
-                if model.fanHelperOutdated { Button("Update Fan Helper…") { model.installFanHelper() } }
+                if model.fanHelperOutdated || model.fanHelperBehind { Button("Update Fan Helper…") { model.installFanHelper() } }
             }
             if model.fanHelperStatus != .notInstalled {
                 Button("Uninstall…") { model.uninstallFanHelper() }
@@ -709,8 +730,8 @@ private struct FanHelperCard: View {
         }
         .disabled(model.fanHelperBusy)
         Text("""
-        Reading temperatures and fan speeds needs nothing extra. Changing fan speed needs a small \
-        helper that runs as root. It asks for your password once. It only accepts speeds inside each \
+        Reading temperatures and fan speeds needs nothing extra. Changing fan speed (and switching Low \
+        Power Mode) needs a small helper that runs as root. It asks for your password once. It only accepts speeds inside each \
         fan's own limits, and hands control back to macOS if Mantle quits or stops responding, if a \
         sensor reaches 98 °C, or if temperatures can't be read.
         """)
@@ -744,6 +765,8 @@ private struct FanHelperCard: View {
             return "This copy of Mantle changed since the helper was installed, so it needs your OK again."
         case .running where model.fanHelperOutdated:
             return "A newer helper comes with this version of Mantle."
+        case .running where model.fanHelperBehind:
+            return "Fans work as they are. Update the helper to also switch Low Power Mode from Mantle."
         default:
             return nil
         }

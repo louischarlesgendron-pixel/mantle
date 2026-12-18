@@ -76,6 +76,19 @@ extension AppModel {
             self?.net.startSpeedTest()
             self?.openPage(.system)
         }
+        if on.contains(.system) {
+            let lp = power.lowPowerOn
+            add("lowPower", lp ? "Turn Off Low Power Mode" : "Turn On Low Power Mode", "leaf.fill",
+                keywords: ["battery", "energy", "saver", "power"]) { [weak self] in self?.power.setLowPower(!lp) }
+            add("networkApps", "Apps Using the Network", "network", keywords: ["bandwidth", "traffic", "download", "upload"]) { [weak self] in
+                self?.activityRanking = .network
+                self?.openPage(.activity)
+            }
+        }
+        if on.contains(.toggles) {
+            add("cleanKeyboard", "Clean Keyboard", "keyboard", subtitle: "Blocks keys and trackpad for a while",
+                keywords: ["wipe", "lock keys", "disable"]) { CleanModeController.shared.start() }
+        }
         add("ejectDisks", "Eject All Disks", "eject.fill", keywords: ["unmount", "drive", "usb"]) { [weak self] in self?.net.ejectAll() }
         add("mixer", "Volume Mixer", "slider.vertical.3", keywords: ["sound", "audio", "per app", "volume"]) { [weak self] in self?.openPage(.mixer) }
         for s in snippets.items {
