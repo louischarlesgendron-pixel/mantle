@@ -227,6 +227,12 @@ private struct UpdatesSection: View {
 
 private struct GeneralSettings: View {
     @EnvironmentObject private var model: AppModel
+    /// nil until macOS answers.
+    @State private var notificationsAllowed: Bool?
+
+    private func refreshNotifications() async {
+        notificationsAllowed = await Notifier.isAllowed()
+    }
 
     var body: some View {
         Form {
@@ -247,6 +253,11 @@ private struct GeneralSettings: View {
                             }
                         }
                         Spacer()
+                        if feature == .windows && !model.accessibilityGranted {
+                            AllowButton(title: "Allow…") { model.repairPermission(.accessibility) }
+                        } else if feature == .alerts && notificationsAllowed == false {
+                            AllowButton(title: "Allow…") { Notifier.requestOrOpenSettings() }
+                        }
                         Button { move(feature, -1) } label: { Image(systemName: "chevron.up") }
                             .buttonStyle(.borderless)
                         Button { move(feature, 1) } label: { Image(systemName: "chevron.down") }
@@ -311,8 +322,11 @@ private struct GeneralSettings: View {
                 Picker("Block keys and trackpad for", selection: $model.settings.cleanModeSeconds) {
                     ForEach(CleanSession.durations, id: \.self) { Text("\(Int($0)) seconds").tag($0) }
                 }
-                Text("To stop early, hold Esc and Return together for 3 seconds. Needs Accessibility permission.")
+                Text("To stop early, hold Esc and Return together for 3 seconds.")
                     .font(.caption).foregroundStyle(.secondary)
+                if !model.accessibilityGranted {
+                    AccessibilityNeeded(text: "Needs Accessibility permission to block the keyboard.")
+                }
                 Button("Start Cleaning Now") { CleanModeController.shared.start() }
                     .disabled(!model.settings.enabledFeatures.contains(.toggles))
             }
@@ -332,6 +346,10 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
+        .task { await refreshNotifications() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await refreshNotifications() }
+        }
     }
 
     private func move(_ f: FeatureID, _ delta: Int) {
@@ -778,6 +796,7 @@ private struct FanHelperCard: View {
 
 private struct PermissionSettings: View {
     @EnvironmentObject private var model: AppModel
+    @State private var notificationsAllowed: Bool?
     /// Read when the pane draws. (macOS only updates it for Mantle after a relaunch.)
     private var screenGranted: Bool { CGPreflightScreenCaptureAccess() }
 
@@ -829,10 +848,22 @@ private struct PermissionSettings: View {
                 }
             }
             Section("Notifications") {
-                Button("Ask for Notification Permission") { Notifier.requestPermission() }
+                HStack {
+                    Image(systemName: notificationsAllowed == true ? "checkmark.circle.fill" : "xmark.circle")
+                        .foregroundStyle(notificationsAllowed == true ? .green : .red)
+                    Text(notificationsAllowed == true ? "Allowed" : notificationsAllowed == false ? "Not allowed" : "Checking…")
+                    Spacer()
+                    Button(notificationsAllowed == true ? "Open Settings" : "Allow…") { Notifier.requestOrOpenSettings() }
+                }
+                Text("Used for alerts (battery, CPU, disk) and the mic and camera notice.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
+        .task { notificationsAllowed = await Notifier.isAllowed() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { notificationsAllowed = await Notifier.isAllowed() }
+        }
     }
 }
 
@@ -853,8 +884,7 @@ private struct QuitProtectionSection: View {
             }
             .disabled(!model.settings.quitHoldEnabled)
             if model.settings.quitHoldEnabled && !model.accessibilityGranted {
-                Label("Needs Accessibility permission to see ⌘Q.", systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange)
+                AccessibilityNeeded(text: "Needs Accessibility permission to see ⌘Q.")
             } else {
                 Text("A quick ⌘Q shows a reminder instead of quitting. Keep holding until the ring fills.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -906,5 +936,38 @@ private struct QuitProtectionSection: View {
             return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
         }
         return id
+    }
+}
+
+// MARK: Permission warnings
+
+/// An orange "needs Accessibility" line with the button that fixes it, so a warning is
+/// never a dead end. The button shows macOS's prompt and opens the Accessibility pane
+/// (clearing a stale entry from an older copy of Mantle first). The line disappears by
+/// itself within a few seconds of the switch going on.
+struct AccessibilityNeeded: View {
+    @EnvironmentObject private var model: AppModel
+    let text: String
+
+    var body: some View {
+        HStack {
+            Label(text, systemImage: "exclamationmark.triangle")
+                .font(.caption).foregroundStyle(.orange)
+            Spacer()
+            Button("Allow…") { model.repairPermission(.accessibility) }
+                .controlSize(.small)
+                .help("Opens System Settings › Privacy & Security › Accessibility")
+        }
+    }
+}
+
+/// A small button under a feature's permission note.
+private struct AllowButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .controlSize(.small)
     }
 }
