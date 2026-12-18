@@ -66,7 +66,8 @@ if [[ $ADHOC -eq 1 ]]; then
     echo "error: no Apple Development certificate found. Nothing was changed." >&2
     echo "  Without one, everyone who updates loses Mantle's permissions and the fan helper." >&2
     echo "  Add it in Xcode > Settings > Accounts > Manage Certificates > + > Apple Development." >&2
-    echo "  (To release anyway: ALLOW_UNSIGNED=1.)" >&2
+    echo "  (To release anyway: ALLOW_UNSIGNED=1 ALLOW_IDENTITY_CHANGE=1. Both are needed: an unsigned" >&2
+    echo "   build also fails the update identity check against the published signed release.)" >&2
     exit 1
   fi
 elif [[ -z "$IDENTITY" ]]; then
