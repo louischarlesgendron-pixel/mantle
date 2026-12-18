@@ -81,8 +81,14 @@ extension AppModel {
     func repairPermission(_ p: Permission) {
         PrivacyReset.reset(p.privacyService)
         noteAsked(p)
-        requestFromSystem(p)
-        p.openSettings()
+        if p == .automation {
+            // There is no Automation prompt to show from here: macOS asks only when the
+            // action that controls the other app runs again, and the pane is empty until then.
+            showToast("Now try it again", detail: "macOS will ask to let Mantle control that app")
+        } else {
+            requestFromSystem(p)
+            p.openSettings()
+        }
         accessibilityGranted = AccessibilityPermission.isGranted
     }
 
