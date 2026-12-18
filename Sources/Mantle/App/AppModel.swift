@@ -28,18 +28,23 @@ final class AppModel: ObservableObject {
 
     // MARK: Live system state
 
-    @Published private(set) var cpu: CPUUsage = .zero
-    @Published private(set) var cpuHistory = RingBuffer<Double>(capacity: 60)
-    @Published private(set) var memory: MemoryStats?
-    @Published private(set) var disk: DiskStats?
-    @Published private(set) var network: NetworkRate = .zero
-    @Published private(set) var networkInHistory = RingBuffer<Double>(capacity: 60)
-    @Published private(set) var networkOutHistory = RingBuffer<Double>(capacity: 60)
-    @Published private(set) var battery: BatteryInfo?
-    @Published private(set) var localIP: String?
-    @Published private(set) var temperatures: [TemperatureReading] = []
-    @Published private(set) var fans: [FanInfo] = []
-    @Published private(set) var smcAvailable = true
+    /// The readings themselves; the properties below are shortcuts to them. Views that show
+    /// one must observe `live` (see `Live`), or they won't refresh.
+    let live = LiveStats()
+    var cpu: CPUUsage { live.cpu }
+    var cpuHistory: RingBuffer<Double> { live.cpuHistory }
+    var memory: MemoryStats? { live.memory }
+    var disk: DiskStats? { live.disk }
+    var network: NetworkRate { live.network }
+    var networkInHistory: RingBuffer<Double> { live.networkInHistory }
+    var networkOutHistory: RingBuffer<Double> { live.networkOutHistory }
+    var battery: BatteryInfo? { live.battery }
+    var localIP: String? { live.localIP }
+    var temperatures: [TemperatureReading] { live.temperatures }
+    var fans: [FanInfo] { live.fans }
+    var smcAvailable: Bool { live.smcAvailable }
+    var gpu: Double? { live.gpu }
+    var gpuHistory: RingBuffer<Double> { live.gpuHistory }
     @Published private(set) var fanHelperVersion: String?
     @Published private(set) var fanHelperStatus: FanHelperStatus = .notInstalled
     /// True while the password prompt or the install/uninstall is running.
@@ -103,6 +108,7 @@ final class AppModel: ObservableObject {
 
     private var timer: Timer?
     private var tickCount = 0
+    private var toggleStates: [QuickAction] = []
     private var lastCPUTicks: CPUTicks?
     private var lastNetwork: NetworkCounters?
     private var lastCopyDate: Date?
@@ -256,6 +262,7 @@ final class AppModel: ObservableObject {
             // Starts the ⌘Q tap as soon as Accessibility is granted (and stops it if revoked).
             configureQuitGuard()
         }
+        if panelVisible { refreshToggleStates() }
         tickControls()
         tickHooks.forEach { $0() }
         mixer.heartbeat()
@@ -346,26 +353,26 @@ final class AppModel: ObservableObject {
     func sample(_ plan: SamplingPlan) {
         if plan.stats {
             if let ticks = SystemSampler.cpuTicks() {
-                if let last = lastCPUTicks { set(\.cpu, CPUUsage.between(last, ticks)) }
+                if let last = lastCPUTicks { live.set(\.cpu, CPUUsage.between(last, ticks)) }
                 lastCPUTicks = ticks
-                if plan.histories { cpuHistory.append(cpu.total) }
+                if plan.histories { live.cpuHistory.append(cpu.total) }
             }
-            set(\.memory, SystemSampler.memory())
-            if tickCount % 10 == 0 || disk == nil { set(\.disk, SystemSampler.disk()) }
+            live.set(\.memory, SystemSampler.memory())
+            if tickCount % 10 == 0 || disk == nil { live.set(\.disk, SystemSampler.disk()) }
             if let counters = SystemSampler.networkCounters() {
-                if let last = lastNetwork { set(\.network, NetworkRate.between(last, counters)) }
+                if let last = lastNetwork { live.set(\.network, NetworkRate.between(last, counters)) }
                 lastNetwork = counters
                 if plan.histories {
-                    networkInHistory.append(network.inPerSecond)
-                    networkOutHistory.append(network.outPerSecond)
+                    live.networkInHistory.append(network.inPerSecond)
+                    live.networkOutHistory.append(network.outPerSecond)
                 }
             }
-            set(\.battery, SystemSampler.battery())
-            if plan.histories, tickCount % 15 == 0 || localIP == nil { set(\.localIP, SystemSampler.localIPv4()) }
+            live.set(\.battery, SystemSampler.battery())
+            if plan.histories, tickCount % 15 == 0 || localIP == nil { live.set(\.localIP, SystemSampler.localIPv4()) }
         }
         if plan.gpu, let g = ProcessSampler.gpuUtilization() {
-            set(\.gpu, g)
-            if plan.histories { gpuHistory.append(g) }
+            live.set(\.gpu, g)
+            if plan.histories { live.gpuHistory.append(g) }
         }
         if plan.processes { sampleProcesses() }
         if plan.smc { sampleSMC() } else if plan.stats { evaluateAlerts() }
@@ -373,15 +380,17 @@ final class AppModel: ObservableObject {
 
     private func sampleSMC() {
         let box = smcBox
+        // Everything but the Fans page only uses the hottest CPU sensor.
+        let cpuOnly = sensorWatchers == 0
         smcQueue.async {
             let client = box.client()
-            let temps = client?.temperatures() ?? []
+            let temps = client?.temperatures(cpuOnly: cpuOnly) ?? []
             let fans = client?.fans() ?? []
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { () -> Void in
-                    self.set(\.smcAvailable, client != nil)
-                    self.set(\.temperatures, temps)
-                    self.set(\.fans, fans)
+                    self.live.set(\.smcAvailable, client != nil)
+                    self.live.set(\.temperatures, temps)
+                    self.live.set(\.fans, fans)
                     self.hotSmoother.add(self.hottestCPU)
                     self.evaluateAlerts()
                     switch self.settings.fanMode {
@@ -618,6 +627,14 @@ final class AppModel: ObservableObject {
     // MARK: Quick actions
 
     func isOn(_ action: QuickAction) -> Bool { ActionRunner.isOn(action) }
+
+    /// The switches can also be flipped outside Mantle: redraw them when that happens.
+    private func refreshToggleStates() {
+        let now = QuickAction.allCases.filter { $0.isToggle && ActionRunner.isOn($0) }
+        guard now != toggleStates else { return }
+        toggleStates = now
+        objectWillChange.send()
+    }
 
     func run(_ action: QuickAction) {
         let work = { try ActionRunner.run(action) }
@@ -896,8 +913,14 @@ final class AppModel: ObservableObject {
         guard let last = lastPage, Date().timeIntervalSince(last.at) < 15 else { return nil }
         return last.page
     }
-    @Published private(set) var gpu: Double?
-    @Published private(set) var gpuHistory = RingBuffer<Double>(capacity: 60)
+    private var sensorWatchers = 0
+
+    /// The Fans page, which lists every sensor, calls this on appear and disappear.
+    func watchSensors(_ on: Bool) {
+        sensorWatchers = max(0, sensorWatchers + (on ? 1 : -1))
+        if on { sampleSMC() }
+    }
+
     private var processWatchers = 0
     private var lastProcessSample: (date: Date, list: [ProcessSample])?
 

@@ -130,6 +130,7 @@ struct ColorsPage: View {
 /// Which apps are using the CPU, memory, GPU or battery right now, with a way to quit them.
 struct ActivityPage: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var live = AppModel.shared.live
     @Environment(\.theme) private var theme
 
     var body: some View {

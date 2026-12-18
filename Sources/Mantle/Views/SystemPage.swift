@@ -3,6 +3,7 @@ import MantleCore
 
 struct SystemPage: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var live = AppModel.shared.live
     @ObservedObject private var power = AppModel.shared.power
     @Environment(\.theme) private var theme
 
@@ -174,6 +175,7 @@ struct SystemPage: View {
 
 struct FansPage: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var live = AppModel.shared.live
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -221,5 +223,7 @@ struct FansPage: View {
                 }
             }
         }
+        .onAppear { model.watchSensors(true) }
+        .onDisappear { model.watchSensors(false) }
     }
 }

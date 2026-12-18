@@ -9,6 +9,7 @@ import MantleSystem
 /// lost while asleep.
 struct PowerPage: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var live = AppModel.shared.live
     @ObservedObject private var power = AppModel.shared.power
     @Environment(\.theme) private var theme
 
@@ -341,6 +342,7 @@ private struct SleepDrainCard: View {
 
 struct WiFiPage: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var live = AppModel.shared.live
     @ObservedObject private var wifi = AppModel.shared.wifi
     @Environment(\.theme) private var theme
 

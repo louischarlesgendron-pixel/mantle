@@ -228,6 +228,8 @@ enum DebugHooks {
             "top": top.map { ["name": $0.name, "value": model.activityRanking.label($0)] },
             "gpu": model.gpu ?? -1,
             "cpu": model.cpu.total,
+            "menuBarText": MenuBarLabelModel.shared.text,
+            "menuBarSymbol": MenuBarLabelModel.shared.symbol,
             "home": model.settings.activeHomeLayout.items.map(\.rawValue),
             "homeHighlight": model.homeHighlight?.rawValue ?? "",
             "editing": model.editingHome,

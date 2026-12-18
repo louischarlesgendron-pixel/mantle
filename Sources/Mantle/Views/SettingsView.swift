@@ -660,6 +660,7 @@ private struct AlertSettings: View {
 
 private struct FanSettings: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var live = AppModel.shared.live
 
     var body: some View {
         Form {

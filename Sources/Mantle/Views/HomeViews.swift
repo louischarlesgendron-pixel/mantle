@@ -230,20 +230,22 @@ struct ControlCenterHome: View {
         case .moreTools:
             FeaturePill(symbol: "square.grid.3x3", title: "More Tools", subtitle: f.appsSubtitle, open: { open(.tools) })
         case .system:
-            InfoModule(title: "System", symbol: "cpu", open: { open(.system) }) { systemGauges(f) }
+            InfoModule(title: "System", symbol: "cpu", open: { open(.system) }) { Live { systemGauges(f) } }
         case .fans:
             InfoModule(title: "Fans", symbol: "fan", open: { open(.fans) }) {
-                bigNumber(f.fanRPM.map { "\(Int($0))" } ?? "–", unit: "rpm")
+                Live { bigNumber(f.fanRPM.map { "\(Int($0))" } ?? "–", unit: "rpm") }
                 Text(model.settings.fanMode.name).font(theme.font(0.78)).foregroundStyle(.secondary)
             }
         case .network:
             InfoModule(title: "Network", symbol: "network", open: { open(.system) }) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Label(Format.rate(model.network.inPerSecond), systemImage: "arrow.down")
-                    Label(Format.rate(model.network.outPerSecond), systemImage: "arrow.up")
-                        .foregroundStyle(.secondary)
+                Live {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(Format.rate(model.network.inPerSecond), systemImage: "arrow.down")
+                        Label(Format.rate(model.network.outPerSecond), systemImage: "arrow.up")
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(theme.font(0.85, weight: .medium)).monospacedDigit().lineLimit(1)
                 }
-                .font(theme.font(0.85, weight: .medium)).monospacedDigit().lineLimit(1)
             }
         case .nowPlaying: NowPlayingCard(controller: model.nowPlaying)
         case .sound: SoundRow()
@@ -374,11 +376,13 @@ struct IslandHome: View {
     private var overview: some View {
         let f = HomeFacts(model: model)
         return VStack(spacing: 8) {
-            HStack(spacing: 6) {
-                stat("CPU", Format.percent(model.cpu.total))
-                stat("Memory", model.memory.map { Format.percent($0.usedFraction) } ?? "–")
-                stat("Temp", f.temperature.map(Format.celsius) ?? "–")
-                if let b = model.battery { stat(b.isCharging ? "Charging" : "Battery", "\(b.percent)%") }
+            Live {
+                HStack(spacing: 6) {
+                    stat("CPU", Format.percent(model.cpu.total))
+                    stat("Memory", model.memory.map { Format.percent($0.usedFraction) } ?? "–")
+                    stat("Temp", f.temperature.map(Format.celsius) ?? "–")
+                    if let b = model.battery { stat(b.isCharging ? "Charging" : "Battery", "\(b.percent)%") }
+                }
             }
             if f.on(.keepAwake) {
                 FeaturePill(symbol: model.keepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer",
@@ -440,15 +444,19 @@ struct ClassicHome: View {
         VStack(alignment: .leading, spacing: 14) {
             if f.on(.system) {
                 group("Status") {
-                    row("cpu", .blue, "Processor", Format.percent(model.cpu.total)) { open(.system) }
-                    if let m = model.memory {
-                        row("memorychip", .green, "Memory", "\(Format.memory(m.used)) of \(Format.memory(m.total))") { open(.system) }
-                    }
-                    if let b = model.battery {
-                        row(b.isCharging ? "battery.100.bolt" : "battery.75", .green, "Battery", "\(b.percent)%") { open(.system) }
-                    }
-                    if f.on(.fans) {
-                        row("thermometer.medium", .orange, "Temperature", f.temperature.map(Format.celsius) ?? "–") { open(.fans) }
+                    Live {
+                        VStack(spacing: 0) {
+                            row("cpu", .blue, "Processor", Format.percent(model.cpu.total)) { open(.system) }
+                            if let m = model.memory {
+                                row("memorychip", .green, "Memory", "\(Format.memory(m.used)) of \(Format.memory(m.total))") { open(.system) }
+                            }
+                            if let b = model.battery {
+                                row(b.isCharging ? "battery.100.bolt" : "battery.75", .green, "Battery", "\(b.percent)%") { open(.system) }
+                            }
+                            if f.on(.fans) {
+                                row("thermometer.medium", .orange, "Temperature", f.temperature.map(Format.celsius) ?? "–") { open(.fans) }
+                            }
+                        }
                     }
                     row("bolt.fill", .yellow, "Power", power.thermal.isThrottling ? "Hot, slowed down" : "Details") { open(.power) }
                     row("wifi", .blue, "Wi-Fi", "Signal") { open(.wifi) }
@@ -459,7 +467,7 @@ struct ClassicHome: View {
                 if f.on(.windows) { row("rectangle.split.2x1", .indigo, "Windows", f.windowsSubtitle) { open(.windows) } }
                 if f.on(.scratchpad) { row("note.text", .yellow, "Notes", f.noteSubtitle) { open(.notes) } }
                 if f.on(.fans) {
-                    row("fan", .teal, "Fans", f.fanRPM.map { "\(Int($0)) rpm" } ?? "–") { open(.fans) }
+                    Live { row("fan", .teal, "Fans", f.fanRPM.map { "\(Int($0)) rpm" } ?? "–") { open(.fans) } }
                 }
                 row("square.grid.3x3", .gray, "More Tools", f.appsSubtitle) { open(.tools) }
             }
@@ -764,18 +772,22 @@ struct GlassListHome: View {
             }
             .buttonStyle(.plain)
             .help("System details")
-            meterButton("CPU", Format.percent(model.cpu.total), model.cpu.total, .cpu)
-            if let m = model.memory {
-                meterButton("Memory", Format.memory(m.used), m.usedFraction, .memory)
-            }
-            if let g = model.gpu {
-                meterButton("GPU", Format.percent(g), g, .gpu)
-            }
-            if let t = f.temperature {
-                Button { open(.fans) } label: {
-                    meter("CPU temp", Format.celsius(t) + "C", t / 100, tint: t >= 85 ? .red : nil).contentShape(Rectangle())
+            Live {
+                VStack(alignment: .leading, spacing: 6) {
+                    meterButton("CPU", Format.percent(model.cpu.total), model.cpu.total, .cpu)
+                    if let m = model.memory {
+                        meterButton("Memory", Format.memory(m.used), m.usedFraction, .memory)
+                    }
+                    if let g = model.gpu {
+                        meterButton("GPU", Format.percent(g), g, .gpu)
+                    }
+                    if let t = f.temperature {
+                        Button { open(.fans) } label: {
+                            meter("CPU temp", Format.celsius(t) + "C", t / 100, tint: t >= 85 ? .red : nil).contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressStyle()).help("Temperatures and fans")
+                    }
                 }
-                .buttonStyle(PressStyle()).help("Temperatures and fans")
             }
             // Only when it matters: macOS is warm or slowing the Mac down.
             if power.thermal != .nominal {
@@ -819,7 +831,6 @@ struct GlassListHome: View {
             }
         }
         .frame(height: 5)
-        .animation(.smooth(duration: 0.5), value: fraction)
     }
 
     /// The three snaps people use most, plus the full set one tap away.
@@ -869,8 +880,7 @@ struct GlassListHome: View {
     }
 
     private func fanCard(_ f: HomeFacts) -> some View {
-        let fan = model.fans.max { $0.currentRPM < $1.currentRPM }
-        return VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Button { open(.fans) } label: {
                     Text("Fan").font(theme.font(1.0, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
@@ -900,11 +910,14 @@ struct GlassListHome: View {
                 .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).fixedSize()
                 .help(model.fanHelperVersion == nil ? "Changing fan speed needs the fan helper" : "Fan mode")
             }
-            HStack(spacing: 10) {
-                Image(systemName: "fan").font(.system(size: 13)).foregroundStyle(.secondary)
-                bar(fan?.fraction ?? 0, tint: accent)
-                Text(fan.flatMap { $0.currentRPM.isFinite ? "\(Int($0.currentRPM)) rpm" : nil } ?? "–").font(theme.font(0.85))
-                    .foregroundStyle(.secondary).monospacedDigit()
+            Live {
+                let fan = model.fans.max { $0.currentRPM < $1.currentRPM }
+                HStack(spacing: 10) {
+                    Image(systemName: "fan").font(.system(size: 13)).foregroundStyle(.secondary)
+                    bar(fan?.fraction ?? 0, tint: accent)
+                    Text(fan.flatMap { $0.currentRPM.isFinite ? "\(Int($0.currentRPM)) rpm" : nil } ?? "–").font(theme.font(0.85))
+                        .foregroundStyle(.secondary).monospacedDigit()
+                }
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
@@ -916,8 +929,10 @@ struct GlassListHome: View {
     /// Battery on the left; the panel's own controls bottom right, out of the way.
     private var footer: some View {
         HStack(spacing: 16) {
-            if let b = model.battery {
-                Text(batteryText(b)).font(theme.font(0.88)).foregroundStyle(.secondary).monospacedDigit()
+            Live {
+                if let b = model.battery {
+                    Text(batteryText(b)).font(theme.font(0.88)).foregroundStyle(.secondary).monospacedDigit()
+                }
             }
             UpdatePill()
             Spacer()

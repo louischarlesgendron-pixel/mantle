@@ -297,6 +297,13 @@ final class SMCIntegrationTests: XCTestCase {
         for t in smc.temperatures() {
             XCTAssertTrue(TemperatureSensors.isPlausible(t.celsius), "\(t.key) = \(t.celsius)")
         }
+        // The quick read covers the same CPU sensors, and nothing else once there are some.
+        let quick = smc.temperatures(cpuOnly: true)
+        let all = smc.temperatures()
+        XCTAssertEqual(quick.isEmpty, all.isEmpty)
+        if all.contains(where: { $0.group == .cpu }) {
+            XCTAssertTrue(quick.allSatisfy { $0.group == .cpu })
+        }
         for f in smc.fans() {
             XCTAssertGreaterThanOrEqual(f.maxRPM, f.minRPM)
             XCTAssertGreaterThanOrEqual(f.currentRPM, 0)
