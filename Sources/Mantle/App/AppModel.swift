@@ -51,6 +51,11 @@ final class AppModel: ObservableObject {
     @Published private(set) var fanHelperBusy = false
     @Published private(set) var fanHelperInstallError: String?
     @Published private(set) var fanError: String?
+    /// Who has the fans right now and why, for the line under the mood picker. Lives in
+    /// `live` because it changes with every ramp step: read it inside `Live { }`.
+    var fanReason: FanGovernor.Reason { live.fanReason }
+    /// Whether this Mac has fans. Fan controls hide on Macs known to have none.
+    @Published private(set) var fanHardware: FanHardware = .unknown
 
     // Updates (logic in AppModel+Updates.swift; stored properties can't live in an extension).
     @Published var updateState: UpdateState = .idle
@@ -114,8 +119,17 @@ final class AppModel: ObservableObject {
     private var lastCopyDate: Date?
     private var lastExternalPID: pid_t?
     private var lastFanTargets: [Int: Double]?
-    /// Smoothed hottest-CPU reading that fan curves follow, so a one-sample spike doesn't rev the fans.
-    private var hotSmoother = TemperatureSmoother()
+    /// Smoothing, ramps and the safety boost for every fan mode (MantleCore, unit-tested).
+    private var fanGovernor = FanGovernor()
+    /// Debug hook only: pretend the Mac has this fan hardware.
+    private var fanHardwareOverride: FanHardware?
+    func debugFanHardware(_ h: FanHardware?) {
+        fanHardwareOverride = h
+        fanHardware = h ?? .unknown
+        sampleSMC()
+    }
+    /// When targets were last sent to the helper (drift checks wait a little after that).
+    private var lastFanApply = Date.distantPast
     /// Handing the fans back to macOS failed: keep retrying on later samples, since a fan
     /// may still be forced at its old speed.
     private var fanReleasePending = false
@@ -246,6 +260,11 @@ final class AppModel: ObservableObject {
     private func tick() {
         tickCount += 1
         if keepAwake.tick() { showToast("Keep Awake ended") }
+        if FanModeDuration.hasExpired(mode: settings.fanMode, until: settings.fanModeUntil, now: Date()) {
+            settings.fanModeUntil = nil
+            settings.fanMode = .automatic
+            showToast("Fans are back to macOS", detail: "Your fan mood's time ran out.", symbol: "fan")
+        }
         // Assigning a @Published value redraws every view that reads the model, even when
         // the value is the same, so only assign real changes.
         set(\.keepAwakeActive, keepAwake.isActive)
@@ -313,9 +332,9 @@ final class AppModel: ObservableObject {
         n.readouts = Set(settings.menuBarReadouts)
         n.alertsOn = enabled.contains(.alerts) && settings.alertRules.contains { $0.enabled }
         n.alertsWatchTemperature = n.alertsOn && settings.alertRules.contains { $0.metric == .temperature && $0.enabled }
-        if case .curve = settings.fanMode { n.fanCurve = true }
-        // Keep reading the fans until a saved fixed speed is actually in force.
-        if settings.fanMode.holdsSteadySpeed, lastFanTargets == nil, fanHelperVersion != nil { n.fanCurve = true }
+        // Moods follow the temperature; forced speeds keep being checked for the safety boost
+        // and for drift (fans released behind Mantle's back). Nothing on Macs without fans.
+        if fanHardware != .none, n.fansFeature, !settings.fanMode.leavesFansToMacOS { n.fanCurve = true }
         if fanReleasePending { n.fanCurve = true }
         n.watchingProcesses = processWatchers > 0 && pagesVisible
         return n
@@ -393,20 +412,23 @@ final class AppModel: ObservableObject {
             let client = box.client()
             let temps = client?.temperatures(cpuOnly: cpuOnly) ?? []
             let fans = client?.fans() ?? []
+            let read = FanHardware(fanCount: client?.fanCount)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { () -> Void in
                     self.live.set(\.smcAvailable, client != nil)
                     self.live.set(\.temperatures, temps)
                     self.live.set(\.fans, fans)
-                    self.hotSmoother.add(self.hottestCPU)
+                    let hardware = self.fanHardwareOverride ?? read
+                    if hardware != .unknown, hardware != self.fanHardware { self.fanHardware = hardware }
                     self.evaluateAlerts()
-                    switch self.settings.fanMode {
-                    case .curve: self.applyFanMode()
-                    // A fixed speed that isn't in force yet (launch, a failed try, fans read late).
-                    default:
-                        if self.fanReleasePending || (self.settings.fanMode.holdsSteadySpeed && self.lastFanTargets == nil) {
-                            self.applyFanMode(force: true)
-                        }
+                    if self.fanReleasePending {
+                        self.applyFanMode(force: true)
+                    } else if !self.settings.fanMode.leavesFansToMacOS {
+                        // The SMC says a fan Mantle holds is back on automatic (the helper's
+                        // watchdog let go during sleep, or another app changed it): send again.
+                        let drifted = FanDrift.needsReapply(expected: self.lastFanTargets, fans: fans)
+                            && Date().timeIntervalSince(self.lastFanApply) > 6
+                        self.applyFanMode(force: drifted || (self.settings.fanMode.holdsSteadySpeed && self.lastFanTargets == nil))
                     }
                 }
             }
@@ -747,12 +769,18 @@ final class AppModel: ObservableObject {
 
     /// `force` skips the "nothing changed much" shortcut, for when the mode itself changed.
     private func applyFanMode(force: Bool = false) {
-        guard settings.enabledFeatures.contains(.fans) else {
+        guard settings.enabledFeatures.contains(.fans), fanHardware != .none else {
             if lastFanTargets != nil { fanClient.apply(targets: nil) { _ in } ; lastFanTargets = nil }
+            live.set(\.fanReason, .macOS)
             return
         }
-        let targets = FanPlanner.targets(mode: settings.fanMode, fans: fans,
-                                         hottestCelsius: hotSmoother.value ?? hottestCPU)
+        let onBattery = settings.fanMode.followsTemperature && settings.fanPauseOnBattery
+            ? SystemSampler.isOnBattery() : false
+        let plan = fanGovernor.plan(.init(mode: settings.fanMode, fans: fans, celsius: hottestCPU,
+                                          thermal: power.thermal, onBattery: onBattery,
+                                          pauseOnBattery: settings.fanPauseOnBattery, now: Date()))
+        live.set(\.fanReason, plan.reason)
+        let targets = plan.targets
         // Fans not read yet: nothing to aim at. Try again on the next sample.
         if let targets, targets.isEmpty { return }
         // Skip tiny changes so the helper isn't hammered every two seconds.
@@ -767,6 +795,7 @@ final class AppModel: ObservableObject {
             return
         }
         lastFanTargets = targets
+        lastFanApply = Date()
         // Fans this mode doesn't force go back to macOS one by one (manual mode, per fan).
         let leftToMacOS = targets.map { t in fans.map(\.index).filter { t[$0] == nil } } ?? []
         fanClient.apply(targets: targets, automatic: leftToMacOS) { [weak self] error in

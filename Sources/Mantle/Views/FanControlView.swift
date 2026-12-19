@@ -1,47 +1,100 @@
 import SwiftUI
 import MantleCore
 
-/// Fan control used by both the Fans page in the panel and Settings > Fans:
-/// profiles, the RPM/% display switch, and per-fan automatic or manual speed.
+/// Fan control used by both the Fans page in the panel and Settings > Fans: moods (pick
+/// what you're doing), Automatic, Full blast and Manual, how long the choice lasts, and a
+/// line saying who has the fans right now.
 struct FanProfilePicker: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
 
-    private let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8),
-                           GridItem(.flexible(), spacing: 8)]
-
     var body: some View {
         let current = model.settings.fanMode.profile
+        let choices = FanMode.Profile.picker + (current == .custom ? [.custom] : [])
         VStack(alignment: .leading, spacing: 10) {
-            LazyVGrid(columns: columns, spacing: 8) {
-                ForEach(FanMode.Profile.allCases) { profile in
-                    Button { choose(profile) } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: profile.symbol).font(.system(size: 15, weight: .medium))
-                            Text(profile.title).font(theme.font(0.8, weight: .semibold)).lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, 9)
-                        .foregroundStyle(profile == current ? Color.white : Color.primary)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(profile == current ? theme.accentColor : Color.primary.opacity(0.07)))
-                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .help(profile.detail)
-                    .accessibilityAddTraits(profile == current ? .isSelected : [])
+            VStack(spacing: 4) {
+                ForEach(choices) { profile in
+                    row(profile, selected: profile == current)
                 }
             }
-            Text(current.detail).font(theme.font(0.82)).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if case .curve(let curve) = model.settings.fanMode {
-                Live { FanCurvePreview(curve: curve, celsius: model.hottestCPU) }
+            Live {
+                Label(model.fanReason.summary, systemImage: reasonSymbol(model.fanReason))
+                    .font(theme.font(0.8)).foregroundStyle(reasonTint(model.fanReason))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let tuning = FanGovernor.tuning(for: model.settings.fanMode) {
+                Live { FanCurvePreview(curve: tuning.curve, celsius: model.hottestCPU) }
                     .frame(height: 86)
+            }
+            if current != .automatic {
+                HStack {
+                    Text("Keep it").font(theme.font(0.82)).foregroundStyle(.secondary)
+                    Spacer()
+                    Menu {
+                        ForEach(FanModeDuration.allCases) { d in
+                            Button { model.setFanDuration(d) } label: {
+                                if d == model.settings.fanModeDuration { Label(d.title, systemImage: "checkmark") }
+                                else { Text(d.title) }
+                            }
+                        }
+                    } label: {
+                        Text(durationLabel).font(theme.font(0.82, weight: .semibold))
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).fixedSize()
+                }
             }
             FanHelperNotice()
         }
     }
 
-    private func choose(_ profile: FanMode.Profile) { model.setFanProfile(profile) }
+    private var durationLabel: String {
+        if let until = model.settings.fanModeUntil {
+            return "until \(until.formatted(date: .omitted, time: .shortened))"
+        }
+        return model.settings.fanModeDuration.title
+    }
+
+    private func row(_ profile: FanMode.Profile, selected: Bool) -> some View {
+        Button { model.setFanProfile(profile) } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: profile.symbol).font(.system(size: 14, weight: .medium))
+                    .frame(width: 20).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(profile.title).font(theme.font(0.9, weight: .semibold)).lineLimit(1)
+                    if selected {
+                        Text(profile.detail).font(theme.font(0.76))
+                            .foregroundStyle(Color.white.opacity(0.85))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+                if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).padding(.top, 2) }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .foregroundStyle(selected ? Color.white : Color.primary)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(selected ? theme.accentColor : Color.primary.opacity(0.06)))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(profile.detail)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func reasonSymbol(_ r: FanGovernor.Reason) -> String {
+        switch r {
+        case .safetyBoost: return "exclamationmark.triangle.fill"
+        case .batteryPause: return "battery.75"
+        case .following, .steady: return "fan"
+        case .noTemperature: return "thermometer.medium"
+        default: return "apple.logo"
+        }
+    }
+
+    private func reasonTint(_ r: FanGovernor.Reason) -> Color {
+        if case .safetyBoost = r { return .orange }
+        return .secondary
+    }
 }
 
 /// Says why fan changes might not take effect.
@@ -307,19 +360,30 @@ struct FanCurvePreview: View {
 }
 
 extension AppModel {
-    /// Switches to a named fan profile.
+    /// Switches to a mood or another fan choice, and starts its timer if one is set.
     func setFanProfile(_ profile: FanMode.Profile) {
+        var s = settings
         switch profile {
-        case .automatic: settings.fanMode = .automatic
-        case .quiet: settings.fanMode = .curve(.quiet)
-        case .balanced: settings.fanMode = .curve(.balanced)
-        case .cool: settings.fanMode = .curve(.cool)
-        case .max: settings.fanMode = .fullSpeed
+        case .automatic: s.fanMode = .automatic
+        case .everyday, .videos, .aiWork, .heavyLoad:
+            if let mood = profile.mood { s.fanMode = .mood(mood) }
+        case .max: s.fanMode = .fullSpeed
+        case .custom: return
         case .manual:
-            guard settings.fanMode.profile != .manual else { return }
+            guard s.fanMode.profile != .manual else { return }
             // Bring back the last manual settings. With none, every fan starts on automatic,
             // so picking Manual alone never changes a fan's speed.
-            settings.fanMode = .manual(settings.lastManualFans)
+            s.fanMode = .manual(s.lastManualFans)
         }
+        s.fanModeUntil = s.fanMode == .automatic ? nil : s.fanModeDuration.endDate(from: Date())
+        settings = s
+    }
+
+    /// How long the current choice lasts; restarts the clock from now.
+    func setFanDuration(_ d: FanModeDuration) {
+        var s = settings
+        s.fanModeDuration = d
+        s.fanModeUntil = s.fanMode == .automatic ? nil : d.endDate(from: Date())
+        settings = s
     }
 }

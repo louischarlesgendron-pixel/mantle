@@ -192,6 +192,12 @@ enum DebugHooks {
         case "sleep-load": model.power.loadSleep(force: true)
         case "lowpower": model.power.setLowPower(parts.dropFirst().first == "on")
         case "wifi-watch": model.wifi.watch(parts.dropFirst().first == "on")
+        // fans-hardware:none pretends this Mac has no fans (to check the fanless screens);
+        // fans-hardware:real goes back to what the SMC says.
+        case "fans-hardware": model.debugFanHardware(parts.dropFirst().first == "none" ? FanHardware.none : nil)
+        // fan-mood:<everyday|videos|aiWork|heavyLoad|automatic|max>
+        case "fan-mood":
+            if let p = parts.dropFirst().first.flatMap(FanMode.Profile.init(rawValue:)) { model.setFanProfile(p) }
         // clean:start | clean:stop | clean:key:<code>:<down|up>
         case "clean":
             switch parts.dropFirst().first ?? "" {
@@ -231,6 +237,11 @@ enum DebugHooks {
             "menuBarText": MenuBarLabelModel.shared.text,
             "menuBarSymbol": MenuBarLabelModel.shared.symbol,
             "home": model.settings.activeHomeLayout.items.map(\.rawValue),
+            "fanMode": model.settings.fanMode.name,
+            "fanReason": model.fanReason.summary,
+            "fanHardware": String(describing: model.fanHardware),
+            "fans": model.fans.map { ["rpm": $0.currentRPM, "manual": $0.isManual, "target": $0.targetRPM ?? -1] },
+            "hottestCPU": model.hottestCPU ?? -1,
             "homeHighlight": model.homeHighlight?.rawValue ?? "",
             "editing": model.editingHome,
             "fileDragOpen": NotchController.shared.fileDragOpen,

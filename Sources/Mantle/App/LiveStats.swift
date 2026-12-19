@@ -21,6 +21,7 @@ final class LiveStats: ObservableObject {
     @Published var temperatures: [TemperatureReading] = []
     @Published var fans: [FanInfo] = []
     @Published var smcAvailable = true
+    @Published var fanReason: FanGovernor.Reason = .macOS
     @Published var gpu: Double?
     @Published var gpuHistory = RingBuffer<Double>(capacity: 60)
 

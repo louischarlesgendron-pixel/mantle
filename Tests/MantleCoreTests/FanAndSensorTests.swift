@@ -194,7 +194,8 @@ final class FanModeTests: XCTestCase {
 
     func testProfilesAndNames() {
         XCTAssertEqual(FanMode.automatic.profile, .automatic)
-        XCTAssertEqual(FanMode.curve(.cool).profile, .cool)
+        XCTAssertEqual(FanMode.curve(.cool).profile, .custom)
+        XCTAssertEqual(FanMode.mood(.aiWork).profile, .aiWork)
         XCTAssertEqual(FanMode.fullSpeed.profile, .max)
         XCTAssertEqual(FanMode.fixed(percent: 40).profile, .manual)
         XCTAssertEqual(FanMode.manual([0: .rpm(3000)]).name, "Manual")

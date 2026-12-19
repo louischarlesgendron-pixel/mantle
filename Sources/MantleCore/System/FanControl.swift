@@ -44,62 +44,91 @@ public enum FanMode: Codable, Hashable, Sendable {
     case automatic
     /// A fixed percentage of each fan's range.
     case fixed(percent: Double)
-    /// Percentage follows a temperature curve.
+    /// Percentage follows a temperature curve (custom curves, and saves from before moods).
     case curve(FanCurve)
     /// Each fan set on its own: left to macOS, or held at a speed (in % or rpm).
     case manual([Int: FanTarget])
+    /// A mood: a tuned curve plus how fast the fans may change, picked by what you're doing.
+    case mood(FanMood)
 
     /// Every fan as fast as it goes.
     public static let fullSpeed = FanMode.fixed(percent: 100)
 
-    /// The named profiles offered on screen, in order.
+    /// The choices offered on screen.
     public enum Profile: String, CaseIterable, Identifiable, Sendable {
-        case automatic, quiet, balanced, cool, max, manual
+        case automatic, everyday, videos, aiWork, heavyLoad, max, manual, custom
         public var id: String { rawValue }
-        public var title: String {
+
+        /// What the picker shows, in order. Custom only appears while it's in use.
+        public static let picker: [Profile] = [.automatic, .everyday, .videos, .aiWork, .heavyLoad, .max, .manual]
+
+        public var mood: FanMood? {
             switch self {
-            case .automatic: return "Automatic"
-            case .quiet: return "Quiet"
-            case .balanced: return "Balanced"
-            case .cool: return "Cool"
-            case .max: return "Max"
+            case .everyday: return .everyday
+            case .videos: return .videos
+            case .aiWork: return .aiWork
+            case .heavyLoad: return .heavyLoad
+            default: return nil
+            }
+        }
+
+        public var title: String {
+            if let mood { return mood.title }
+            switch self {
+            case .automatic: return "Let macOS decide"
+            case .max: return "Full blast"
             case .manual: return "Manual"
+            default: return "Custom curve"
             }
         }
         public var symbol: String {
+            if let mood { return mood.symbol }
             switch self {
             case .automatic: return "apple.logo"
-            case .quiet: return "leaf"
-            case .balanced: return "dial.medium"
-            case .cool: return "snowflake"
             case .max: return "wind"
             case .manual: return "slider.horizontal.3"
+            default: return "chart.xyaxis.line"
             }
         }
         public var detail: String {
+            if let mood { return mood.detail }
             switch self {
-            case .automatic: return "macOS controls the fans, as Apple ships it."
-            case .quiet: return "Fans stay off until the chip is warm, then rise gently."
-            case .balanced: return "Starts cooling a little earlier than macOS."
-            case .cool: return "Keeps the chip cooler. Louder under load, quiet at idle."
-            case .max: return "Every fan at full speed."
+            case .automatic: return "Apple's own fan control, exactly as it ships. Mantle doesn't touch the fans."
+            case .max: return "Every fan at full speed. Loud. Use it for a quick cool-down."
             case .manual: return "Set each fan yourself, in rpm or %."
+            default: return "A curve from imported settings."
             }
         }
     }
 
-    /// Which profile this mode shows as. A fixed speed other than 100% counts as manual.
+    /// Which choice this mode shows as. A fixed speed other than 100% counts as manual.
     public var profile: Profile {
         switch self {
         case .automatic: return .automatic
         case .fixed(let p): return p >= 100 ? .max : .manual
         case .manual: return .manual
-        case .curve(let c):
-            switch c {
-            case .quiet: return .quiet
-            case .cool: return .cool
-            default: return .balanced
-            }
+        case .mood(let m): return m.profile
+        case .curve: return .custom
+        }
+    }
+
+    /// Saves from before moods used three preset curves; they become the matching mood.
+    /// Custom curves stay as they are.
+    public var migrated: FanMode {
+        guard case .curve(let c) = self else { return self }
+        switch c {
+        case .quiet: return .mood(.videos)
+        case .balanced: return .mood(.everyday)
+        case .cool: return .mood(.heavyLoad)
+        default: return self
+        }
+    }
+
+    /// Follows the temperature (a curve or a mood), so it needs fresh readings in the background.
+    public var followsTemperature: Bool {
+        switch self {
+        case .curve, .mood: return true
+        default: return false
         }
     }
 
@@ -109,7 +138,7 @@ public enum FanMode: Codable, Hashable, Sendable {
         switch self {
         case .fixed: return true
         case .manual(let t): return t.values.contains { $0 != .automatic }
-        case .automatic, .curve: return false
+        case .automatic, .curve, .mood: return false
         }
     }
 
@@ -117,9 +146,10 @@ public enum FanMode: Codable, Hashable, Sendable {
     public var name: String {
         switch self {
         case .automatic: return "Automatic"
-        case .fixed(let p): return p >= 100 ? "Max" : "Fixed \(Int(p))%"
+        case .fixed(let p): return p >= 100 ? "Full blast" : "Fixed \(Int(p))%"
         case .curve(let c): return c.name
         case .manual(let t): return t.values.allSatisfy { $0 == .automatic } ? "Automatic" : "Manual"
+        case .mood(let m): return m.shortName
         }
     }
 
@@ -285,6 +315,8 @@ public enum FanPlanner {
             // macOS had switched off, so the bottom of the curve means automatic.
             if percent <= 0 { return nil }
             return Dictionary(uniqueKeysWithValues: fans.map { ($0.index, $0.rpm(forPercent: percent)) })
+        case .mood(let mood):
+            return targets(mode: .curve(mood.tuning.curve), fans: fans, hottestCelsius: hottestCelsius)
         case .manual(let perFan):
             // Fans left out (or set to automatic) stay with macOS.
             var out: [Int: Double] = [:]

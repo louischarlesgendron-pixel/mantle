@@ -232,9 +232,16 @@ struct ControlCenterHome: View {
         case .system:
             InfoModule(title: "System", symbol: "cpu", open: { open(.system) }) { Live { systemGauges(f) } }
         case .fans:
-            InfoModule(title: "Fans", symbol: "fan", open: { open(.fans) }) {
-                Live { bigNumber(f.fanRPM.map { "\(Int($0))" } ?? "–", unit: "rpm") }
-                Text(model.settings.fanMode.name).font(theme.font(0.78)).foregroundStyle(.secondary)
+            if model.fanHardware == .none {
+                InfoModule(title: "Temperature", symbol: "thermometer.medium", open: { open(.fans) }) {
+                    Live { bigNumber(f.temperature.map { "\(Int($0.rounded()))" } ?? "–", unit: "°C") }
+                    Text("No fans").font(theme.font(0.78)).foregroundStyle(.secondary)
+                }
+            } else {
+                InfoModule(title: "Fans", symbol: "fan", open: { open(.fans) }) {
+                    Live { bigNumber(f.fanRPM.map { "\(Int($0))" } ?? "–", unit: "rpm") }
+                    Text(model.settings.fanMode.name).font(theme.font(0.78)).foregroundStyle(.secondary)
+                }
             }
         case .network:
             InfoModule(title: "Network", symbol: "network", open: { open(.system) }) {
@@ -466,7 +473,7 @@ struct ClassicHome: View {
                 if f.on(.clipboard) { row("doc.on.clipboard", .purple, "Clipboard", f.lastClip) { open(.clipboard) } }
                 if f.on(.windows) { row("rectangle.split.2x1", .indigo, "Windows", f.windowsSubtitle) { open(.windows) } }
                 if f.on(.scratchpad) { row("note.text", .yellow, "Notes", f.noteSubtitle) { open(.notes) } }
-                if f.on(.fans) {
+                if f.on(.fans) && model.fanHardware != .none {
                     Live { row("fan", .teal, "Fans", f.fanRPM.map { "\(Int($0)) rpm" } ?? "–") { open(.fans) } }
                 }
                 row("square.grid.3x3", .gray, "More Tools", f.appsSubtitle) { open(.tools) }
@@ -879,7 +886,31 @@ struct GlassListHome: View {
         .help(t.title)
     }
 
+    @ViewBuilder
     private func fanCard(_ f: HomeFacts) -> some View {
+        if model.fanHardware == .none {
+            // No fans on this Mac: the card shows how warm the chip is instead.
+            Button { open(.fans) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "thermometer.medium").font(.system(size: 15)).foregroundStyle(.secondary)
+                    Text("Temperature").font(theme.font(1.0, weight: .semibold))
+                    Spacer()
+                    Live {
+                        Text(f.temperature.map(Format.celsius) ?? "–").font(theme.font(0.9))
+                            .foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .glassTile(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        } else {
+            fanControlCard(f)
+        }
+    }
+
+    private func fanControlCard(_ f: HomeFacts) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Button { open(.fans) } label: {
@@ -889,7 +920,7 @@ struct GlassListHome: View {
                 .buttonStyle(.plain)
                 Menu {
                     let current = model.settings.fanMode.profile
-                    ForEach([FanMode.Profile.automatic, .quiet, .balanced, .cool, .max]) { p in
+                    ForEach(FanMode.Profile.picker.filter { $0 != .manual }) { p in
                         Button { model.setFanProfile(p) } label: {
                             if p == current { Label(p.title, systemImage: "checkmark") } else { Text(p.title) }
                         }

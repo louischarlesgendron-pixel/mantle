@@ -682,29 +682,43 @@ private struct FanSettings: View {
 
     var body: some View {
         Form {
-            Section {
-                FanProfilePicker()
-                    .padding(.vertical, 4)
-                LabeledContent("Show speeds in") { FanUnitToggle() }
-                ForEach(model.fans) { fan in
-                    FanRow(fan: fan).padding(.vertical, 2)
+            if model.fanHardware == .none {
+                Section("Fans") {
+                    Text(FanCopy.noFans).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                if model.fans.isEmpty {
-                    Text(model.smcAvailable ? "Reading fans…" : "This Mac's fans can't be read.")
-                        .foregroundStyle(.secondary)
+            } else {
+                Section {
+                    FanProfilePicker()
+                        .padding(.vertical, 4)
+                    LabeledContent("Show speeds in") { FanUnitToggle() }
+                    ForEach(model.fans) { fan in
+                        FanRow(fan: fan).padding(.vertical, 2)
+                    }
+                    if model.fans.isEmpty {
+                        Text(model.smcAvailable ? "Reading fans…" : "This Mac's fans can't be read.")
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("Fan Control")
+                } footer: {
+                    Text("The same controls are on the Fans page in the panel. Changes apply right away.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-            } header: {
-                Text("Fan Control")
-            } footer: {
-                Text("The same controls are on the Fans page in the panel. Changes apply right away.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Section("Battery") {
+                    Toggle("Let macOS run the fans on battery", isOn: $model.settings.fanPauseOnBattery)
+                    Text("Moods hand the fans back to macOS while unplugged, so they never cost battery. Manual and Full blast still apply.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
-            Section("Fan Helper") {
+            Section(model.fanHardware == .none ? "Helper" : "Fan Helper") {
                 FanHelperCard()
             }
-            Section("Safety") {
-                Text("Fan control on M5 and newer chips is untested. If fans ever behave oddly, choose Automatic or run `sudo ./scripts/uninstall-fan-helper.sh`.")
-                    .font(.callout).foregroundStyle(.secondary)
+            if model.fanHardware != .none {
+                Section("Safety") {
+                    Text(FanCopy.safety).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .formStyle(.grouped)
