@@ -66,7 +66,7 @@ final class HomeLayoutTests: XCTestCase {
         let l = try JSONDecoder().decode(HomeLayout.self, from: Data(#"{"items":["lock","gone","lock","timer"]}"#.utf8))
         // An old save (no "known") gets the widgets added since, and keeps its own order.
         XCTAssertEqual(l.items, [.lock, .timer, .screenshot, .copyText, .scanQR, .snippets, .shelf, .speedTest, .ejectDisks, .ports, .cleanup,
-                                 .power, .lowPower, .wifi, .cleanKeyboard, .mixer])
+                                 .power, .lowPower, .wifi, .cleanKeyboard, .mixer, .fanMoods])
         let removedByUser = try JSONDecoder().decode(HomeLayout.self, from: JSONEncoder().encode(HomeLayout(items: [.lock])))
         XCTAssertEqual(removedByUser.items, [.lock], "a widget you removed stays removed")
         XCTAssertEqual(AppSettings.decode(Data("{}".utf8)).homeLayout, .standard)
@@ -131,8 +131,8 @@ final class HomeLayoutTests: XCTestCase {
         XCTAssertEqual(l, .controlCenterStandard)
         l.add(.screenshot) // a button joins the other buttons
         XCTAssertEqual(l.items[l.items.firstIndex(of: .screenshot)! - 1], .cleanLink)
-        l.add(.sound) // nothing that size yet: goes at the end
-        XCTAssertEqual(l.items.last, .sound)
+        l.add(.sound) // joins the other wide row (Fan Moods)
+        XCTAssertEqual(l.items[l.items.firstIndex(of: .sound)! - 1], .fanMoods)
     }
 
     func testGlassListNeverShowsControlCenterOnlyWidgets() {
