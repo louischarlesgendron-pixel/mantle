@@ -97,6 +97,13 @@ struct HomeFacts {
 
     func on(_ f: FeatureID) -> Bool { model.settings.enabledFeatures.contains(f) }
 
+    /// Whether a home widget shows: its feature is on, and fan moods only on Macs with fans.
+    func shows(_ w: HomeWidget) -> Bool {
+        guard w.feature.map(on) ?? true else { return false }
+        if w == .fanMoods && model.fanHardware == .none { return false }
+        return true
+    }
+
     var keepAwakeSubtitle: String {
         guard model.keepAwakeActive else { return "Off" }
         if let left = model.keepAwakeRemaining { return "On · \(Format.countdown(seconds: left)) left" }
@@ -146,7 +153,7 @@ struct ControlCenterHome: View {
 
     var body: some View {
         let f = HomeFacts(model: model)
-        let shown = model.settings.controlCenterLayout.items.filter { w in w.feature.map(f.on) ?? true }
+        let shown = model.settings.controlCenterLayout.items.filter { w in f.shows(w) }
         let rows = HomeLayout.controlCenterRows(for: shown)
         // With more than one row of buttons they line up in a grid; a single row spreads out.
         let gridButtons = rows.filter { if case .tiles = $0 { return true } else { return false } }.count > 1
@@ -258,6 +265,7 @@ struct ControlCenterHome: View {
         case .sound: SoundRow()
         case .display: BrightnessRow()
         case .mixer: MixerRow(mixer: model.mixer) { open(.mixer) }
+        case .fanMoods: FanMoodsRow { open(.fans) }
         default: roundButton(w)
         }
     }
@@ -577,7 +585,7 @@ struct GlassListHome: View {
 
     var body: some View {
         let f = HomeFacts(model: model)
-        let shown = model.settings.homeLayout.items.filter { w in w.feature.map(f.on) ?? true }
+        let shown = model.settings.homeLayout.items.filter { w in f.shows(w) }
         VStack(spacing: gap) {
             ForEach(Array(HomeLayout.rows(for: shown).enumerated()), id: \.offset) { _, row in
                 rowView(row, f).zIndex(drag.dragging.map { row.widgets.contains($0) } == true ? 10 : 0)
@@ -647,6 +655,7 @@ struct GlassListHome: View {
         case .sound: SoundRow()
         case .display: BrightnessRow()
         case .mixer: MixerRow(mixer: model.mixer) { open(.mixer) }
+        case .fanMoods: FanMoodsRow { open(.fans) }
         default: tile(w)
         }
     }
@@ -1224,7 +1233,7 @@ struct HomeAddTray: View {
     var body: some View {
         let f = HomeFacts(model: model)
         let layout = model.settings.activeHomeLayout
-        let hidden = layout.hidden.filter { w in w.feature.map(f.on) ?? true }
+        let hidden = layout.hidden.filter { w in f.shows(w) }
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         let tray = VStack(alignment: .leading, spacing: 10) {
             HStack {

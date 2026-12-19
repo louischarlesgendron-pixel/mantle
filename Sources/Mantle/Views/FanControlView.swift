@@ -109,9 +109,14 @@ struct FanHelperNotice: View {
         case .installedButRefusing:
             return ("The fan helper needs your OK again for this copy of Mantle.", "lock.trianglebadge.exclamationmark", .orange)
         case .running:
-            return model.fanHelperOutdated
-                ? ("The fan helper is out of date. Update it in Settings > Fans.", "arrow.triangle.2.circlepath", .orange)
-                : nil
+            if model.fanHelperOutdated {
+                return ("The fan helper is out of date. Update it in Settings > Fans.", "arrow.triangle.2.circlepath", .orange)
+            }
+            // Older helpers hand the fans to macOS at 98 °C instead of holding full speed.
+            if model.fanHelperBehind {
+                return ("Update the fan helper so it holds full speed when the chip is very hot.", "arrow.triangle.2.circlepath", .orange)
+            }
+            return nil
         }
     }
 
@@ -385,5 +390,137 @@ extension AppModel {
         s.fanModeDuration = d
         s.fanModeUntil = s.fanMode == .automatic ? nil : d.endDate(from: Date())
         settings = s
+    }
+}
+
+/// Home widget: every fan mood as a round icon button, like Control Center's switches.
+/// The chosen one sits on a solid white circle. Tap the title to open the Fans page.
+struct FanMoodsRow: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.theme) private var theme
+    var open: () -> Void
+
+    /// Manual needs the Fans page, so the row offers the one-tap choices.
+    static let choices: [FanMode.Profile] = [.automatic, .everyday, .videos, .aiWork, .heavyLoad, .max]
+
+    var body: some View {
+        let current = model.settings.fanMode.profile
+        VStack(alignment: .leading, spacing: 10) {
+            Button(action: open) {
+                HStack(spacing: 6) {
+                    Text("Fan Mood").font(theme.font(0.92, weight: .semibold))
+                    Text(current.title).font(theme.font(0.78)).foregroundStyle(.secondary).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            HStack(spacing: 0) {
+                ForEach(Self.choices) { p in
+                    FanMoodButton(profile: p, isOn: p == current) { model.setFanProfile(p) }
+                        .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .glassTile(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .help(model.fanHelperVersion == nil ? "Changing fan speed needs the fan helper (Settings > Fans)" : "Fan mood")
+    }
+}
+
+/// One mood as a round button with its own icon and a short name under it.
+struct FanMoodButton: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.panelStyle) private var style
+    let profile: FanMode.Profile
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                FanMoodIcon(profile: profile, tint: isOn ? (style == .island ? .white : theme.accentColor) : .primary,
+                            badgeFill: isOn ? (style == .island ? theme.accentColor : .white) : nil)
+                    .frame(width: 44, height: 44)
+                    .background { if isOn { Circle().fill(style == .island ? theme.accentColor : .white) } }
+                    .tileSurface(Circle())
+                    .contentShape(Circle())
+                Text(FanMoodIcon.shortTitle(profile)).font(theme.font(0.68, weight: isOn ? .semibold : .regular))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(isOn ? Color.primary : Color.secondary)
+            }
+        }
+        .buttonStyle(PressStyle())
+        .help(profile.title)
+        .accessibilityLabel(profile.title)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// Mantle's own icon for each fan mood: a fan with a small badge saying what it's for
+/// (a laptop for working, play for videos, sparkles for AI, a flame for gaming, wind for
+/// full blast). Automatic is the Apple logo alone: macOS is in charge.
+struct FanMoodIcon: View {
+    let profile: FanMode.Profile
+    var tint: Color = .primary
+    /// The badge's background: the circle it sits on (white on a chosen button), so it
+    /// doesn't show as a dark blot there in dark mode. nil: the window background.
+    var badgeFill: Color? = nil
+
+    static func shortTitle(_ p: FanMode.Profile) -> String {
+        switch p {
+        case .automatic: return "macOS"
+        case .everyday: return "Working"
+        case .videos: return "Videos"
+        case .aiWork: return "AI"
+        case .heavyLoad: return "Gaming"
+        case .max: return "Blast"
+        case .manual: return "Manual"
+        case .custom: return "Custom"
+        }
+    }
+
+    private var badge: String? {
+        switch profile {
+        case .everyday: return "laptopcomputer"
+        case .videos: return "play.fill"
+        case .aiWork: return "sparkles"
+        case .heavyLoad: return "flame.fill"
+        case .max: return "wind"
+        case .manual: return "slider.horizontal.3"
+        case .custom: return "chart.xyaxis.line"
+        case .automatic: return nil
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let s = min(geo.size.width, geo.size.height)
+            ZStack {
+                if profile == .automatic {
+                    Image(systemName: "apple.logo").font(.system(size: s * 0.36, weight: .semibold))
+                } else {
+                    Image(systemName: profile == .max ? "fan.fill" : "fan")
+                        .font(.system(size: s * 0.34, weight: .semibold))
+                        .offset(x: -s * 0.05, y: -s * 0.04)
+                    if let badge {
+                        Image(systemName: badge)
+                            // The laptop glyph is wide: a little smaller so it stays inside the badge.
+                            .font(.system(size: s * (badge == "laptopcomputer" ? 0.13 : 0.17), weight: .bold))
+                            .frame(width: s * 0.3, height: s * 0.3)
+                            .background {
+                                if let badgeFill { Circle().fill(badgeFill) }
+                                else { Circle().fill(.background.opacity(0.9)) }
+                            }
+                            .overlay(Circle().strokeBorder(tint.opacity(0.35), lineWidth: 0.75))
+                            .offset(x: s * 0.17, y: s * 0.15)
+                    }
+                }
+            }
+            .foregroundStyle(tint)
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .accessibilityHidden(true)
     }
 }

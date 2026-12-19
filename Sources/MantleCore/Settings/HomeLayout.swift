@@ -5,7 +5,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
     // Pills and cards
     case keepAwake, clipboard, system
     // Full-width rows
-    case nowPlaying, sound, display, windows, fans
+    case nowPlaying, sound, display, windows, fans, fanMoods
     // Small tiles
     case colors, notes, timer, quitApps, cleanLink, darkMode, desktopIcons, lock, sleepDisplay, activity
     case screenshot, copyText, scanQR
@@ -24,7 +24,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         switch self {
         case .keepAwake, .clipboard: return .pill
         case .system: return .card
-        case .nowPlaying, .sound, .display, .windows, .fans, .mixer: return .wide
+        case .nowPlaying, .sound, .display, .windows, .fans, .mixer, .fanMoods: return .wide
         case .network: return .card
         default: return .tile
         }
@@ -37,7 +37,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         switch self {
         case .keepAwake, .clipboard, .windows, .notes, .moreTools: return .pill
         case .system, .fans, .network: return .card
-        case .nowPlaying, .sound, .display, .mixer: return .wide
+        case .nowPlaying, .sound, .display, .mixer, .fanMoods: return .wide
         default: return .tile
         }
     }
@@ -60,6 +60,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .display: return "Brightness"
         case .windows: return "Window Layouts"
         case .fans: return "Fan"
+        case .fanMoods: return "Fan Moods"
         case .colors: return "Color"
         case .notes: return "Notes"
         case .timer: return "Timer"
@@ -99,6 +100,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .display: return "sun.max.fill"
         case .windows: return "rectangle.split.2x1"
         case .fans: return "fan"
+        case .fanMoods: return "fan.fill"
         case .colors: return "eyedropper"
         case .notes: return "note.text"
         case .timer: return "timer"
@@ -136,7 +138,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .system, .activity, .network, .power, .lowPower, .wifi: return .system
         case .cleanKeyboard: return .toggles
         case .windows: return .windows
-        case .fans: return .fans
+        case .fans, .fanMoods: return .fans
         case .colors: return .colorPicker
         case .notes: return .scratchpad
         case .quitApps: return .quitApps
@@ -160,6 +162,7 @@ public struct HomeLayout: Codable, Equatable, Sendable {
     public static let standard = HomeLayout(items: [
         .keepAwake, .clipboard, .system,
         .nowPlaying, .sound, .display,
+        .fanMoods,
         .windows,
         .colors, .notes, .timer, .quitApps,
         .darkMode, .lock, .sleepDisplay, .cleanLink,
@@ -176,6 +179,7 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         .keepAwake, .clipboard, .windows, .system,
         .darkMode, .desktopIcons, .lock, .sleepDisplay, .colors, .cleanLink,
         .fans, .network,
+        .fanMoods,
         .notes, .moreTools,
     ], kind: .controlCenter)
 

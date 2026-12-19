@@ -105,7 +105,13 @@ final class FanAndSensorTests: XCTestCase {
         XCTAssertEqual(p.evaluate(lastHeartbeat: now.addingTimeInterval(-5), now: now, hottestCelsius: 70), .keep)
         XCTAssertNotEqual(p.evaluate(lastHeartbeat: now.addingTimeInterval(-16), now: now, hottestCelsius: 70), .keep)
         XCTAssertNotEqual(p.evaluate(lastHeartbeat: nil, now: now, hottestCelsius: 70), .keep)
-        XCTAssertNotEqual(p.evaluate(lastHeartbeat: now, now: now, hottestCelsius: 98), .keep)
+        // Too hot: full speed, never handed to macOS (which ran the fan at ~2,500 rpm at 102 °C).
+        XCTAssertEqual(p.evaluate(lastHeartbeat: now, now: now, hottestCelsius: 98), .fullSpeed(reason: "temperature 98°C"))
+        XCTAssertEqual(p.evaluate(lastHeartbeat: now, now: now, hottestCelsius: 103), .fullSpeed(reason: "temperature 103°C"))
+        // Hot but the app is gone: macOS, not a fan stuck in a mode nobody watches.
+        XCTAssertEqual(p.evaluate(lastHeartbeat: now.addingTimeInterval(-16), now: now, hottestCelsius: 103),
+                       .revertToAutomatic(reason: "client stopped responding"))
+        XCTAssertEqual(p.evaluate(lastHeartbeat: now, now: now, hottestCelsius: .nan), .revertToAutomatic(reason: "temperature unreadable"))
         XCTAssertNotEqual(p.evaluate(lastHeartbeat: now, now: now, hottestCelsius: nil), .keep)
     }
 
