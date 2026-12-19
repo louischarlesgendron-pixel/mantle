@@ -412,7 +412,8 @@ final class AppModel: ObservableObject {
             let client = box.client()
             let temps = client?.temperatures(cpuOnly: cpuOnly) ?? []
             let fans = client?.fans() ?? []
-            let read = FanHardware(fanCount: client?.fanCount)
+            // nil when FNum can't be read: that's "unknown", not "no fans", so the controls stay.
+            let read = FanHardware(fanCount: client?.number("FNum").map { Int($0) })
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { () -> Void in
                     self.live.set(\.smcAvailable, client != nil)

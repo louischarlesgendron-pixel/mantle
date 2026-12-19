@@ -13,7 +13,8 @@ final class HomeLayoutTests: XCTestCase {
         XCTAssertTrue(rows.contains(.tiles([.cleanup, .power, .lowPower, .wifi])))
         XCTAssertTrue(rows.contains(.tiles([.cleanKeyboard])))
         XCTAssertTrue(rows.contains(.wide(.mixer)))
-        XCTAssertEqual(rows.last, .wide(.fans))
+        XCTAssertTrue(rows.contains(.wide(.fans)))
+        XCTAssertEqual(rows.last, .wide(.fanMoods))
     }
 
     func testTilesWrapByFourAndPillsPair() {
@@ -94,6 +95,7 @@ final class HomeLayoutTests: XCTestCase {
             .pillsBesideCard(pills: [.keepAwake, .clipboard, .windows], card: .system),
             .tiles([.darkMode, .desktopIcons, .lock, .sleepDisplay, .colors, .cleanLink]),
             .cards([.fans, .network]),
+            .wide(.fanMoods),
             .pills([.notes, .moreTools]),
         ])
     }
