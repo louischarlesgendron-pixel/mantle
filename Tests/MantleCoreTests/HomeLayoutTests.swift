@@ -13,8 +13,8 @@ final class HomeLayoutTests: XCTestCase {
         XCTAssertTrue(rows.contains(.tiles([.cleanup, .power, .lowPower, .wifi])))
         XCTAssertTrue(rows.contains(.tiles([.cleanKeyboard])))
         XCTAssertTrue(rows.contains(.wide(.mixer)))
-        XCTAssertTrue(rows.contains(.wide(.fans)))
-        XCTAssertEqual(rows.last, .wide(.fanMoods))
+        XCTAssertEqual(rows[4], .wide(.fanMoods))  // near the top, under the media rows
+        XCTAssertEqual(rows.last, .wide(.fans))
     }
 
     func testTilesWrapByFourAndPillsPair() {
@@ -66,7 +66,7 @@ final class HomeLayoutTests: XCTestCase {
         let l = try JSONDecoder().decode(HomeLayout.self, from: Data(#"{"items":["lock","gone","lock","timer"]}"#.utf8))
         // An old save (no "known") gets the widgets added since, and keeps its own order.
         XCTAssertEqual(l.items, [.lock, .timer, .screenshot, .copyText, .scanQR, .snippets, .shelf, .speedTest, .ejectDisks, .ports, .cleanup,
-                                 .power, .lowPower, .wifi, .cleanKeyboard, .mixer, .fanMoods])
+                                 .power, .lowPower, .wifi, .cleanKeyboard, .fanMoods, .mixer])
         let removedByUser = try JSONDecoder().decode(HomeLayout.self, from: JSONEncoder().encode(HomeLayout(items: [.lock])))
         XCTAssertEqual(removedByUser.items, [.lock], "a widget you removed stays removed")
         XCTAssertEqual(AppSettings.decode(Data("{}".utf8)).homeLayout, .standard)

@@ -162,6 +162,7 @@ public struct HomeLayout: Codable, Equatable, Sendable {
     public static let standard = HomeLayout(items: [
         .keepAwake, .clipboard, .system,
         .nowPlaying, .sound, .display,
+        .fanMoods,
         .windows,
         .colors, .notes, .timer, .quitApps,
         .darkMode, .lock, .sleepDisplay, .cleanLink,
@@ -170,7 +171,6 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         .power, .lowPower, .wifi, .cleanKeyboard,
         .mixer,
         .fans,
-        .fanMoods,
     ])
 
     /// Control Center's home as it looked before it could be edited: feature pills beside the

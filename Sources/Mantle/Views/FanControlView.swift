@@ -440,7 +440,8 @@ struct FanMoodButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 5) {
-                FanMoodIcon(profile: profile, tint: isOn ? (style == .island ? .white : theme.accentColor) : .primary)
+                FanMoodIcon(profile: profile, tint: isOn ? (style == .island ? .white : theme.accentColor) : .primary,
+                            badgeFill: isOn ? (style == .island ? theme.accentColor : .white) : nil)
                     .frame(width: 44, height: 44)
                     .background { if isOn { Circle().fill(style == .island ? theme.accentColor : .white) } }
                     .tileSurface(Circle())
@@ -463,6 +464,9 @@ struct FanMoodButton: View {
 struct FanMoodIcon: View {
     let profile: FanMode.Profile
     var tint: Color = .primary
+    /// The badge's background: the circle it sits on (white on a chosen button), so it
+    /// doesn't show as a dark blot there in dark mode. nil: the window background.
+    var badgeFill: Color? = nil
 
     static func shortTitle(_ p: FanMode.Profile) -> String {
         switch p {
@@ -502,9 +506,13 @@ struct FanMoodIcon: View {
                         .offset(x: -s * 0.05, y: -s * 0.04)
                     if let badge {
                         Image(systemName: badge)
-                            .font(.system(size: s * 0.17, weight: .bold))
+                            // The laptop glyph is wide: a little smaller so it stays inside the badge.
+                            .font(.system(size: s * (badge == "laptopcomputer" ? 0.13 : 0.17), weight: .bold))
                             .frame(width: s * 0.3, height: s * 0.3)
-                            .background(Circle().fill(.background.opacity(0.9)))
+                            .background {
+                                if let badgeFill { Circle().fill(badgeFill) }
+                                else { Circle().fill(.background.opacity(0.9)) }
+                            }
                             .overlay(Circle().strokeBorder(tint.opacity(0.35), lineWidth: 0.75))
                             .offset(x: s * 0.17, y: s * 0.15)
                     }
