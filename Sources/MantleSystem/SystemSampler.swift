@@ -122,6 +122,14 @@ public enum SystemSampler {
     /// Cycle count and health change over weeks: read them at most once a minute.
     nonisolated(unsafe) private static var slowBattery: (at: TimeInterval, cycles: Int?, health: Int?)?
 
+    /// Whether the Mac runs on its battery right now (false on desktops and when unknown).
+    /// One cheap call, for the fan moods' battery rule.
+    public static func isOnBattery() -> Bool {
+        guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let type = IOPSGetProvidingPowerSourceType(blob)?.takeUnretainedValue() else { return false }
+        return (type as String) == "Battery Power"
+    }
+
     public static func battery() -> BatteryInfo? {
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else { return nil }

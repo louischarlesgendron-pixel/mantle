@@ -152,6 +152,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var fanUnit: FanUnit = .rpm
     /// The last per-fan manual settings, so choosing Manual again brings them back.
     public var lastManualFans: [Int: FanTarget] = [:]
+    /// On battery, moods hand the fans to macOS (fans cost battery).
+    public var fanPauseOnBattery: Bool = true
+    /// How long a picked mood lasts before the fans go back to macOS.
+    public var fanModeDuration: FanModeDuration = .untilChanged
+    /// When the current mood ends (nil: it doesn't).
+    public var fanModeUntil: Date? = nil
     /// Hovering over the camera notch opens the panel under it.
     public var notchPanelEnabled: Bool = true
     /// Seconds the pointer must rest on the notch before the panel opens.
@@ -220,9 +226,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
         colorFormat = v(.colorFormat, d.colorFormat)
         let rules: [AlertRule] = v(.alertRules, d.alertRules)
         alertRules = AlertRule.defaults.map { def in rules.first { $0.metric == def.metric } ?? def }
-        fanMode = v(.fanMode, d.fanMode)
+        fanMode = v(.fanMode, d.fanMode).migrated
         fanUnit = v(.fanUnit, d.fanUnit)
         lastManualFans = v(.lastManualFans, d.lastManualFans)
+        fanPauseOnBattery = v(.fanPauseOnBattery, d.fanPauseOnBattery)
+        fanModeDuration = v(.fanModeDuration, d.fanModeDuration)
+        fanModeUntil = (try? c.decodeIfPresent(Date.self, forKey: .fanModeUntil)) ?? nil
         notchPanelEnabled = v(.notchPanelEnabled, d.notchPanelEnabled)
         // 0.15 was the old default and felt sluggish; bring saves that never changed it along.
         // Saves since then carry `notchOpenMode`, so a 0.15 there was chosen on purpose.

@@ -187,20 +187,25 @@ struct FansPage: View {
                 }
             }
 
-            Card("Fan Control", symbol: "slider.horizontal.3", trailing: AnyView(FanUnitToggle())) {
-                FanProfilePicker()
-            }
+            if model.fanHardware == .none {
+                Card("No Fans", symbol: "thermometer.medium") {
+                    Text(FanCopy.noFans).font(theme.font(0.85)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                Card("Fan Mood", symbol: "slider.horizontal.3", trailing: AnyView(FanUnitToggle())) {
+                    FanProfilePicker()
+                }
 
-            Card("Fans", symbol: "fan") {
-                if model.fans.isEmpty {
-                    Text(model.smcAvailable ? "No fans found." : "—").foregroundStyle(.secondary)
-                }
-                ForEach(model.fans) { fan in
-                    FanRow(fan: fan)
-                    if fan.index != model.fans.last?.index { Divider().opacity(0.4) }
-                }
-                if model.settings.fanMode.profile == .manual {
-                    Text("Mantle hands every fan back to macOS if it quits, stops responding, or a sensor reaches 98 °C.")
+                Card("Fans", symbol: "fan") {
+                    if model.fans.isEmpty {
+                        Text(model.smcAvailable ? "Reading fans…" : "—").foregroundStyle(.secondary)
+                    }
+                    ForEach(model.fans) { fan in
+                        FanRow(fan: fan)
+                        if fan.index != model.fans.last?.index { Divider().opacity(0.4) }
+                    }
+                    Text(FanCopy.safetyShort)
                         .font(theme.font(0.75)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -226,4 +231,13 @@ struct FansPage: View {
         .onAppear { model.watchSensors(true) }
         .onDisappear { model.watchSensors(false) }
     }
+}
+
+/// Wording shared by the Fans page and Settings > Fans.
+enum FanCopy {
+    static let noFans = "This Mac has no fans. It cools itself silently and slows down a little when it gets very hot, so there's nothing to control. Temperatures still show below."
+    static let safetyShort = "Mantle goes to full speed if the chip passes 95 °C or macOS starts slowing the Mac down, and hands the fans back to macOS if it quits, stops responding, or a sensor reaches 98 °C."
+    static let safety = """
+    Whatever you pick, Mantle only ever sets speeds inside each fan's own limits. It switches every fan to full speed if the chip passes 95 °C or macOS reports it's slowing the Mac down to cool it, and the helper hands the fans back to macOS if Mantle quits, stops responding for 15 seconds, the temperature can't be read, or a sensor reaches 98 °C. After sleep, Mantle checks the fans and puts your mood back. Apple Silicon also protects itself: it slows down before it can overheat, whatever the fans do.
+    """
 }

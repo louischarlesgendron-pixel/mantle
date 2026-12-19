@@ -87,8 +87,11 @@ final class SettingsTests: XCTestCase {
 
     func testFanModeRoundTrip() {
         var s = AppSettings()
+        // Saves from before moods: the Quiet preset curve comes back as the Videos mood.
         s.fanMode = .curve(.quiet)
-        XCTAssertEqual(AppSettings.decode(s.encoded()).fanMode, .curve(.quiet))
+        XCTAssertEqual(AppSettings.decode(s.encoded()).fanMode, .mood(.videos))
+        s.fanMode = .mood(.aiWork)
+        XCTAssertEqual(AppSettings.decode(s.encoded()).fanMode, .mood(.aiWork))
         s.fanMode = .fixed(percent: 40)
         XCTAssertEqual(AppSettings.decode(s.encoded()).fanMode, .fixed(percent: 40))
     }
