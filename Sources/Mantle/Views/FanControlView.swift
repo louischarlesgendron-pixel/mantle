@@ -109,9 +109,14 @@ struct FanHelperNotice: View {
         case .installedButRefusing:
             return ("The fan helper needs your OK again for this copy of Mantle.", "lock.trianglebadge.exclamationmark", .orange)
         case .running:
-            return model.fanHelperOutdated
-                ? ("The fan helper is out of date. Update it in Settings > Fans.", "arrow.triangle.2.circlepath", .orange)
-                : nil
+            if model.fanHelperOutdated {
+                return ("The fan helper is out of date. Update it in Settings > Fans.", "arrow.triangle.2.circlepath", .orange)
+            }
+            // Older helpers hand the fans to macOS at 98 °C instead of holding full speed.
+            if model.fanHelperBehind {
+                return ("Update the fan helper so it holds full speed when the chip is very hot.", "arrow.triangle.2.circlepath", .orange)
+            }
+            return nil
         }
     }
 

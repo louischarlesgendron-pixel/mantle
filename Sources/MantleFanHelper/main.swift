@@ -7,7 +7,8 @@ import MantleSystem
 // as a LaunchDaemon. Safety rules (FanSafetyPolicy):
 //  - only RPMs inside each fan's own min...max range are accepted;
 //  - if the app stops sending heartbeats, fans go back to automatic;
-//  - if the hottest sensor reaches the emergency temperature or can't be read, automatic;
+//  - if the hottest sensor can't be read, automatic;
+//  - at the emergency temperature, every forced fan at full speed (never slower; version 4);
 //  - on exit (SIGTERM from launchd, uninstall, shutdown), automatic.
 
 final class FanHelper: NSObject, FanHelperProtocol, NSXPCListenerDelegate {
@@ -104,9 +105,17 @@ final class FanHelper: NSObject, FanHelperProtocol, NSXPCListenerDelegate {
         queue.async {
             guard let smc = self.smc else { return reply("SMC unavailable") }
             let hot = smc.hottestCelsius()
-            if case .revertToAutomatic(let why) = self.policy.evaluate(lastHeartbeat: Date(), now: Date(), hottestCelsius: hot) {
+            switch self.policy.evaluate(lastHeartbeat: Date(), now: Date(), hottestCelsius: hot) {
+            case .revertToAutomatic(let why):
                 self.releaseAll(smc)
                 return reply("Refused: \(why)")
+            case .fullSpeed:
+                // Too hot for anything slower: every fan at its maximum, whatever was asked.
+                self.lastHeartbeat = Date()
+                self.forceMax(smc)
+                return reply(nil)
+            case .keep:
+                break
             }
             // The SMC write switches the fan to manual before it sets the target, so it may
             // be forced even if a later step throws. Mark it manual first, so the watchdog
@@ -157,10 +166,33 @@ final class FanHelper: NSObject, FanHelperProtocol, NSXPCListenerDelegate {
             guard self.manual, let smc = self.smc else { return }
             let decision = self.policy.evaluate(lastHeartbeat: self.lastHeartbeat, now: Date(),
                                                 hottestCelsius: smc.hottestCelsius())
-            if case .revertToAutomatic(let why) = decision {
+            switch decision {
+            case .revertToAutomatic(let why):
                 NSLog("mantle-fanhelper: returning fans to automatic (\(why))")
                 self.releaseAll(smc)
+            case .fullSpeed(let why):
+                self.forceMax(smc, why: why)
+            case .keep:
+                break
             }
+        }
+    }
+
+    /// Every fan at its own maximum. If that fails, hands them to macOS rather than leave a
+    /// fan forced at a slow speed.
+    private func forceMax(_ smc: SMCClient, why: String? = nil) {
+        let fans = smc.fans()
+        if let why, fans.contains(where: { !$0.isManual || ($0.targetRPM ?? 0) < $0.maxRPM - 50 }) {
+            NSLog("mantle-fanhelper: full speed (\(why))")
+        }
+        manual = true
+        do {
+            for fan in fans where !fan.isManual || (fan.targetRPM ?? 0) < fan.maxRPM - 50 {
+                try smc.setFan(fan.index, rpm: fan.maxRPM)
+            }
+        } catch {
+            NSLog("mantle-fanhelper: could not set full speed: \(error)")
+            releaseAll(smc)
         }
     }
 

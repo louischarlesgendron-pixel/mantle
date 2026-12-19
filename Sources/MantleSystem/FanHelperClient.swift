@@ -17,7 +17,8 @@ import MantleCore
 
 public enum FanHelperInfo {
     public static let machServiceName = "app.mantle.fanhelper"
-    public static let version = "3"
+    /// 4: holds fans at full speed at the emergency temperature instead of handing them to macOS.
+    public static let version = "4"
     /// Fan control works with any helper from this version on; only Low Power Mode needs 3.
     public static let minimumForFans = 2
     public static let minimumForLowPower = 3

@@ -235,9 +235,9 @@ struct FansPage: View {
 
 /// Wording shared by the Fans page and Settings > Fans.
 enum FanCopy {
-    static let noFans = "This Mac has no fans. It cools itself silently and slows down a little when it gets very hot, so there's nothing to control. Temperatures still show below."
-    static let safetyShort = "Mantle goes to full speed if the chip passes 95 °C or macOS starts slowing the Mac down, and hands the fans back to macOS if it quits, stops responding, or a sensor reaches 98 °C."
+    static let noFans = "This Mac has no fans. It cools itself silently and slows down a little when it gets very hot, so there's nothing to control."
+    static let safetyShort = "Mantle goes to full speed if the chip passes 95 °C or macOS starts slowing the Mac down, and hands the fans back to macOS if it quits or stops responding."
     static let safety = """
-    Whatever you pick, Mantle only ever sets speeds inside each fan's own limits. It switches every fan to full speed if the chip passes 95 °C or macOS reports it's slowing the Mac down to cool it, and the helper hands the fans back to macOS if Mantle quits, stops responding for 15 seconds, the temperature can't be read, or a sensor reaches 98 °C. After sleep, Mantle checks the fans and puts your mood back. Apple Silicon also protects itself: it slows down before it can overheat, whatever the fans do.
+    Whatever you pick, Mantle only ever sets speeds inside each fan's own limits. It switches every fan to full speed if the chip passes 95 °C or macOS reports it's slowing the Mac down to cool it, the helper holds every fan at full speed from 98 °C whatever was asked, and hands the fans back to macOS if Mantle quits, stops responding for 15 seconds, or the temperature can't be read. After sleep, Mantle checks the fans and puts your mood back. Apple Silicon also protects itself: it slows down before it can overheat, whatever the fans do.
     """
 }

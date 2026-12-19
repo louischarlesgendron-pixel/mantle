@@ -765,8 +765,8 @@ private struct FanHelperCard: View {
         Text("""
         Reading temperatures and fan speeds needs nothing extra. Changing fan speed (and switching Low \
         Power Mode) needs a small helper that runs as root. It asks for your password once. It only accepts speeds inside each \
-        fan's own limits, and hands control back to macOS if Mantle quits or stops responding, if a \
-        sensor reaches 98 °C, or if temperatures can't be read.
+        fan's own limits, holds every fan at full speed if a sensor reaches 98 °C, and hands control \
+        back to macOS if Mantle quits or stops responding, or if temperatures can't be read.
         """)
         .font(.callout)
         if model.fanHelperStatus == .notInstalled {
@@ -799,7 +799,7 @@ private struct FanHelperCard: View {
         case .running where model.fanHelperOutdated:
             return "A newer helper comes with this version of Mantle."
         case .running where model.fanHelperBehind:
-            return "Fans work as they are. Update the helper to also switch Low Power Mode from Mantle."
+            return "Fans work as they are. Update the helper so it keeps the fans at full speed when the chip passes 98 °C (the older one hands them to macOS, which runs them slowly), and to switch Low Power Mode."
         default:
             return nil
         }

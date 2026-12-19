@@ -271,7 +271,9 @@ public struct FanCurve: Codable, Hashable, Sendable {
 public struct FanSafetyPolicy: Sendable, Equatable {
     /// If the app hasn't checked in for this long, fans go back to automatic.
     public var heartbeatTimeout: TimeInterval
-    /// Above this temperature, fans go back to automatic (macOS will spin them up).
+    /// At or above this temperature, every forced fan goes to full speed, whatever was asked.
+    /// (It used to hand the fans back to macOS, but on Apple Silicon macOS then ran the fan at
+    /// ~2,500 rpm with the chip at 102 °C: slower than Mantle's own full-speed boost.)
     public var emergencyCelsius: Double
 
     public init(heartbeatTimeout: TimeInterval = 15, emergencyCelsius: Double = 98) {
@@ -282,6 +284,9 @@ public struct FanSafetyPolicy: Sendable, Equatable {
     public enum Decision: Equatable, Sendable {
         case keep
         case revertToAutomatic(reason: String)
+        /// Too hot: hold every fan at its maximum. Only while the app is alive and the
+        /// temperature can be read; otherwise macOS takes over.
+        case fullSpeed(reason: String)
     }
 
     public func evaluate(lastHeartbeat: Date?, now: Date, hottestCelsius: Double?) -> Decision {
@@ -289,11 +294,11 @@ public struct FanSafetyPolicy: Sendable, Equatable {
         if now.timeIntervalSince(lastHeartbeat) > heartbeatTimeout {
             return .revertToAutomatic(reason: "client stopped responding")
         }
-        if let hot = hottestCelsius, hot >= emergencyCelsius {
-            return .revertToAutomatic(reason: "temperature \(Int(hot))°C")
-        }
-        if hottestCelsius == nil {
+        guard let hot = hottestCelsius, hot.isFinite else {
             return .revertToAutomatic(reason: "temperature unreadable")
+        }
+        if hot >= emergencyCelsius {
+            return .fullSpeed(reason: "temperature \(Int(hot))°C")
         }
         return .keep
     }
