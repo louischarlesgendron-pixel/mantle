@@ -16,6 +16,9 @@ final class CleanModeController: ObservableObject {
     private let blocker = InputBlocker()
     private var windows: [NSWindow] = []
     private var timer: Timer?
+    /// The app that was in front before cleaning, given focus back afterwards.
+    private var previousApp: NSRunningApplication?
+    private var cursorHidden = false
 
     var isActive: Bool { session != nil }
 
@@ -29,6 +32,7 @@ final class CleanModeController: ObservableObject {
         now = Date()
         session = CleanSession(startedAt: now, duration: model.settings.cleanModeSeconds)
         showOverlays()
+        hideCursor()
         let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { () -> Void in self?.tick() }
         }
@@ -40,9 +44,12 @@ final class CleanModeController: ObservableObject {
         guard session != nil else { return }
         blocker.stop()
         timer?.invalidate(); timer = nil
+        showCursor()
         for w in windows { w.orderOut(nil) }
         windows.removeAll()
         session = nil
+        if let app = previousApp, !app.isTerminated { app.activate() }
+        previousApp = nil
         HUDController.shared.show(HUDMessage(title: reason == .unlocked ? "Keyboard unlocked" : "Cleaning done",
                                              detail: "Keys and trackpad work again", symbol: "keyboard"))
     }
@@ -63,9 +70,25 @@ final class CleanModeController: ObservableObject {
     /// For checks: press or release a key as if on the keyboard.
     func simulateKey(_ code: Int64, down: Bool) { handle(down ? .down(code) : .up(code)) }
 
+    /// macOS only hides the pointer for the app in front, so Mantle comes forward while the
+    /// screen is black (keys and clicks are blocked anyway) and hands focus back at the end.
+    private func hideCursor() {
+        let front = NSWorkspace.shared.frontmostApplication
+        if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = front }
+        NSApp.activate(ignoringOtherApps: true)
+        windows.first?.makeKeyAndOrderFront(nil)
+        if !cursorHidden, CGDisplayHideCursor(CGMainDisplayID()) == .success { cursorHidden = true }
+    }
+
+    private func showCursor() {
+        guard cursorHidden else { return }
+        CGDisplayShowCursor(CGMainDisplayID())
+        cursorHidden = false
+    }
+
     private func showOverlays() {
         for screen in NSScreen.screens {
-            let w = NSWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            let w = CleanWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             w.level = .screenSaver
             // Fully black, as if the screen were off, so smudges and dust show up.
             w.isOpaque = true
@@ -84,6 +107,11 @@ final class CleanModeController: ObservableObject {
             windows.append(w)
         }
     }
+}
+
+/// A borderless window that can become key, so Mantle can come forward and hide the pointer.
+private final class CleanWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
 }
 
 private struct CleanOverlay: View {
