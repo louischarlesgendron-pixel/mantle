@@ -22,9 +22,9 @@ final class CleanModeController: ObservableObject {
     func start() {
         guard session == nil else { return }
         let model = AppModel.shared
-        guard model.accessibilityGranted else { return model.askPermission(.accessibility, for: "Keyboard cleaning") }
+        guard model.accessibilityGranted else { return model.askPermission(.accessibility, for: "Clean Me") }
         blocker.onKey = { [weak self] key in self?.handle(key) }
-        guard blocker.start() else { return model.askPermission(.accessibility, for: "Keyboard cleaning") }
+        guard blocker.start() else { return model.askPermission(.accessibility, for: "Clean Me") }
         NotchController.shared.close()
         now = Date()
         session = CleanSession(startedAt: now, duration: model.settings.cleanModeSeconds)
@@ -67,11 +67,12 @@ final class CleanModeController: ObservableObject {
         for screen in NSScreen.screens {
             let w = NSWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             w.level = .screenSaver
-            w.isOpaque = false
-            w.backgroundColor = .clear
+            // Fully black, as if the screen were off, so smudges and dust show up.
+            w.isOpaque = true
+            w.backgroundColor = .black
             w.ignoresMouseEvents = true
             w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-            w.title = "Mantle Keyboard Cleaning"
+            w.title = "Mantle Clean Me"
             w.contentView = NSHostingView(rootView: CleanOverlay(controller: self).environment(\.theme, AppModel.shared.theme))
             w.setFrame(screen.frame, display: true)
             w.alphaValue = 0
@@ -94,7 +95,7 @@ private struct CleanOverlay: View {
         let remaining = s?.remaining(at: now) ?? 0
         let unlock = s?.unlockProgress(at: now) ?? 0
         ZStack {
-            Color.black.opacity(0.72)
+            Color.black
             VStack(spacing: 18) {
                 ZStack {
                     Circle().stroke(Color.white.opacity(0.15), lineWidth: 6)

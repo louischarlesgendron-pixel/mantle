@@ -318,7 +318,7 @@ private struct GeneralSettings: View {
                      : "Naming the app using the microphone needs macOS 14.2 or later. Needs no permission.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Keyboard Cleaning") {
+            Section("Clean Me") {
                 Picker("Block keys and trackpad for", selection: $model.settings.cleanModeSeconds) {
                     ForEach(CleanSession.durations, id: \.self) { Text("\(Int($0)) seconds").tag($0) }
                 }
@@ -327,7 +327,7 @@ private struct GeneralSettings: View {
                 if !model.accessibilityGranted {
                     AccessibilityNeeded(text: "Needs Accessibility permission to block the keyboard.")
                 }
-                Button("Start Cleaning Now") { CleanModeController.shared.start() }
+                Button("Start Clean Me Now") { CleanModeController.shared.start() }
                     .disabled(!model.settings.enabledFeatures.contains(.toggles))
             }
             QuitProtectionSection()
