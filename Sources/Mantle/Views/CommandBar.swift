@@ -86,7 +86,7 @@ extension AppModel {
             }
         }
         if on.contains(.toggles) {
-            add("cleanKeyboard", "Clean Keyboard", "keyboard", subtitle: "Blocks keys and trackpad for a while",
+            add("cleanKeyboard", "Clean Me", "keyboard", subtitle: "Blocks keys and trackpad for a while",
                 keywords: ["wipe", "lock keys", "disable"]) { CleanModeController.shared.start() }
         }
         add("ejectDisks", "Eject All Disks", "eject.fill", keywords: ["unmount", "drive", "usb"]) { [weak self] in self?.net.ejectAll() }

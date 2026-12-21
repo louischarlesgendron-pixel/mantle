@@ -84,7 +84,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         case .power: return "Power"
         case .lowPower: return "Low Power"
         case .wifi: return "Wi-Fi"
-        case .cleanKeyboard: return "Clean keys"
+        case .cleanKeyboard: return "Clean Me"
         case .network: return "Network"
         case .moreTools: return "More Tools"
         }
