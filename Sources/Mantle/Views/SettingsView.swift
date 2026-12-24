@@ -14,6 +14,7 @@ final class SettingsTab: ObservableObject {
 
 struct SettingsView: View {
     @ObservedObject private var tab = SettingsTab.shared
+    @EnvironmentObject private var model: AppModel
 
     /// Eight sections never fit as tabs across 560 pt (their names got cut off), so they
     /// sit in a sidebar like System Settings: every name whole, every row the same height.
@@ -35,7 +36,9 @@ struct SettingsView: View {
                 ForEach(Self.sections, id: \.tag) { s in
                     let on = tab.selected == s.tag
                     Button { tab.selected = s.tag } label: {
-                        Label(s.title, systemImage: s.symbol)
+                        // A Mac without fans only has temperatures to show there.
+                        let noFans = s.tag == "fans" && model.fanHardware == .none
+                        Label(noFans ? "Temperatures" : s.title, systemImage: noFans ? "thermometer.medium" : s.symbol)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 10).frame(height: 30)
                             .foregroundStyle(on ? Color.white : Color.primary)

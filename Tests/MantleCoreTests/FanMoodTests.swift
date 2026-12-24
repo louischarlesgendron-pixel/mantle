@@ -279,3 +279,39 @@ final class FanMoodTests: XCTestCase {
         XCTAssertFalse(back.fanPauseOnBattery)
     }
 }
+
+/// MacBook Air (no fans) showed fan controls in 1.1.9: its SMC has no FNum key at all,
+/// which was read as "unknown" instead of "no fans".
+final class FanlessDetectionTests: XCTestCase {
+    func testMissingFanKeysMeanNoFans() {
+        XCTAssertEqual(FanHardware(fnumExists: false, fnum: nil, firstFanExists: false), .none)
+        XCTAssertFalse(FanHardware(fnumExists: false, fnum: nil, firstFanExists: false).showsControls)
+    }
+
+    func testZeroFansMeansNoFans() {
+        XCTAssertEqual(FanHardware(fnumExists: true, fnum: 0, firstFanExists: false), .none)
+    }
+
+    func testFansFound() {
+        XCTAssertEqual(FanHardware(fnumExists: true, fnum: 1, firstFanExists: true), .fans(1))
+        XCTAssertEqual(FanHardware(fnumExists: true, fnum: 2, firstFanExists: true), .fans(2))
+    }
+
+    func testUnreadableCountNeverHidesControls() {
+        XCTAssertEqual(FanHardware(fnumExists: true, fnum: nil, firstFanExists: true), .unknown)
+        XCTAssertEqual(FanHardware(fnumExists: true, fnum: .nan, firstFanExists: true), .unknown)
+        // No FNum but a fan speed key: odd hardware, keep the controls.
+        XCTAssertEqual(FanHardware(fnumExists: false, fnum: nil, firstFanExists: true), .unknown)
+    }
+
+    func testCountIsRememberedBetweenLaunches() {
+        XCTAssertEqual(FanHardware.none.savedCount, 0)
+        XCTAssertEqual(FanHardware.fans(1).savedCount, 1)
+        XCTAssertNil(FanHardware.unknown.savedCount)
+        var s = AppSettings()
+        XCTAssertNil(s.knownFanCount)
+        s.knownFanCount = 0
+        XCTAssertEqual(AppSettings.decode(s.encoded()).knownFanCount, 0)
+        XCTAssertEqual(FanHardware(fanCount: AppSettings.decode(s.encoded()).knownFanCount), .none)
+    }
+}

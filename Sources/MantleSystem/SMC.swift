@@ -128,6 +128,11 @@ public final class SMCClient {
 
     public var fanCount: Int { Int(number("FNum") ?? 0) }
 
+    /// Whether this Mac has fans, from the SMC's keys (see `FanHardware`).
+    public var fanHardware: FanHardware {
+        FanHardware(fnumExists: exists("FNum"), fnum: number("FNum"), firstFanExists: exists("F0Ac"))
+    }
+
     public func modeKey(for index: Int) -> String? {
         ["F\(index)Md", "F\(index)md"].first(where: exists)
     }
