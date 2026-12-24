@@ -378,10 +378,12 @@ private struct GeneralSettings: View {
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url) else { return }
         // Any other JSON used to decode as "all defaults" and wipe your settings silently.
-        guard let s = AppSettings.decodeExport(data) else {
+        guard var s = AppSettings.decodeExport(data) else {
             model.showToast("That file isn't a Mantle settings export. Nothing changed.", warning: true, settings: "general")
             return
         }
+        // The fan count describes this Mac, not the one the file came from.
+        s.knownFanCount = model.settings.knownFanCount
         model.settings = s
         model.showToast("Settings imported", settings: "general")
     }
