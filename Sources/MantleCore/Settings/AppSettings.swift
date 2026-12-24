@@ -158,6 +158,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var fanModeDuration: FanModeDuration = .untilChanged
     /// When the current mood ends (nil: it doesn't).
     public var fanModeUntil: Date? = nil
+    /// How many fans this Mac was found to have (0 = none, nil = not checked yet), so fan
+    /// controls are hidden on a fanless Mac from the first frame, before the SMC is read.
+    public var knownFanCount: Int? = nil
     /// Hovering over the camera notch opens the panel under it.
     public var notchPanelEnabled: Bool = true
     /// Seconds the pointer must rest on the notch before the panel opens.
@@ -232,6 +235,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         fanPauseOnBattery = v(.fanPauseOnBattery, d.fanPauseOnBattery)
         fanModeDuration = v(.fanModeDuration, d.fanModeDuration)
         fanModeUntil = (try? c.decodeIfPresent(Date.self, forKey: .fanModeUntil)) ?? nil
+        knownFanCount = (try? c.decodeIfPresent(Int.self, forKey: .knownFanCount)) ?? nil
         notchPanelEnabled = v(.notchPanelEnabled, d.notchPanelEnabled)
         // 0.15 was the old default and felt sluggish; bring saves that never changed it along.
         // Saves since then carry `notchOpenMode`, so a 0.15 there was chosen on purpose.

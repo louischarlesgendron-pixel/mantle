@@ -367,6 +367,26 @@ public enum FanHardware: Equatable, Sendable {
         self = n > 0 ? .fans(n) : .none
     }
 
+    /// What the SMC's keys say. A fanless MacBook Air has no `FNum` key at all (it isn't
+    /// "0", it's missing), and no `F0Ac` (fan 0's speed) either: that means no fans. A
+    /// present `FNum` that can't be read stays unknown, so a read error never hides controls.
+    public init(fnumExists: Bool, fnum: Double?, firstFanExists: Bool) {
+        if fnumExists {
+            self.init(fanCount: fnum.flatMap { $0.isFinite && $0 >= 0 ? Int($0) : nil })
+        } else {
+            self = firstFanExists ? .unknown : .none
+        }
+    }
+
+    /// The fan count to remember between launches (nil while unknown).
+    public var savedCount: Int? {
+        switch self {
+        case .unknown: return nil
+        case .none: return 0
+        case .fans(let n): return n
+        }
+    }
+
     /// Fan controls show unless the Mac is known to have none.
     public var showsControls: Bool { self != .none }
 }

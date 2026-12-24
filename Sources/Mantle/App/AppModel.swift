@@ -194,6 +194,8 @@ final class AppModel: ObservableObject {
         if savedShelf != loadedShelf { try? shelfStore.save(savedShelf) }
         shelf = savedShelf
         if let first = loaded.orderedEnabledFeatures.first { selectedFeature = first }
+        // Known from an earlier launch: a fanless Mac hides fan controls from the first frame.
+        fanHardware = loaded.knownFanCount.map { FanHardware(fanCount: $0) } ?? .unknown
     }
 
     /// Saving waits for a pause, so dragging a slider doesn't write to disk at every step.
@@ -412,8 +414,8 @@ final class AppModel: ObservableObject {
             let client = box.client()
             let temps = client?.temperatures(cpuOnly: cpuOnly) ?? []
             let fans = client?.fans() ?? []
-            // nil when FNum can't be read: that's "unknown", not "no fans", so the controls stay.
-            let read = FanHardware(fanCount: client?.number("FNum").map { Int($0) })
+            // A missing FNum key means no fans (MacBook Air); an unreadable one stays unknown.
+            let read = client?.fanHardware ?? .unknown
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { () -> Void in
                     self.live.set(\.smcAvailable, client != nil)
@@ -421,6 +423,9 @@ final class AppModel: ObservableObject {
                     self.live.set(\.fans, fans)
                     let hardware = self.fanHardwareOverride ?? read
                     if hardware != .unknown, hardware != self.fanHardware { self.fanHardware = hardware }
+                    if self.fanHardwareOverride == nil, let n = read.savedCount, self.settings.knownFanCount != n {
+                        self.settings.knownFanCount = n
+                    }
                     self.evaluateAlerts()
                     if self.fanReleasePending {
                         self.applyFanMode(force: true)
