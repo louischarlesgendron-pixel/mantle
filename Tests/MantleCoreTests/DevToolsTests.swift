@@ -231,10 +231,13 @@ final class DevCleanupTests: XCTestCase {
 
     func testRefusesCacheFolderThatIsALink() {
         let home = "/Users/me", cache = "/Users/me/Library/Caches/Yarn"
-        XCTAssertTrue(DevCleanup.isInPlace(cache, resolved: cache, home: home, resolvedHome: home))
-        XCTAssertFalse(DevCleanup.isInPlace(cache, resolved: "/Users/me/Library/Keychains", home: home, resolvedHome: home))
-        XCTAssertFalse(DevCleanup.isInPlace("/tmp/x", resolved: "/tmp/x", home: home, resolvedHome: home))
+        func inPlace(_ p: String, links: Set<String> = []) -> Bool { DevCleanup.isInPlace(p, home: home) { links.contains($0) } }
+        XCTAssertTrue(inPlace(cache))
+        XCTAssertFalse(inPlace(cache, links: [cache]))
+        XCTAssertFalse(inPlace(cache, links: ["/Users/me/Library/Caches"]))
+        XCTAssertFalse(inPlace("/tmp/x"))
+        XCTAssertFalse(inPlace("/Users/me/Library/../../x"))
         // A home folder that is itself reached through a link is fine.
-        XCTAssertTrue(DevCleanup.isInPlace(cache, resolved: "/Volumes/Big/me/Library/Caches/Yarn", home: home, resolvedHome: "/Volumes/Big/me"))
+        XCTAssertTrue(inPlace(cache, links: [home]))
     }
 }

@@ -126,13 +126,14 @@ public enum DevCleaner {
     }
 
     /// Deletes everything inside `path` (which stays). Each item is checked again right before
-    /// it goes, after resolving symlinks, so a link can't lead outside the cache. A cache folder that is itself a link is refused.
+    /// it goes, after resolving symlinks, so a link can't lead outside the cache.
+    /// A cache folder that is itself a link, or sits behind one, is refused.
     static func deleteContents(of path: String) throws {
         let fm = FileManager.default
         guard fm.fileExists(atPath: path) else { return }
         let dir = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
-        let realHome = URL(fileURLWithPath: home).resolvingSymlinksInPath().path
-        guard DevCleanup.isInPlace(path, resolved: dir, home: home, resolvedHome: realHome) else {
+        let isLink = { (p: String) in (try? fm.destinationOfSymbolicLink(atPath: p)) != nil }
+        guard DevCleanup.isInPlace(path, home: home, isLink: isLink) else {
             throw Failure(message: "\((path as NSString).lastPathComponent) is a link to another folder, so Mantle left it alone.")
         }
         guard DevCleanup.isSafeToDelete(dir, home: home) else {
