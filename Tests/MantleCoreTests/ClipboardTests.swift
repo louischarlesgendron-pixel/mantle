@@ -183,4 +183,53 @@ final class ClipboardTests: XCTestCase {
         XCTAssertEqual(loaded.items.first?.content, "hi")
         XCTAssertNil(loaded.items.first?.imageWidth)
     }
+
+    // MARK: Security
+
+    func testFilePathWithNewlineStaysOnePath() throws {
+        let odd = "/Users/me/Downloads/report\n/Users/me/.ssh/id_ed25519"
+        let item = ClipItem.files([odd, "/b"])
+        XCTAssertEqual(item.filePaths, [odd, "/b"])
+        let back = try JSONDecoder().decode(ClipItem.self, from: JSONEncoder().encode(item))
+        XCTAssertEqual(back.filePaths, [odd, "/b"])
+        // Entries saved by older versions have no list.
+        XCTAssertEqual(ClipItem(kind: .files, content: "/a\n/b").filePaths, ["/a", "/b"])
+    }
+
+    func testSkipsCopyMadeJustBeforeLeavingAnIgnoredApp() {
+        let ignored = ClipboardPolicy.defaultExcludedApps
+        func record(_ recent: [String]) -> Bool {
+            ClipboardPolicy.shouldRecord(types: ["public.utf8-plain-text"], sourceBundleID: "com.apple.Safari",
+                                         recentBundleIDs: recent, excludedApps: ignored, ownBundleID: "me")
+        }
+        XCTAssertFalse(record(["com.bitwarden.desktop"]))
+        XCTAssertFalse(record(["com.apple.finder", "com.1password.1password"]))
+        XCTAssertTrue(record(["com.apple.finder", "me"]))
+        XCTAssertTrue(record([]))
+    }
+
+    func testForgetsOldItemsButNotPinnedOnes() {
+        let now = Date(timeIntervalSince1970: 10_000_000)
+        func item(_ s: String, days: Double, pinned: Bool = false) -> ClipItem {
+            ClipItem(kind: .text, content: s, date: now.addingTimeInterval(-days * 86_400), pinned: pinned)
+        }
+        var h = ClipboardHistory(items: [item("new", days: 1), item("old", days: 8), item("kept", days: 90, pinned: true)])
+        XCTAssertFalse(h.removeExpired(days: 0, now: now), "0 means never")
+        XCTAssertEqual(h.items.count, 3)
+        XCTAssertTrue(h.removeExpired(days: 7, now: now))
+        XCTAssertEqual(h.items.map(\.content), ["new", "kept"])
+        XCTAssertFalse(h.removeExpired(days: 7, now: now))
+    }
+
+    func testSavedFilesArePrivate() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("clip.json")
+        let store = JSONFileStore<ClipboardHistory>(url: url)
+        for _ in 0..<2 {   // a new file, then a replaced one
+            try store.save(ClipboardHistory())
+            XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, 0o600)
+        }
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: dir.path)[.posixPermissions] as? Int, 0o700)
+    }
 }

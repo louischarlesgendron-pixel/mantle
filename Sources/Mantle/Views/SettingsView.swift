@@ -378,14 +378,12 @@ private struct GeneralSettings: View {
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url, let data = try? Data(contentsOf: url) else { return }
         // Any other JSON used to decode as "all defaults" and wipe your settings silently.
-        guard var s = AppSettings.decodeExport(data) else {
+        guard let s = AppSettings.decodeExport(data) else {
             model.showToast("That file isn't a Mantle settings export. Nothing changed.", warning: true, settings: "general")
             return
         }
-        // The fan count describes this Mac, not the one the file came from.
-        s.knownFanCount = model.settings.knownFanCount
-        model.settings = s
-        model.showToast("Settings imported", settings: "general")
+        model.settings = s.imported(over: model.settings)
+        model.showToast("Settings imported", detail: "Your privacy protections were kept", settings: "general")
     }
 }
 
@@ -508,7 +506,13 @@ private struct ClipboardSettings: View {
                 Stepper("Keep \(model.settings.clipboardMaxItems) items", value: $model.settings.clipboardMaxItems,
                         in: 10...5000, step: 50)
                 Toggle("Keep copied images", isOn: $model.settings.clipboardKeepImages)
-                Text("Pinned items are always kept. Copies from password managers are never recorded.")
+                Picker("Forget items after", selection: $model.settings.clipboardMaxAgeDays) {
+                    Text("Never").tag(0)
+                    Text("1 day").tag(1)
+                    Text("7 days").tag(7)
+                    Text("30 days").tag(30)
+                }
+                Text("Pinned items are always kept. Copies made in password manager apps, or marked private, aren't recorded. A password copied from a browser extension may be.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Auto Clear") {

@@ -11,7 +11,10 @@ public final class PasteboardMonitor {
     /// Every copy by another app, recorded or not (auto-clear must also time copies from
     /// excluded apps such as password managers, which are never recorded).
     public var onAnyChange: (() -> Void)?
-    public var shouldRecord: (_ types: [String], _ sourceBundleID: String?) -> Bool = { _, _ in true }
+    /// Mantle itself put something on the clipboard (auto-clear times those copies too).
+    public var onOwnCopy: (() -> Void)?
+    /// `recentBundleIDs`: apps that left the front since the last check.
+    public var shouldRecord: (_ types: [String], _ sourceBundleID: String?, _ recentBundleIDs: [String]) -> Bool = { _, _, _ in true }
     /// Set by the app; returns cleaned text to put back on the clipboard, or nil.
     public var transformText: ((String) -> String?)?
     /// Where copied images are saved as PNG files (and read back from when re-copied).
@@ -23,6 +26,10 @@ public final class PasteboardMonitor {
     private var timer: Timer?
     /// Change counts caused by our own writes, which must not be recorded again.
     private var ownWrites: Set<Int> = []
+    /// Apps that left the front since the last poll: a copy made just before switching apps
+    /// belongs to one of them, not to the app that is in front by the time we look.
+    private var leftFront: [String] = []
+    private var frontObserver: NSObjectProtocol?
 
     public init(pasteboard: NSPasteboard = .general) {
         self.pasteboard = pasteboard
@@ -32,6 +39,12 @@ public final class PasteboardMonitor {
     public func start(interval: TimeInterval = 0.4) {
         stop()
         lastChangeCount = pasteboard.changeCount
+        frontObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didDeactivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard let id = app?.bundleIdentifier else { return }
+            MainActor.assumeIsolated { () -> Void in self?.appLeftFront(id) }
+        }
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { () -> Void in _ = self?.poll() }
         }
@@ -43,11 +56,19 @@ public final class PasteboardMonitor {
     public func stop() {
         timer?.invalidate()
         timer = nil
+        if let frontObserver { NSWorkspace.shared.notificationCenter.removeObserver(frontObserver) }
+        frontObserver = nil
+        leftFront = []
     }
+
+    /// Public so tests can stand in for the notification.
+    public func appLeftFront(_ bundleID: String) { leftFront.append(bundleID) }
 
     /// Checks once. Public so tests can drive it without waiting for the timer.
     @discardableResult
     public func poll() -> ClipItem? {
+        let recent = leftFront
+        leftFront = []
         let count = pasteboard.changeCount
         guard count != lastChangeCount else { return nil }
         lastChangeCount = count
@@ -56,7 +77,7 @@ public final class PasteboardMonitor {
         onAnyChange?()
         let types = (pasteboard.types ?? []).map(\.rawValue)
         let source = NSWorkspace.shared.frontmostApplication
-        guard shouldRecord(types, source?.bundleIdentifier) else { return nil }
+        guard shouldRecord(types, source?.bundleIdentifier, recent) else { return nil }
         guard var item = PasteboardMonitor.read(pasteboard, sourceApp: source?.localizedName,
                                                 imageDirectory: recordImages ? imageDirectory : nil) else { return nil }
 
@@ -73,7 +94,7 @@ public final class PasteboardMonitor {
     public static func read(_ pb: NSPasteboard, sourceApp: String?, imageDirectory: URL? = nil) -> ClipItem? {
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
            !urls.isEmpty {
-            return ClipItem(kind: .files, content: urls.map(\.path).joined(separator: "\n"), sourceApp: sourceApp)
+            return ClipItem.files(urls.map(\.path), sourceApp: sourceApp)
         }
         if let text = pb.string(forType: .string), !text.isEmpty {
             return ClipItem.fromText(text, sourceApp: sourceApp)
@@ -102,8 +123,10 @@ public final class PasteboardMonitor {
         let url = directory.appendingPathComponent(name)
         if !FileManager.default.fileExists(atPath: url.path) {
             do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                        attributes: [.posixPermissions: 0o700])
                 try png.write(to: url, options: [.atomic])
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             } catch {
                 NSLog("Mantle: couldn't save copied image: \(error)")
                 return nil
@@ -156,10 +179,11 @@ public final class PasteboardMonitor {
 
     public func clear() {
         pasteboard.clearContents()
-        markOwnWrite()
+        markOwnWrite(isCopy: false)
     }
 
-    private func markOwnWrite() {
+    private func markOwnWrite(isCopy: Bool = true) {
+        if isCopy { onOwnCopy?() }
         ownWrites.insert(pasteboard.changeCount)
         lastChangeCount = pasteboard.changeCount
     }

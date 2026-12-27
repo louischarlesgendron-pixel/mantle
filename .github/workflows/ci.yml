@@ -7,9 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       gui_checks:
-        description: "Open Mantle windows on screen to check them (pops windows on the runner Mac)"
+        description: "Open Mantle windows on screen to check them (on the runner)"
         type: boolean
         default: false
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -22,15 +25,14 @@ defaults:
 
 jobs:
   build-and-test:
-    # Louis's own Mac, never GitHub's paid macOS runners. If no runner is registered
-    # for this repo, jobs wait in the queue and cost nothing.
-    runs-on: [self-hosted, macOS, ARM64]
-    # Only code from this repo's own branches runs on the Mac. PRs from forks
-    # (someone else's code) never reach the runner.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # GitHub's standard macOS runner: free for public repos, and thrown away after each job.
+    # Keep it on GitHub's runners.
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Use full Xcode (Command Line Tools lack SwiftUI macros), without sudo
         run: |
@@ -73,7 +75,7 @@ jobs:
           done
 
       - name: Build the app bundle
-        # Ad-hoc: the runner service has no access to the login keychain (errSecInternalComponent).
+        # Ad-hoc: CI has no signing certificate. build-app.sh also runs check-hardening.sh.
         run: CODESIGN_IDENTITY=- BUILD_NUMBER=${{ github.run_number }} ./scripts/build-app.sh
 
       - name: App icon is in the bundle and macOS can read it

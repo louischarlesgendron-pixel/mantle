@@ -7,6 +7,9 @@ set -euo pipefail
 
 REPO="louischarlesgendron-pixel/mantle"
 API="https://api.github.com/repos/$REPO/releases"
+# Only an app signed by Mantle's own developer team is installed (same team as
+# UpdateTrust.officialTeamID in the app).
+TEAM="ASN538CTQA"
 
 say() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -59,7 +62,9 @@ mkdir "$WORK/extracted"
 ditto -x -k "$WORK/Mantle.zip" "$WORK/extracted"
 NEW="$WORK/extracted/Mantle.app"
 [[ -d "$NEW" ]] || die "The download didn't contain Mantle.app."
-codesign --verify --deep --strict "$NEW" 2>/dev/null || die "The app's signature is invalid, so nothing was installed."
+REQUIREMENT="identifier \"app.mantle.Mantle\" and anchor apple generic and certificate leaf[subject.OU] = \"$TEAM\""
+codesign --verify --deep --strict "-R=$REQUIREMENT" "$NEW" 2>/dev/null \
+  || die "The app isn't signed by Mantle's developer, so nothing was installed. (Versions before 1.1.4 can't be installed this way.)"
 
 # Pick where to install, never with sudo.
 if [[ -w /Applications ]]; then

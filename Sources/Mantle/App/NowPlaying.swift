@@ -88,26 +88,27 @@ final class NowPlayingController: ObservableObject {
     }
 
     private func loadArtwork(for i: NowPlayingInfo, key: String) {
-        let player = i.player
-        let url = i.artworkURL
-        queue.async { [weak self] in
-            var image: NSImage?
-            if player == .music {
-                image = Self.musicArtwork()
-            } else if let url, let data = try? Data(contentsOf: url) {
-                image = NSImage(data: data)
+        if i.player == .music {
+            queue.async { [weak self] in
+                let image = Self.musicArtwork()
+                DispatchQueue.main.async { MainActor.assumeIsolated { () -> Void in self?.showArtwork(image, key: key) } }
             }
-            guard let image else { return }
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { () -> Void in
-                    guard let self else { return }
-                    self.artworkCache = (key, image)
-                    if var cur = self.info, "\(cur.player.rawValue)|\(cur.title)|\(cur.album)" == key {
-                        cur.artwork = image
-                        self.info = cur
-                    }
-                }
-            }
+        } else if let url = i.artworkURL {
+            let request = URLRequest(url: url, timeoutInterval: 15)
+            URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
+                // Covers are well under a megabyte.
+                let image = data.flatMap { $0.count <= 10_000_000 ? NSImage(data: $0) : nil }
+                DispatchQueue.main.async { MainActor.assumeIsolated { () -> Void in self?.showArtwork(image, key: key) } }
+            }.resume()
+        }
+    }
+
+    private func showArtwork(_ image: NSImage?, key: String) {
+        guard let image else { return }
+        artworkCache = (key, image)
+        if var cur = info, "\(cur.player.rawValue)|\(cur.title)|\(cur.album)" == key {
+            cur.artwork = image
+            info = cur
         }
     }
 
@@ -170,41 +171,36 @@ final class NowPlayingController: ObservableObject {
         return .success(out)
     }
 
-    /// One round trip: every field joined by a separator nobody puts in a song title.
+    /// One round trip. A list, not one joined string: a title could contain any separator.
     nonisolated private static func read(_ p: NowPlayingInfo.Player) -> Result<NowPlayingInfo?, Denied> {
-        let sep = "‖"
         let source: String
         switch p {
         case .spotify:
             source = """
             tell application id "com.spotify.client"
-              if player state is stopped then return ""
+              if player state is stopped then return {}
               set t to current track
-              return (name of t) & "\(sep)" & (artist of t) & "\(sep)" & (album of t) & "\(sep)" & (player state as string) & "\(sep)" & (player position as string) & "\(sep)" & ((duration of t) / 1000 as string) & "\(sep)" & (artwork url of t)
+              return {(get name of t), (get artist of t), (get album of t), (player state as string), (player position as string), ((duration of t) / 1000 as string), (get artwork url of t)}
             end tell
             """
         case .music:
             source = """
             tell application id "com.apple.Music"
-              if player state is stopped then return ""
+              if player state is stopped then return {}
               set t to current track
-              return (name of t) & "\(sep)" & (artist of t) & "\(sep)" & (album of t) & "\(sep)" & (player state as string) & "\(sep)" & (player position as string) & "\(sep)" & (duration of t as string) & "\(sep)"
+              return {(get name of t), (get artist of t), (get album of t), (player state as string), (player position as string), (duration of t as string)}
             end tell
             """
         }
         switch run(source) {
         case .failure(let e): return .failure(e)
         case .success(let d):
-            let parts = (d.stringValue ?? "").components(separatedBy: sep)
-            guard parts.count >= 7, !parts[0].isEmpty else { return .success(nil) }
-            // "nan"/"inf" parse as numbers too; they would crash the time display.
-            func num(_ s: String) -> Double {
-                let v = Double(s.replacingOccurrences(of: ",", with: ".")) ?? 0
-                return v.isFinite ? max(0, v) : 0
-            }
-            return .success(NowPlayingInfo(player: p, title: parts[0], artist: parts[1], album: parts[2],
-                                           isPlaying: parts[3] == "playing", position: num(parts[4]), duration: num(parts[5]),
-                                           artworkURL: URL(string: parts[6]), artwork: nil))
+            guard d.numberOfItems > 0 else { return .success(nil) }
+            let fields = (1...d.numberOfItems).map { d.atIndex($0)?.stringValue ?? "" }
+            guard let t = TrackFields(fields) else { return .success(nil) }
+            return .success(NowPlayingInfo(player: p, title: t.title, artist: t.artist, album: t.album,
+                                           isPlaying: t.isPlaying, position: t.position, duration: t.duration,
+                                           artworkURL: t.artworkURL, artwork: nil))
         }
     }
 

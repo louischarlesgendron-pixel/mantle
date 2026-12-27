@@ -117,7 +117,7 @@ final class PasteboardIntegrationTests: XCTestCase {
 
     func testSkipsConcealedCopies() {
         let monitor = PasteboardMonitor(pasteboard: pb)
-        monitor.shouldRecord = { types, source in
+        monitor.shouldRecord = { types, source, _ in
             ClipboardPolicy.shouldRecord(types: types, sourceBundleID: source, excludedApps: [], ownBundleID: nil)
         }
         pb.clearContents()
@@ -131,6 +131,28 @@ final class PasteboardIntegrationTests: XCTestCase {
         monitor.write(text: "written by Mantle")
         XCTAssertNil(monitor.poll())
         XCTAssertEqual(pb.string(forType: .string), "written by Mantle")
+    }
+
+    func testRemembersAppsThatLeftTheFrontUntilTheNextPoll() {
+        let monitor = PasteboardMonitor(pasteboard: pb)
+        var seen: [[String]] = []
+        monitor.shouldRecord = { _, _, recent in seen.append(recent); return recent.isEmpty }
+        monitor.appLeftFront("com.bitwarden.desktop")
+        pb.clearContents(); pb.setString("hunter2", forType: .string)
+        XCTAssertNil(monitor.poll())
+        pb.clearContents(); pb.setString("later", forType: .string)
+        XCTAssertEqual(monitor.poll()?.content, "later")
+        XCTAssertEqual(seen, [["com.bitwarden.desktop"], []])
+    }
+
+    func testOwnCopiesAreReportedButClearingIsNot() {
+        let monitor = PasteboardMonitor(pasteboard: pb)
+        var count = 0
+        monitor.onOwnCopy = { count += 1 }
+        monitor.write(text: "secret"); monitor.copy(.fromText("again"))
+        XCTAssertEqual(count, 2)
+        monitor.clear()
+        XCTAssertEqual(count, 2)
     }
 
     func testFileCopies() throws {

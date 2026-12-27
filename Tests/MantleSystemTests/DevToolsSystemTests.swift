@@ -151,6 +151,18 @@ final class FileConverterTests: XCTestCase {
         XCTAssertLessThanOrEqual(pixelSize(out.url).0, 80)
     }
 
+    func testPlacingNeverReplacesAFile() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("mantle-place-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let work = folder.appendingPathComponent(".work"), taken = folder.appendingPathComponent("a.jpg"), free = folder.appendingPathComponent("b.jpg")
+        try Data("new".utf8).write(to: work); try Data("old".utf8).write(to: taken)
+        var names = [taken, free]   // someone took the first name after it was picked
+        XCTAssertEqual(try FileConverter.place(work) { names.removeFirst() }, free)
+        XCTAssertEqual(try String(contentsOf: taken, encoding: .utf8), "old")
+        XCTAssertEqual(try String(contentsOf: free, encoding: .utf8), "new")
+    }
+
     func testMovieToSmallerMP4() async throws {
         let movie = try await makeMovie()
         let out = try await FileConverter.convert(movie, ConvertRequest(target: .mp4, size: ConvertSize(maxSide: 1280)))
@@ -193,6 +205,14 @@ final class DevCleanerTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: cache), "the folder itself stays")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: cache), [])
         XCTAssertTrue(FileManager.default.fileExists(atPath: outside))
+    }
+
+    func testRefusesCacheThatIsALink() throws {
+        try write("precious/file.txt", bytes: 10)
+        let link = (root as NSString).appendingPathComponent("cache")
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: (root as NSString).appendingPathComponent("precious"))
+        XCTAssertThrowsError(try DevCleaner.deleteContents(of: link))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent("precious/file.txt")))
     }
 
     func testRefusesOutsideHome() {

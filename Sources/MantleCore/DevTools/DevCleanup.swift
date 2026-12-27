@@ -49,7 +49,7 @@ public enum DevCleanup {
         CleanupTarget(id: .simulators, title: "Old simulators", symbol: "ipad.and.iphone",
                       detail: "Simulators for iOS versions you no longer have installed. Your working simulators stay.",
                       paths: ["~/Library/Developer/CoreSimulator/Devices"],
-                      method: .command(tool: "xcrun", arguments: ["simctl", "delete", "unavailable"], fallbackToContents: false)),
+                      method: .command(tool: "/usr/bin/xcrun", arguments: ["simctl", "delete", "unavailable"], fallbackToContents: false)),
         CleanupTarget(id: .simulatorCaches, title: "Simulator caches", symbol: "square.stack.3d.up",
                       detail: "Shader and dyld caches the simulators rebuild on their next launch.",
                       paths: ["~/Library/Developer/CoreSimulator/Caches"]),
@@ -104,6 +104,20 @@ public enum DevCleanup {
                      "Library/Caches", "Documents", "Desktop", "Downloads", "Pictures", "Movies", "Music",
                      "Applications", "Public", ".ssh", ".gnupg", ".config", ".cargo", ".gradle", ".npm"]
         return Set(names.map { ($0.isEmpty ? home : (home as NSString).appendingPathComponent($0)) })
+    }
+
+    /// Whether a cache folder really is where the catalog says: inside the home folder, with no
+    /// link on the way. Clearing a folder that is a link would empty the place it points to.
+    /// (The home folder itself may be reached through one.)
+    public static func isInPlace(_ path: String, home: String, isLink: (String) -> Bool) -> Bool {
+        guard path.hasPrefix(home + "/") else { return false }
+        var current = home
+        for part in path.dropFirst(home.count).split(separator: "/") {
+            if part == ".." { return false }
+            current += "/" + part
+            if isLink(current) { return false }
+        }
+        return true
     }
 
     /// Whether `path` (already resolved: no symlinks, no "..") may be deleted: inside the home

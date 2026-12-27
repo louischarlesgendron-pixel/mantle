@@ -118,6 +118,8 @@ struct CleanupPage: View {
                     cleanup.clear(t)
                 }
             }
+        case .notMeasured:
+            Button("Measure") { cleanup.measure(t) }.controlSize(.small).help("Ask \(t.title) how much can be cleared")
         case .denied:
             Button("Allow") { cleanup.openFullDiskAccess() }.controlSize(.small)
         case .unavailable, .failed:
@@ -159,7 +161,8 @@ struct CleanupPage: View {
             } else if list.isEmpty && !cleanup.scanningProjects {
                 emptyNote("No node_modules in \(cleanup.projectFolders.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")).")
             }
-            ForEach(list.prefix(30)) { nm in nodeRow(nm, last: nm.id == list.prefix(30).last?.id) }
+            // All of them: Delete must never remove a folder that isn't on the list.
+            ForEach(list) { nm in nodeRow(nm, last: nm.id == list.last?.id) }
 
             if !list.isEmpty {
                 HStack {

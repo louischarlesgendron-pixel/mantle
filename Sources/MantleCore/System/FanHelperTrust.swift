@@ -80,11 +80,14 @@ public enum AppleScriptQuoting {
         return "\"" + escaped + "\""
     }
 
-    /// `do shell script` source that runs `/bin/bash <script> <args...>` as administrator.
-    /// Every path goes through AppleScript's `quoted form of`, which makes it one safe shell word.
-    public static func adminShellScript(script: String, arguments: [String]) -> String? {
-        guard let s = literal(script) else { return nil }
-        var parts = ["\"/bin/bash \" & quoted form of \(s)"]
+    /// `do shell script` source that runs `source` in bash as administrator, with `arguments`
+    /// as $1, $2... The script travels inside the command (base64, so nothing in it needs
+    /// quoting) instead of as a file path: a file could be swapped by another program while
+    /// the password prompt is open. Arguments go through AppleScript's `quoted form of`.
+    public static func adminInlineScript(source: String, arguments: [String]) -> String? {
+        let encoded = Data(source.utf8).base64EncodedString()
+        guard !encoded.isEmpty else { return nil }
+        var parts = ["\"/bin/bash -c \\\"$(printf %s \(encoded) | /usr/bin/base64 -D)\\\" mantle\""]
         for a in arguments {
             guard let l = literal(a) else { return nil }
             parts.append("\" \" & quoted form of \(l)")

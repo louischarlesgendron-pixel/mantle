@@ -121,4 +121,12 @@ final class UpdateTests: XCTestCase {
         XCTAssertEqual(back.skippedVersion, "1.2.0")
         XCTAssertEqual(back.lastUpdateCheck, t.lastUpdateCheck)
     }
+
+    func testOfficialRequirementMatchesInstallScript() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .resolvingSymlinksInPath()
+        XCTAssertEqual(UpdateTrust.officialRequirement, FanHelperAccess.requirement(teamID: UpdateTrust.officialTeamID))
+        let script = try String(contentsOf: root.appendingPathComponent("scripts/install.sh"), encoding: .utf8)
+        XCTAssertTrue(script.contains("\nTEAM=\"\(UpdateTrust.officialTeamID)\"\n"))
+    }
 }

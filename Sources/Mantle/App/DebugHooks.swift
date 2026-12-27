@@ -1,3 +1,5 @@
+// Debug builds only (CONFIG=debug ./scripts/build-app.sh): releases must not take commands from other apps.
+#if DEBUG
 import AppKit
 import MantleCore
 import MantleSystem
@@ -290,3 +292,4 @@ enum DebugHooks {
         }
     }
 }
+#endif

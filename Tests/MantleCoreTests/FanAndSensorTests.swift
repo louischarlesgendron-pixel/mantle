@@ -305,13 +305,13 @@ final class AppleScriptQuotingTests: XCTestCase {
         XCTAssertNil(AppleScriptQuoting.literal("a\nb"))
         XCTAssertNil(AppleScriptQuoting.literal("a\rb"))
         XCTAssertNil(AppleScriptQuoting.literal(""))
-        XCTAssertNil(AppleScriptQuoting.adminShellScript(script: "/x", arguments: ["bad\npath"]))
+        XCTAssertNil(AppleScriptQuoting.adminInlineScript(source: "true", arguments: ["bad\npath"]))
     }
 
     func testBuildsAdminCommand() {
-        XCTAssertEqual(AppleScriptQuoting.adminShellScript(script: "/A/install.sh", arguments: ["/A b/Mantle.app"]),
-                       "do shell script \"/bin/bash \" & quoted form of \"/A/install.sh\" & \" \" & quoted form of \"/A b/Mantle.app\" with administrator privileges")
-        XCTAssertEqual(AppleScriptQuoting.adminShellScript(script: "/A/install.sh", arguments: ["--uninstall"]),
-                       "do shell script \"/bin/bash \" & quoted form of \"/A/install.sh\" & \" \" & quoted form of \"--uninstall\" with administrator privileges")
+        // "echo" is ZWNobw== in base64.
+        XCTAssertEqual(AppleScriptQuoting.adminInlineScript(source: "echo", arguments: ["/A b/Mantle.app"]),
+                       #"do shell script "/bin/bash -c \"$(printf %s ZWNobw== | /usr/bin/base64 -D)\" mantle" & " " & quoted form of "/A b/Mantle.app" with administrator privileges"#)
+        XCTAssertNil(AppleScriptQuoting.adminInlineScript(source: "", arguments: []))
     }
 }

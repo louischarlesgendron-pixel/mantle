@@ -9,6 +9,8 @@ final class CleanupModel: ObservableObject {
 
     enum RowState: Equatable {
         case measuring
+        /// Only measured when asked: it runs a tool from a folder other programs can change.
+        case notMeasured
         case size(Int64)
         /// macOS wouldn't let Mantle read it.
         case denied
@@ -62,13 +64,25 @@ final class CleanupModel: ObservableObject {
             await MainActor.run {
                 let m = CleanupModel.shared
                 m.present = present
-                for t in present where m.states[t.id] != .clearing { m.states[t.id] = .measuring }
+                for t in present where m.states[t.id] != .clearing {
+                    m.states[t.id] = Self.needsClick(t) ? .notMeasured : .measuring
+                }
             }
             await withTaskGroup(of: Void.self) { group in
-                for t in present { group.addTask { await Self.measureOne(t) } }
+                for t in present where !Self.needsClick(t) { group.addTask { await Self.measureOne(t) } }
             }
         }
         scanProjects()
+    }
+
+    /// Docker's tool usually lives in Homebrew's folder, which any program can write to, so
+    /// just opening the page must not run it.
+    nonisolated private static func needsClick(_ t: CleanupTarget) -> Bool { t.id == .docker }
+
+    func measure(_ t: CleanupTarget) {
+        guard states[t.id] == .notMeasured else { return }
+        states[t.id] = .measuring
+        Task.detached(priority: .userInitiated) { await Self.measureOne(t) }
     }
 
     nonisolated private static func measureOne(_ t: CleanupTarget) async {

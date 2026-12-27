@@ -80,7 +80,7 @@ public enum DevCleaner {
     }
 
     static func unavailableSimulators() throws -> [(udid: String, name: String, dataPath: String?)] {
-        let r = try ToolRunner.run("xcrun", ["simctl", "list", "devices", "-j"], timeout: 30)
+        let r = try ToolRunner.run("/usr/bin/xcrun", ["simctl", "list", "devices", "-j"], timeout: 30)
         guard r.status == 0 else { return [] }
         return DevCleanup.unavailableSimulators(json: Data(r.output.utf8))
     }
@@ -89,7 +89,7 @@ public enum DevCleaner {
     public static func isPresent(_ target: CleanupTarget) -> Bool {
         switch target.id {
         case .docker: return ToolRunner.locate("docker") != nil
-        case .simulators: return ToolRunner.locate("xcrun") != nil
+        case .simulators: return ToolRunner.locate("/usr/bin/xcrun") != nil
             && FileManager.default.fileExists(atPath: target.resolvedPaths(home: home)[0])
         default: return target.resolvedPaths(home: home).contains { FileManager.default.fileExists(atPath: $0) }
         }
@@ -127,10 +127,15 @@ public enum DevCleaner {
 
     /// Deletes everything inside `path` (which stays). Each item is checked again right before
     /// it goes, after resolving symlinks, so a link can't lead outside the cache.
+    /// A cache folder that is itself a link, or sits behind one, is refused.
     static func deleteContents(of path: String) throws {
         let fm = FileManager.default
         guard fm.fileExists(atPath: path) else { return }
         let dir = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        let isLink = { (p: String) in (try? fm.destinationOfSymbolicLink(atPath: p)) != nil }
+        guard DevCleanup.isInPlace(path, home: home, isLink: isLink) else {
+            throw Failure(message: "\((path as NSString).lastPathComponent) is a link to another folder, so Mantle left it alone.")
+        }
         guard DevCleanup.isSafeToDelete(dir, home: home) else {
             throw Failure(message: "Refused to clear \(path).")
         }
