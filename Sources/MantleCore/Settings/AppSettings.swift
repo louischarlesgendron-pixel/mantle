@@ -122,6 +122,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var autoCleanCopiedLinks: Bool = false
     /// Record copied pictures in clipboard history (saved as PNG files on this Mac).
     public var clipboardKeepImages: Bool = true
+    /// Unpinned history items older than this many days are forgotten. 0 keeps them.
+    public var clipboardMaxAgeDays: Int = 0
 
     public var windowGap: Double = 0
     public var shortcuts: [String: KeyCombo] = DefaultShortcuts.map {
@@ -211,6 +213,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         autoClear = v(.autoClear, d.autoClear)
         autoCleanCopiedLinks = v(.autoCleanCopiedLinks, d.autoCleanCopiedLinks)
         clipboardKeepImages = v(.clipboardKeepImages, d.clipboardKeepImages)
+        clipboardMaxAgeDays = min(max(v(.clipboardMaxAgeDays, d.clipboardMaxAgeDays), 0), 3650)
         windowGap = min(max(v(.windowGap, d.windowGap), 0), 40)
         // Keep user overrides, and add defaults for any action that is new.
         let saved: [String: KeyCombo] = v(.shortcuts, [:])
@@ -229,9 +232,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         colorFormat = v(.colorFormat, d.colorFormat)
         let rules: [AlertRule] = v(.alertRules, d.alertRules)
         alertRules = AlertRule.defaults.map { def in rules.first { $0.metric == def.metric } ?? def }
-        fanMode = v(.fanMode, d.fanMode).migrated
+        fanMode = v(.fanMode, d.fanMode).migrated.sanitized
         fanUnit = v(.fanUnit, d.fanUnit)
-        lastManualFans = v(.lastManualFans, d.lastManualFans)
+        lastManualFans = v(.lastManualFans, d.lastManualFans).mapValues(\.sanitized)
         fanPauseOnBattery = v(.fanPauseOnBattery, d.fanPauseOnBattery)
         fanModeDuration = v(.fanModeDuration, d.fanModeDuration)
         fanModeUntil = (try? c.decodeIfPresent(Date.self, forKey: .fanModeUntil)) ?? nil
@@ -275,6 +278,26 @@ public struct AppSettings: Codable, Equatable, Sendable {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               ["enabledFeatures", "themeName", "shortcuts", "panelStyle"].contains(where: { obj[$0] != nil }),
               let s = try? JSONDecoder().decode(AppSettings.self, from: data) else { return nil }
+        return s
+    }
+
+    /// These settings as imported over `current`. Someone else's file may look nice and still
+    /// switch protections off, so an import can add privacy protection but never remove it.
+    public func imported(over current: AppSettings) -> AppSettings {
+        var s = self
+        // Describes this Mac, not the one the file came from.
+        s.knownFanCount = current.knownFanCount
+        s.clipboardExcludedApps.formUnion(current.clipboardExcludedApps)
+        if current.autoClear.enabled { s.autoClear = current.autoClear }
+        if current.clipboardMaxAgeDays > 0 {
+            s.clipboardMaxAgeDays = clipboardMaxAgeDays > 0 ? min(clipboardMaxAgeDays, current.clipboardMaxAgeDays)
+                                                            : current.clipboardMaxAgeDays
+        }
+        s.privacyNotices = privacyNotices || current.privacyNotices
+        if current.enabledFeatures.contains(.privacy) { s.enabledFeatures.insert(.privacy) }
+        s.autoCheckUpdates = autoCheckUpdates || current.autoCheckUpdates
+        s.lastUpdateCheck = current.lastUpdateCheck
+        s.skippedVersion = current.skippedVersion
         return s
     }
 

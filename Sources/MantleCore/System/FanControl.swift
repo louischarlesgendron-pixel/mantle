@@ -124,6 +124,15 @@ public enum FanMode: Codable, Hashable, Sendable {
         }
     }
 
+    /// Percentages from a file brought back into 0...100 (an absurd one would crash the label).
+    public var sanitized: FanMode {
+        switch self {
+        case .fixed(let p): return .fixed(percent: p.isFinite ? min(max(p, 0), 100) : 0)
+        case .manual(let t): return .manual(t.mapValues(\.sanitized))
+        default: return self
+        }
+    }
+
     /// Follows the temperature (a curve or a mood), so it needs fresh readings in the background.
     public var followsTemperature: Bool {
         switch self {
@@ -168,6 +177,14 @@ public enum FanTarget: Codable, Hashable, Sendable {
     case automatic
     case percent(Double)
     case rpm(Double)
+
+    var sanitized: FanTarget {
+        switch self {
+        case .percent(let p): return .percent(p.isFinite ? min(max(p, 0), 100) : 0)
+        case .rpm(let r): return .rpm(r.isFinite ? min(max(r, 0), 100_000) : 0)
+        case .automatic: return self
+        }
+    }
 
     /// The RPM to ask for, or nil to leave the fan to macOS.
     public func rpm(for fan: FanInfo) -> Double? {

@@ -49,7 +49,7 @@ public enum DevCleanup {
         CleanupTarget(id: .simulators, title: "Old simulators", symbol: "ipad.and.iphone",
                       detail: "Simulators for iOS versions you no longer have installed. Your working simulators stay.",
                       paths: ["~/Library/Developer/CoreSimulator/Devices"],
-                      method: .command(tool: "xcrun", arguments: ["simctl", "delete", "unavailable"], fallbackToContents: false)),
+                      method: .command(tool: "/usr/bin/xcrun", arguments: ["simctl", "delete", "unavailable"], fallbackToContents: false)),
         CleanupTarget(id: .simulatorCaches, title: "Simulator caches", symbol: "square.stack.3d.up",
                       detail: "Shader and dyld caches the simulators rebuild on their next launch.",
                       paths: ["~/Library/Developer/CoreSimulator/Caches"]),
@@ -104,6 +104,15 @@ public enum DevCleanup {
                      "Library/Caches", "Documents", "Desktop", "Downloads", "Pictures", "Movies", "Music",
                      "Applications", "Public", ".ssh", ".gnupg", ".config", ".cargo", ".gradle", ".npm"]
         return Set(names.map { ($0.isEmpty ? home : (home as NSString).appendingPathComponent($0)) })
+    }
+
+    /// Whether a cache folder really is where the catalog says. `resolved` and `resolvedHome` have
+    /// their symlinks followed: if they disagree, some folder on the way is a link to elsewhere
+    /// and clearing it would empty that place instead.
+    public static func isInPlace(_ path: String, resolved: String, home: String, resolvedHome: String) -> Bool {
+        guard path.hasPrefix(home + "/") else { return false }
+        // Compared without case: macOS disks usually ignore it.
+        return (resolvedHome + path.dropFirst(home.count)).lowercased() == resolved.lowercased()
     }
 
     /// Whether `path` (already resolved: no symlinks, no "..") may be deleted: inside the home

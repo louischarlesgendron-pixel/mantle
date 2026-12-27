@@ -37,13 +37,34 @@ public enum FileConverter {
         if !fm.isWritableFile(atPath: folder.path) {
             folder = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
         }
-        let out = FileConversion.outputURL(for: input, target: request.target, in: folder)
+        // Made under a name nobody else uses, then moved into place without ever replacing a
+        // file: two conversions running at once can want the same name.
+        let work = folder.appendingPathComponent(".mantle-\(UUID().uuidString)").appendingPathExtension(request.target.fileExtension)
+        defer { try? fm.removeItem(at: work) }
         switch request.target {
-        case .mp4: try await exportMovie(input, to: out, request, progress: progress)
-        case .gif where ConvertSource(url: input) == .video: try await makeGIF(input, to: out, request, progress: progress)
-        default: try convertImage(input, to: out, request)
+        case .mp4: try await exportMovie(input, to: work, request, progress: progress)
+        case .gif where ConvertSource(url: input) == .video: try await makeGIF(input, to: work, request, progress: progress)
+        default: try convertImage(input, to: work, request)
         }
+        let out = try place(work) { FileConversion.outputURL(for: input, target: request.target, in: folder) }
         return Output(url: out, bytes: fileSize(out), originalBytes: fileSize(input))
+    }
+
+    /// Moves `work` to the first name `next` offers that is still free.
+    static func place(_ work: URL, next: () -> URL) throws -> URL {
+        for _ in 0..<100 {
+            let out = next()
+            if renamex_np(work.path, out.path, UInt32(RENAME_EXCL)) == 0 { return out }
+            let code = errno
+            if code == EEXIST { continue }
+            // Some disks (exFAT, network shares) can't do that; moveItem also refuses to replace.
+            if code == ENOTSUP || code == EINVAL {
+                do { try FileManager.default.moveItem(at: work, to: out); return out }
+                catch CocoaError.fileWriteFileExists { continue }
+            }
+            throw Failure(message: "Couldn't save \(out.lastPathComponent): \(String(cString: strerror(code))).")
+        }
+        throw Failure(message: "Couldn't find a free name for the converted file.")
     }
 
     static func fileSize(_ url: URL) -> Int64 {
@@ -76,7 +97,7 @@ public enum FileConverter {
         // JPEG has no transparency: put see-through parts on white, not black.
         if request.target == .jpeg, hasAlpha(image), let flat = flatten(image) { image = flat }
         guard let dest = CGImageDestinationCreateWithURL(out as CFURL, type as CFString, 1, nil) else {
-            throw Failure(message: "Couldn't create \(out.lastPathComponent).")
+            throw Failure(message: "Couldn't create the \(request.target.title) file.")
         }
         var destProps: [CFString: Any] = [:]
         if request.target.isLossy { destProps[kCGImageDestinationLossyCompressionQuality] = request.quality }
@@ -84,8 +105,7 @@ public enum FileConverter {
         if let exif = props[kCGImagePropertyExifDictionary] { destProps[kCGImagePropertyExifDictionary] = exif }
         CGImageDestinationAddImage(dest, image, destProps as CFDictionary)
         guard CGImageDestinationFinalize(dest) else {
-            try? FileManager.default.removeItem(at: out)
-            throw Failure(message: "Couldn't write \(out.lastPathComponent).")
+            throw Failure(message: "Couldn't write the \(request.target.title) file.")
         }
     }
 
@@ -131,7 +151,6 @@ public enum FileConverter {
         }
         ticker.cancel()
         if box.session.status != .completed {
-            try? FileManager.default.removeItem(at: out)
             throw Failure(message: box.session.error?.localizedDescription ?? "Re-encoding failed.")
         }
         progress?(1)
@@ -152,7 +171,7 @@ public enum FileConverter {
         generator.requestedTimeToleranceAfter = tolerance
 
         guard let dest = CGImageDestinationCreateWithURL(out as CFURL, UTType.gif.identifier as CFString, plan.times.count, nil) else {
-            throw Failure(message: "Couldn't create \(out.lastPathComponent).")
+            throw Failure(message: "Couldn't create the \(request.target.title) file.")
         }
         let fileProps = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary
         CGImageDestinationSetProperties(dest, fileProps)
@@ -180,7 +199,6 @@ public enum FileConverter {
             progress?(Double(i + 1) / Double(plan.times.count))
         }
         guard added == plan.times.count, CGImageDestinationFinalize(dest) else {
-            try? FileManager.default.removeItem(at: out)
             throw Failure(message: "Couldn't make a GIF from \(input.lastPathComponent).")
         }
     }

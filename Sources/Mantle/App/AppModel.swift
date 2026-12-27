@@ -123,11 +123,13 @@ final class AppModel: ObservableObject {
     private var fanGovernor = FanGovernor()
     /// Debug hook only: pretend the Mac has this fan hardware.
     private var fanHardwareOverride: FanHardware?
+    #if DEBUG
     func debugFanHardware(_ h: FanHardware?) {
         fanHardwareOverride = h
         fanHardware = h ?? .unknown
         sampleSMC()
     }
+    #endif
     /// When targets were last sent to the helper (drift checks wait a little after that).
     private var lastFanApply = Date.distantPast
     /// Handing the fans back to macOS failed: keep retrying on later samples, since a fan
@@ -220,6 +222,9 @@ final class AppModel: ObservableObject {
         guard timer == nil else { return }
         windows.gap = settings.windowGap
         keepAwake.preventDisplaySleep = settings.keepAwakePreventDisplaySleep
+        tightenStoredFiles()
+        expireClipboard()
+        pruneClipboardImages()
         configurePasteboard()
         registerShortcuts()
         observeSystem()
@@ -278,6 +283,7 @@ final class AppModel: ObservableObject {
         }
         sample(SamplingPlan.at(tick: tickCount, panelVisible: panelVisible,
                                refreshEvery: Int(settings.refreshInterval), needs: samplingNeeds))
+        if tickCount % 3600 == 0 { expireClipboard() }
         if tickCount % 5 == 0 {
             set(\.accessibilityGranted, AccessibilityPermission.isGranted)
             // Starts the ⌘Q tap as soon as Accessibility is granted (and stops it if revoked).
@@ -351,6 +357,7 @@ final class AppModel: ObservableObject {
             clipboard.maxItems = settings.clipboardMaxItems
             scheduleClipboardSave()
         }
+        if settings.clipboardMaxAgeDays != old.clipboardMaxAgeDays { expireClipboard() }
         if settings.enabledFeatures.contains(.clipboard) != old.enabledFeatures.contains(.clipboard)
             || settings.enabledFeatures.contains(.cleanURL) != old.enabledFeatures.contains(.cleanURL)
             || settings.autoCleanCopiedLinks != old.autoCleanCopiedLinks
@@ -496,11 +503,12 @@ final class AppModel: ObservableObject {
             || settings.autoClear.enabled else { return }
         let ownID = Bundle.main.bundleIdentifier
         pasteboard.imageDirectory = Self.clipboardImagesDirectory
-        pasteboard.recordImages = settings.clipboardKeepImages
-        pasteboard.shouldRecord = { [weak self] types, source in
+        // With history off nothing lists the pictures, so don't save them either.
+        pasteboard.recordImages = settings.clipboardKeepImages && settings.enabledFeatures.contains(.clipboard)
+        pasteboard.shouldRecord = { [weak self] types, source, recent in
             guard let self else { return false }
             return MainActor.assumeIsolated {
-                ClipboardPolicy.shouldRecord(types: types, sourceBundleID: source,
+                ClipboardPolicy.shouldRecord(types: types, sourceBundleID: source, recentBundleIDs: recent,
                                              excludedApps: self.settings.clipboardExcludedApps, ownBundleID: ownID)
             }
         }
@@ -512,6 +520,9 @@ final class AppModel: ObservableObject {
             }
         }
         pasteboard.onAnyChange = { [weak self] in
+            MainActor.assumeIsolated { () -> Void in self?.lastCopyDate = Date() }
+        }
+        pasteboard.onOwnCopy = { [weak self] in
             MainActor.assumeIsolated { () -> Void in self?.lastCopyDate = Date() }
         }
         pasteboard.onCopy = { [weak self] item in
@@ -574,6 +585,23 @@ final class AppModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 600_000_000)
             guard !Task.isCancelled else { return }
             self?.saveClipboardNow()
+        }
+    }
+
+    /// Forgets unpinned copies older than the age picked in Settings (never, by default).
+    private func expireClipboard() {
+        if clipboard.removeExpired(days: settings.clipboardMaxAgeDays) { scheduleClipboardSave() }
+    }
+
+    /// Files saved by older versions could be read by other accounts on this Mac.
+    private func tightenStoredFiles() {
+        let fm = FileManager.default
+        let dir = Self.supportDirectory
+        for name in ["clipboard.json", "scratchpad.json", "snippets.json", "shelf.json"] {
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dir.appendingPathComponent(name).path)
+        }
+        for folder in [dir, Self.clipboardImagesDirectory] {
+            try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         }
     }
 

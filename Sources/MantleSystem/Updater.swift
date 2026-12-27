@@ -15,7 +15,6 @@ public enum UpdateError: LocalizedError {
     case signature(String)
     case cannotInstallHere
     case installFailed(String)
-    case builtElsewhere
 
     public var errorDescription: String? {
         switch self {
@@ -29,8 +28,6 @@ public enum UpdateError: LocalizedError {
         case .signature(let m): return "The downloaded app failed its signature check: \(m)"
         case .cannotInstallHere: return "Mantle can only update itself when it runs as Mantle.app. This looks like a development build."
         case .installFailed(let m): return "Couldn't install the update: \(m). Your current Mantle was left as it was."
-        case .builtElsewhere:
-            return "This Mantle was built from source with a different signature, so it can't verify the release. Reinstall with the install command (curl …/install.sh | bash), or run git pull and ./scripts/install-from-source.sh."
         }
     }
 }
@@ -39,11 +36,13 @@ public enum UpdateError: LocalizedError {
 public final class Updater: NSObject, @unchecked Sendable {
     public static let repo = "louischarlesgendron-pixel/mantle"
 
-    /// GitHub's "latest release" endpoint. Test copies (debug hooks on) may point it at a local
+    /// GitHub's "latest release" endpoint. Debug builds with hooks on may point it at a local
     /// stand-in with MANTLE_UPDATE_URL, so the whole update can be tried without publishing.
     static var latestURL: URL {
+        #if DEBUG
         let env = ProcessInfo.processInfo.environment
         if env["MANTLE_DEBUG_HOOKS"] == "1", let s = env["MANTLE_UPDATE_URL"], let u = URL(string: s) { return u }
+        #endif
         return URL(string: "https://api.github.com/repos/\(repo)/releases/latest")!
     }
     public static let bundleID = "app.mantle.Mantle"
@@ -147,9 +146,9 @@ public final class Updater: NSObject, @unchecked Sendable {
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    /// The new bundle must be Mantle, newer, and validly signed. A copy installed from a
-    /// Developer ID release also requires that team (see `requiredTeamID`). The download was
-    /// already matched against its release's SHA-256, fetched over HTTPS from GitHub.
+    /// The new bundle must be Mantle, newer, and signed by Mantle's own developer team
+    /// (`UpdateTrust.officialRequirement`). The SHA-256 only catches damaged downloads: it
+    /// comes from the same release, so whoever could replace the app could replace it too.
     static func validate(app: URL, newerThan current: AppVersion?, expecting tag: AppVersion) throws {
         guard let bundle = Bundle(url: app) else { throw UpdateError.wrongApp("Mantle.app is missing from the archive") }
         guard bundle.bundleIdentifier == bundleID else { throw UpdateError.wrongApp("unexpected bundle id") }
@@ -165,31 +164,14 @@ public final class Updater: NSObject, @unchecked Sendable {
             throw UpdateError.signature("couldn't read the code signature")
         }
         var requirement: SecRequirement?
-        if let team = requiredTeamID() {
-            guard let text = UpdateTrust.requirement(teamID: team),
-                  SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess else {
-                throw UpdateError.signature("bad requirement")
-            }
-        }
+        guard SecRequirementCreateWithString(UpdateTrust.officialRequirement as CFString, [], &requirement) == errSecSuccess,
+              let requirement else { throw UpdateError.signature("bad requirement") }
         // Strict + nested checks so a tampered helper inside the bundle is caught too.
         let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode)
         let status = SecStaticCodeCheckValidity(code, flags, requirement)
         guard status == errSecSuccess else {
-            let why = SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)"
-            if requirement == nil { throw UpdateError.signature(why) }
-            // This copy is signed by a developer team the release isn't (usually a copy built
-            // from source with someone's own certificate). Say how to update it instead.
-            throw UpdateError.builtElsewhere
+            throw UpdateError.signature(SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)")
         }
-    }
-
-    /// The team updates must be signed by: the one release.sh recorded in this copy's
-    /// Info.plist when it was released with a Developer ID. Nil for ad-hoc releases and builds
-    /// from a clone. (Not the team that signed the running copy: a build signed with a
-    /// developer's own certificate must still accept the published releases.)
-    static func requiredTeamID() -> String? {
-        let t = (Bundle.main.object(forInfoDictionaryKey: "MantleUpdateTeam") as? String)?.trimmingCharacters(in: .whitespaces)
-        return (t?.isEmpty ?? true) ? nil : t
     }
 
     // MARK: Install
@@ -226,18 +208,11 @@ public final class Updater: NSObject, @unchecked Sendable {
 
     @MainActor
     private func installWithPrivileges(newApp: URL, current: URL) throws {
-        // Paths go into AppleScript string literals (backslash and quote escaped), then
-        // `quoted form of` makes them safe shell words.
-        func literal(_ p: String) -> String {
-            "\"" + p.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        guard let script = AppleScriptQuoting.adminInlineScript(
+            source: UpdateTrust.privilegedSwapScript,
+            arguments: [newApp.path, current.path, UpdateTrust.officialRequirement]) else {
+            throw UpdateError.installFailed("the path to Mantle has characters the installer can't handle")
         }
-        let script = """
-        set dstPath to \(literal(current.path))
-        set src to quoted form of \(literal(newApp.path))
-        set dst to quoted form of dstPath
-        set bak to quoted form of (dstPath & ".mantle-old")
-        do shell script "/bin/rm -rf " & bak & " && /bin/mv " & dst & " " & bak & " && (/usr/bin/ditto " & src & " " & dst & " && /bin/rm -rf " & bak & " || (/bin/rm -rf " & dst & "; /bin/mv " & bak & " " & dst & "; exit 1))" with administrator privileges
-        """
         guard let apple = NSAppleScript(source: script) else { throw UpdateError.installFailed("couldn't prepare the installer") }
         var err: NSDictionary?
         apple.executeAndReturnError(&err)
@@ -252,13 +227,14 @@ public final class Updater: NSObject, @unchecked Sendable {
         // The path is an argument ($1), never part of the script text.
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "sleep 1; /usr/bin/open \"$1\"", "sh", app.path]
+        #if DEBUG
         if ProcessInfo.processInfo.environment["MANTLE_DEBUG_HOOKS"] == "1" {
             // A test copy relaunches with its own environment (settings folder, hooks), never
             // as a plain `open` that would start with the real settings.
             p.arguments = ["-c", "sleep 1; exec \"$1/Contents/MacOS/Mantle\" --notch-anywhere", "sh", app.path]
-        } else {
-            p.arguments = ["-c", "sleep 1; /usr/bin/open \"$1\"", "sh", app.path]
         }
+        #endif
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice

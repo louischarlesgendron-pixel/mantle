@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs (or removes) the root fan helper as a LaunchDaemon. Needs root.
 #
-#   sudo ./install-fan-helper.sh [path/to/Mantle.app]
+#   sudo ./install-fan-helper.sh [path/to/Mantle.app [signature requirement]]
 #   sudo ./install-fan-helper.sh --uninstall
 #
 # Without a path it uses, in order: the app this script lives in (when run from
@@ -15,6 +15,10 @@
 # build with no team (ad-hoc), this script writes the exact build's CDHash to
 # /Library/Application Support/Mantle/fanhelper-requirement.txt (root-owned) and the helper
 # trusts only that. A rebuilt ad-hoc app has a new CDHash, so run this again after updating.
+#
+# Everything is checked on, and installed from, a copy in a root-only folder: the app itself sits
+# where the user's other programs may be able to swap files between a check and the install.
+# The optional requirement is a code-signing requirement the app must meet (Mantle passes its own).
 set -euo pipefail
 
 LABEL="app.mantle.fanhelper"
@@ -40,8 +44,8 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   exit 0
 fi
 
-if [[ $# -gt 1 ]]; then
-  echo "Usage: sudo $0 [path/to/Mantle.app] | --uninstall" >&2
+if [[ $# -gt 2 ]]; then
+  echo "Usage: sudo $0 [path/to/Mantle.app [requirement]] | --uninstall" >&2
   exit 1
 fi
 
@@ -69,28 +73,41 @@ if [[ -z "$APP" ]]; then
 fi
 APP="$(cd "$APP" 2>/dev/null && pwd -P)" || { echo "Not a folder: ${1:-}" >&2; exit 1; }
 
-# --- Validate it ------------------------------------------------------------------------
-SRC="$APP/Contents/Helpers/$LABEL"
+# --- Copy it where only root can write ---------------------------------------------------
 if [[ "$APP" != *.app ]]; then
   echo "Not an app bundle (the name must end in .app): $APP" >&2; exit 1
 fi
+mkdir -p -- /Library/PrivilegedHelperTools
+STAGE="$(mktemp -d /Library/PrivilegedHelperTools/.mantle-install.XXXXXX)"
+trap 'rm -rf -- "$STAGE"' EXIT
+COPY="$STAGE/Mantle.app"
+ditto "$APP" "$COPY"
+
+# --- Validate the copy ------------------------------------------------------------------
+SRC="$COPY/Contents/Helpers/$LABEL"
 if [[ ! -f "$SRC" || -L "$SRC" ]]; then
   echo "No fan helper inside $APP (expected Contents/Helpers/$LABEL)." >&2; exit 1
 fi
-FOUND_ID="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Contents/Info.plist" 2>/dev/null || true)"
+FOUND_ID="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$COPY/Contents/Info.plist" 2>/dev/null || true)"
 if [[ "$FOUND_ID" != "$BUNDLE_ID" ]]; then
   echo "$APP is not Mantle (bundle id '$FOUND_ID', expected '$BUNDLE_ID')." >&2; exit 1
 fi
-if ! codesign --verify --strict "$APP" >/dev/null 2>&1; then
+if ! codesign --verify --deep --strict "$COPY" >/dev/null 2>&1; then
   echo "Mantle's code signature is not valid. Rebuild or reinstall it first." >&2; exit 1
+fi
+if [[ -n "${2:-}" ]] && ! codesign --verify --strict "-R=$2" "$COPY" >/dev/null 2>&1; then
+  echo "$APP isn't the Mantle that asked for this. Reinstall Mantle first." >&2; exit 1
 fi
 
 # --- Decide who the helper will trust ---------------------------------------------------
 # Read the app's signature, not just the helper's: the app is what connects.
-SIGINFO="$(codesign -dvvv "$APP" 2>&1 || true)"
+SIGINFO="$(codesign -dvvv "$COPY" 2>&1 || true)"
 TEAM="$(printf '%s\n' "$SIGINFO" | sed -n 's/^TeamIdentifier=//p' | head -1)"
 if [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]]; then
   REQUIREMENT="identifier \"$BUNDLE_ID\" and anchor apple generic and certificate leaf[subject.OU] = \"$TEAM\""
+  if ! codesign --verify --strict "-R=anchor apple generic and certificate leaf[subject.OU] = \"$TEAM\"" "$SRC" >/dev/null 2>&1; then
+    echo "The fan helper isn't signed by the same team as Mantle. Reinstall Mantle first." >&2; exit 1
+  fi
   echo "==> The helper will accept Mantle signed by team $TEAM."
 else
   CDHASH="$(printf '%s\n' "$SIGINFO" | sed -n 's/^CDHash=//p' | head -1)"
@@ -106,7 +123,6 @@ fi
 # --- Install ----------------------------------------------------------------------------
 launchctl bootout "system/$LABEL" 2>/dev/null || true
 
-mkdir -p -- /Library/PrivilegedHelperTools
 install -o root -g wheel -m 755 -- "$SRC" "$DEST"
 
 # The helper reads this only if it is root-owned and not writable by anyone else.

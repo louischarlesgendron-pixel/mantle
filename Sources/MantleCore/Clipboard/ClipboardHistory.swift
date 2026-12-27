@@ -9,8 +9,11 @@ public enum ClipKind: String, Codable, Sendable {
 public struct ClipItem: Codable, Identifiable, Hashable, Sendable {
     public var id: UUID
     public var kind: ClipKind
-    /// The text, the link, or the file paths joined by newlines.
+    /// The text, the link, or the file paths joined by newlines (for search and comparing;
+    /// `paths` is the real list, because a path may itself contain a newline).
     public var content: String
+    /// Copied files. Nil in histories saved before this existed.
+    public var paths: [String]?
     public var date: Date
     public var pinned: Bool
     public var sourceApp: String?
@@ -20,7 +23,7 @@ public struct ClipItem: Codable, Identifiable, Hashable, Sendable {
 
     public init(id: UUID = UUID(), kind: ClipKind, content: String, date: Date = Date(),
                 pinned: Bool = false, sourceApp: String? = nil,
-                imageWidth: Int? = nil, imageHeight: Int? = nil) {
+                imageWidth: Int? = nil, imageHeight: Int? = nil, paths: [String]? = nil) {
         self.id = id
         self.kind = kind
         self.content = content
@@ -29,6 +32,11 @@ public struct ClipItem: Codable, Identifiable, Hashable, Sendable {
         self.sourceApp = sourceApp
         self.imageWidth = imageWidth
         self.imageHeight = imageHeight
+        self.paths = paths
+    }
+
+    public static func files(_ paths: [String], date: Date = Date(), sourceApp: String? = nil) -> ClipItem {
+        ClipItem(kind: .files, content: paths.joined(separator: "\n"), date: date, sourceApp: sourceApp, paths: paths)
     }
 
     /// An image item for a PNG saved under `fileName` (named after its content hash,
@@ -53,7 +61,7 @@ public struct ClipItem: Codable, Identifiable, Hashable, Sendable {
     }
 
     public var filePaths: [String] {
-        kind == .files ? content.split(separator: "\n").map(String.init) : []
+        kind == .files ? paths ?? content.split(separator: "\n").map(String.init) : []
     }
 
     /// One line for list rows.
@@ -146,6 +154,17 @@ public struct ClipboardHistory: Codable, Equatable, Sendable {
         return matches.filter(\.pinned) + matches.filter { !$0.pinned }
     }
 
+    /// Forgets unpinned items copied more than `days` ago. 0 keeps everything.
+    /// Returns whether anything was removed.
+    @discardableResult
+    public mutating func removeExpired(days: Int, now: Date = Date()) -> Bool {
+        guard days > 0 else { return false }
+        let cutoff = now.addingTimeInterval(-Double(days) * 86_400)
+        let before = items.count
+        items.removeAll { !$0.pinned && $0.date < cutoff }
+        return items.count != before
+    }
+
     /// PNG files that items still point to. Any other file in the image folder can go.
     public var imageFileNames: Set<String> {
         Set(items.compactMap(\.imageFileName))
@@ -206,10 +225,13 @@ public enum ClipboardPolicy {
         "org.keepassxc.keepassxc",
     ]
 
-    public static func shouldRecord(types: [String], sourceBundleID: String?,
+    /// `recentBundleIDs`: apps that were in front at some point since the last check. The copy
+    /// may have come from any of them, so an ignored one there counts too.
+    public static func shouldRecord(types: [String], sourceBundleID: String?, recentBundleIDs: [String] = [],
                                     excludedApps: Set<String>, ownBundleID: String?) -> Bool {
         if types.isEmpty { return false }
         if types.contains(where: privateMarkerTypes.contains) { return false }
+        if recentBundleIDs.contains(where: excludedApps.contains) { return false }
         if let source = sourceBundleID {
             if excludedApps.contains(source) { return false }
             if let own = ownBundleID, source == own { return false }
@@ -255,7 +277,10 @@ public struct JSONFileStore<Value: Codable> {
         encoder.dateEncodingStrategy = .iso8601
         let data = try encoder.encode(value)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true)
+                                                withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
         try data.write(to: url, options: [.atomic])
+        // Private data: readable by this user only, also in backups and copies that keep modes.
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 }

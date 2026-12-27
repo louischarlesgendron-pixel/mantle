@@ -32,7 +32,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NotchController.shared.start()
             PrivacyController.shared.start()
             HoldToEdit.shared.install()
+            #if DEBUG
             DebugHooks.installIfEnabled()
+            #endif
             // Used by CI and on-Mac checks to prove these windows really open.
             if let i = args.firstIndex(of: "--render-previews"), i + 1 < args.count {
                 PreviewRenderer.run(to: args[i + 1])

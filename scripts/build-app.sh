@@ -9,8 +9,11 @@
 # Signing: if CODESIGN_IDENTITY is not set, the first "Apple Development" identity in your
 # keychain is used. With one, macOS keeps Accessibility permission across rebuilds.
 # Without one the app is ad-hoc signed and you must re-allow Accessibility after each rebuild.
-# Release builds (scripts/release.sh) pass a "Developer ID Application" identity explicitly and get
-# the hardened runtime plus a secure timestamp, which notarization requires.
+# Every build gets the hardened runtime: without it, any program could load its own code into
+# Mantle and use the permissions people gave it. "Developer ID Application" identities also get
+# a secure timestamp, which notarization requires.
+#
+# CONFIG=debug builds include the debug hooks (MANTLE_DEBUG_HOOKS); release builds never do.
 #
 # Optional env: VERSION (CFBundleShortVersionString), BUILD_NUMBER (CFBundleVersion).
 set -euo pipefail
@@ -54,12 +57,6 @@ if [[ -z "${VERSION:-}" ]]; then
   TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)"
   [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && VERSION="${TAG#v}"
 fi
-# Releases signed with a Developer ID record their team; the app then only accepts updates
-# signed by that team. Ad-hoc releases and builds from a clone leave it empty.
-if [[ -n "${UPDATE_TEAM:-}" ]]; then
-  /usr/libexec/PlistBuddy -c "Add :MantleUpdateTeam string $UPDATE_TEAM" "$APP/Contents/Info.plist"
-fi
-
 if [[ -n "${VERSION:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 fi
@@ -76,14 +73,11 @@ else
   echo "==> Signing with: $IDENTITY"
 fi
 cp scripts/install-fan-helper.sh "$APP/Contents/Resources/"
-if [[ "$IDENTITY" == *"Developer ID Application"* ]]; then
-  # Hardened runtime + secure timestamp: required for notarization.
-  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP/Contents/Helpers/app.mantle.fanhelper"
-  codesign --force --options runtime --timestamp --entitlements Resources/Mantle.entitlements --sign "$IDENTITY" "$APP"
-else
-  codesign --force --sign "$IDENTITY" "$APP/Contents/Helpers/app.mantle.fanhelper"
-  codesign --force --sign "$IDENTITY" "$APP"
-fi
+SIGN=(--force --options runtime --sign "$IDENTITY")
+[[ "$IDENTITY" == *"Developer ID Application"* ]] && SIGN+=(--timestamp)
+codesign "${SIGN[@]}" "$APP/Contents/Helpers/app.mantle.fanhelper"
+SIGN+=(--entitlements Resources/Mantle.entitlements)
+codesign "${SIGN[@]}" "$APP"
 
 # macOS ties Accessibility, Screen Recording and audio permissions to the app's "designated
 # requirement". By default that names this one certificate, so renewing it (or moving to a
@@ -92,11 +86,8 @@ fi
 TEAM="$(codesign -dvv "$APP" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
 if [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]]; then
   REQ="designated => identifier \"app.mantle.Mantle\" and anchor apple generic and certificate leaf[subject.OU] = \"$TEAM\""
-  RESIGN=(--force --sign "$IDENTITY" "-r=$REQ")
-  if [[ "$IDENTITY" == *"Developer ID Application"* ]]; then
-    RESIGN+=(--options runtime --timestamp --entitlements Resources/Mantle.entitlements)
-  fi
-  codesign "${RESIGN[@]}" "$APP"
+  codesign "${SIGN[@]}" "-r=$REQ" "$APP"
 fi
-codesign --verify --strict "$APP"
+codesign --verify --deep --strict "$APP"
+./scripts/check-hardening.sh "$APP" "$CONFIG"
 echo "==> Done: $APP"

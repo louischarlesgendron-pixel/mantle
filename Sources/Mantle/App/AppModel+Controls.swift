@@ -73,7 +73,12 @@ extension AppModel {
     func cancelTimer() { countdown.cancel() }
 
     private func timerDone() {
-        if ProcessInfo.processInfo.environment["MANTLE_DEBUG_HOOKS"] == nil { NSSound(named: "Glass")?.play() }
+        #if DEBUG
+        let silent = ProcessInfo.processInfo.environment["MANTLE_DEBUG_HOOKS"] != nil
+        #else
+        let silent = false
+        #endif
+        if !silent { NSSound(named: "Glass")?.play() }
         HUDController.shared.show(HUDMessage(title: "Time's up", detail: "Your timer finished", symbol: "bell.fill", tint: .orange, page: .timer), for: 6)
     }
 }

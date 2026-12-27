@@ -4,7 +4,7 @@
 #   ./scripts/release.sh 0.2.0              # build everything, print the publish commands
 #   ./scripts/release.sh 0.2.0 --publish    # ...and push the tag and create the GitHub release
 #   ./scripts/release.sh 0.2.0 --adhoc      # no Developer ID: signed with your Apple Development
-#                                           # certificate (ad hoc if there is none), not notarized
+#                                           # certificate, not notarized
 #                                           # (works with the curl install; see README)
 #
 # Env: CODESIGN_IDENTITY (default: first "Developer ID Application" identity in the keychain)
@@ -37,6 +37,11 @@ NOTARY_PROFILE="${NOTARY_PROFILE:-mantle-notary}"
 
 die() { echo "error: $*" >&2; exit 1; }
 
+# The installer and the in-app updater only accept builds signed by this team.
+OFFICIAL_TEAM="$(sed -nE 's/.*officialTeamID = "([A-Z0-9]{10})".*/\1/p' Sources/MantleCore/Update/UpdateTrust.swift)"
+[[ -n "$OFFICIAL_TEAM" ]] || die "couldn't read officialTeamID from UpdateTrust.swift."
+grep -q "^TEAM=\"$OFFICIAL_TEAM\"$" scripts/install.sh || die "scripts/install.sh expects a different developer team."
+
 # ---- Checks (nothing is changed until all of them pass) ----
 [[ -z "$(git status --porcelain)" ]] || die "working tree is not clean. Commit or stash first."
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
@@ -58,16 +63,10 @@ if [[ $ADHOC -eq 1 ]]; then
   if [[ -z "$IDENTITY" ]]; then
     IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $2; exit}')"
   fi
-  if [[ -z "$IDENTITY" && "${ALLOW_UNSIGNED:-}" == "1" ]]; then
-    IDENTITY="-"
-    echo "WARNING: signing ad hoc. Everyone who updates must allow Mantle's permissions and" >&2
-    echo "         install the fan helper again." >&2
-  elif [[ -z "$IDENTITY" ]]; then
+  if [[ -z "$IDENTITY" ]]; then
     echo "error: no Apple Development certificate found. Nothing was changed." >&2
-    echo "  Without one, everyone who updates loses Mantle's permissions and the fan helper." >&2
+    echo "  Mantle only installs updates signed by its own developer team." >&2
     echo "  Add it in Xcode > Settings > Accounts > Manage Certificates > + > Apple Development." >&2
-    echo "  (To release anyway: ALLOW_UNSIGNED=1 ALLOW_IDENTITY_CHANGE=1. Both are needed: an unsigned" >&2
-    echo "   build also fails the update identity check against the published signed release.)" >&2
     exit 1
   fi
 elif [[ -z "$IDENTITY" ]]; then
@@ -118,12 +117,10 @@ fi
 OUT="build/release"
 rm -rf "$OUT"
 mkdir -p "$OUT"
-UPDATE_TEAM=""
-if [[ $ADHOC -eq 0 ]]; then
-  # "Developer ID Application: Name (TEAMID)": the team in parentheses.
-  UPDATE_TEAM="$(sed -nE 's/.*\(([A-Z0-9]{10})\)$/\1/p' <<<"$IDENTITY")"
-fi
-UPDATE_TEAM="$UPDATE_TEAM" CODESIGN_IDENTITY="$IDENTITY" VERSION="$VERSION" BUILD_NUMBER="$(git rev-list --count HEAD)" ./scripts/build-app.sh
+CONFIG=release CODESIGN_IDENTITY="$IDENTITY" VERSION="$VERSION" BUILD_NUMBER="$(git rev-list --count HEAD)" ./scripts/build-app.sh
+# Read from the finished signature: the code in an Apple Development certificate's name is not the team.
+codesign --verify --deep --strict "-R=identifier \"app.mantle.Mantle\" and anchor apple generic and certificate leaf[subject.OU] = \"$OFFICIAL_TEAM\"" build/Mantle.app \
+  || die "this build isn't signed by team $OFFICIAL_TEAM, so nobody could install it."
 rm -rf "$OUT/Mantle.app"
 ditto build/Mantle.app "$OUT/Mantle.app"
 cd "$OUT"

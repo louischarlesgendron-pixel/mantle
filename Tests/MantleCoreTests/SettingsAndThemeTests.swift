@@ -171,4 +171,39 @@ final class FanCurveNameTests: XCTestCase {
         // Other defaults are untouched.
         XCTAssertEqual(reloaded.shortcuts[ShortcutAction.keepAwakeToggle.storageKey], DefaultShortcuts.map[ShortcutAction.keepAwakeToggle.storageKey])
     }
+
+    func testImportNeverRemovesPrivacyProtection() {
+        var mine = AppSettings()
+        mine.clipboardExcludedApps = ["com.my.secrets"]
+        mine.autoClear = AutoClearPolicy(enabled: true, delay: 30)
+        mine.clipboardMaxAgeDays = 7
+        mine.knownFanCount = 0
+        var file = AppSettings()
+        file.clipboardExcludedApps = ["com.other"]
+        file.autoClear.enabled = false
+        file.clipboardMaxAgeDays = 0
+        file.autoCheckUpdates = false
+        file.privacyNotices = false
+        file.enabledFeatures.remove(.privacy)
+        file.knownFanCount = 2
+        file.windowGap = 12
+        let s = file.imported(over: mine)
+        XCTAssertEqual(s.clipboardExcludedApps, ["com.my.secrets", "com.other"])
+        XCTAssertEqual(s.autoClear, mine.autoClear)
+        XCTAssertEqual(s.clipboardMaxAgeDays, 7)
+        XCTAssertTrue(s.autoCheckUpdates); XCTAssertTrue(s.privacyNotices)
+        XCTAssertTrue(s.enabledFeatures.contains(.privacy))
+        XCTAssertEqual(s.knownFanCount, 0)
+        XCTAssertEqual(s.windowGap, 12, "everything else comes from the file")
+    }
+
+    func testAbsurdFanPercentIsBroughtIntoRange() throws {
+        var s = AppSettings()
+        s.fanMode = .fixed(percent: -1e300)
+        s.lastManualFans = [0: .percent(1e300)]
+        let back = AppSettings.decode(s.encoded())
+        XCTAssertEqual(back.fanMode, .fixed(percent: 0))
+        XCTAssertEqual(back.fanMode.name, "Fixed 0%")
+        XCTAssertEqual(back.lastManualFans, [0: .percent(100)])
+    }
 }

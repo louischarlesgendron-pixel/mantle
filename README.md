@@ -27,14 +27,14 @@ Open **Terminal** and paste:
 curl -fsSL https://raw.githubusercontent.com/louischarlesgendron-pixel/mantle/main/scripts/install.sh | bash
 ```
 
-That's it. The script downloads the latest release, checks its checksum and signature, puts
+That's it. The script downloads the latest release, checks its checksum and that Mantle's developer team signed it, puts
 `Mantle.app` in `/Applications` (or `~/Applications` if that isn't writable) and opens it.
 It never asks for your password.
 
 Then rest your pointer on the notch, or click the Mantle icon in the menu bar. On a Mac without
 a notch, the menu bar icon is the way in.
 
-- **A specific version:** `curl -fsSL …/install.sh | MANTLE_VERSION=1.2.3 bash`
+- **A specific version:** `curl -fsSL …/install.sh | MANTLE_VERSION=1.2.3 bash` (1.1.4 or newer)
 - **Start at login:** Settings > General > Open Mantle at login.
 - **Prefer to build it yourself?** See [Build from source](#build-from-source).
 
@@ -46,11 +46,11 @@ and reopens. An **Update** button also waits in the panel until you do. Your set
 history and notes stay. To check right away: **Settings > General > Check for Updates**.
 
 Running the install command again also updates Mantle. Built it from a clone instead? The same
-in-app update works, or `git pull && ./scripts/install-from-source.sh`.
+in-app update works (it installs the official release), or `git pull && ./scripts/install-from-source.sh`.
 
-> **Heads-up:** releases aren't signed with an Apple Developer ID yet, so after an update macOS may
-> ask again for Accessibility and Screen Recording. Re-allow Mantle in **System Settings > Privacy
-> & Security** and you're set.
+> **Heads-up:** releases are signed by Mantle's developer team but not notarized by Apple yet. The
+> install command and in-app updates work normally; an app zip downloaded in a browser is blocked
+> by macOS at first.
 
 ## Uninstall
 
@@ -80,7 +80,7 @@ macOS control the moment it stops.
 | 🫧 | **Notch panel** | Opens from the notch on hover or click (your choice), with a springy drop-down. Liquid Glass on macOS 26, follows light and dark mode. Choose which tiles and widgets are on the home screen and drag them into your order. |
 | 📊 | **System and Activity** | CPU with history, memory like Activity Monitor, disk, network speed, battery health. Activity page lists what's using CPU, memory, GPU and energy. |
 | 🌀 | **Fans and temperatures** | Every SMC temperature sensor. Fan profiles Automatic, Quiet, Balanced, Cool, Max and Manual, per-fan speed in RPM or %. |
-| 📋 | **Clipboard history** | Text, links and files. Search, pin, click to paste back, floating picker on ⌃⌥V. Never records password-manager copies. |
+| 📋 | **Clipboard history** | Text, links and files. Search, pin, click to paste back, floating picker on ⌃⌥V. Skips copies that apps mark as private and everything from the apps on your ignore list (common password managers by default). Can forget items after a while. |
 | 🪟 | **Window snapping** | Halves, quarters, thirds, maximize, center, move between displays, restore. |
 | 📸 | **Capture** | Screenshot, copy the text in any part of the screen (OCR), read QR codes. |
 | 🎨 | **Color picker** | Pick any pixel, auto-copied as HEX, RGB, HSL or SwiftUI, with recent colors. |
@@ -219,7 +219,7 @@ Fix it once with a free Apple ID:
 ### Gatekeeper
 
 An app you build yourself on your own Mac is not quarantined, so Gatekeeper doesn't block it.
-Releases from the install command are notarized, so they open normally. If you instead download the zipped app from a GitHub Actions run, macOS will say it "can't be
+Releases from the install command open normally, because files downloaded with `curl` aren't quarantined. If you instead download the zipped app from a GitHub Actions run, macOS will say it "can't be
 opened". Then either right-click the app > **Open** > **Open**, or run:
 
 ```sh
@@ -284,9 +284,8 @@ swift test
 
 ### What CI checks, and what it can't
 
-Every push and pull request runs `.github/workflows/ci.yml` on the maintainer's own Mac (a
-self-hosted Apple Silicon runner). Pull requests from forks don't run there automatically; a
-maintainer runs them after reading the change.
+Every push and pull request runs `.github/workflows/ci.yml` on GitHub's own macOS runners, with
+read-only access to the repository.
 
 - Builds everything and runs all unit tests plus the macOS integration tests (real CPU, memory,
   disk and network sampling, real IOKit keep-awake assertions, real pasteboard reads and writes
@@ -301,8 +300,8 @@ the last step of talking to the hardware is checked by hand on a real Mac.
 
 ### Releasing
 
-Releases are signed with a Developer ID certificate and notarized by Apple, so they open with no
-Gatekeeper warning. One-time setup on the Mac that publishes:
+`release.sh` can sign with a Developer ID certificate and have Apple notarize the build, so it opens
+with no Gatekeeper warning. This isn't set up yet; current releases use `--adhoc` (below). One-time setup on the Mac that publishes:
 
 1. Xcode > Settings > Accounts, select the Cipher and Row team, **Manage Certificates**, click
    **+**, choose **Developer ID Application**. Only the account holder can do this.
@@ -316,8 +315,8 @@ Then, from a clean `main`:
 ```
 
 **Without the developer account.** `./scripts/release.sh 0.2.0 --adhoc --publish` skips Developer
-ID signing and notarization. It signs with your **Apple Development** certificate when the
-keychain has one, and only falls back to an ad-hoc signature when it doesn't. The curl install
+ID signing and notarization. It signs with your **Apple Development** certificate and stops if the
+keychain has none, because Mantle only installs updates signed by its own team. The curl install
 above still works, because files downloaded with `curl` aren't flagged by macOS. The differences
 for people using such a release:
 
@@ -326,10 +325,8 @@ for people using such a release:
   app is identified by the developer team, so renewing the certificate doesn't change that.
   `release.sh` compares each build with the published release and stops if permissions or the
   fan helper wouldn't carry over.
-- With an ad-hoc signature (no certificate), every update loses Accessibility, Screen Recording
-  and System Audio Recording, while System Settings keeps showing Mantle switched on (that
-  switch belongs to the old copy). Mantle notices a second refusal and offers to reset its old
-  entry and ask again; Settings > Permissions also has **Reset Mantle's Permissions**.
+- Releases don't contain the debug hooks. To drive the interface from a script, build with
+  `CONFIG=debug ./scripts/build-app.sh` and run with `MANTLE_DEBUG_HOOKS=1`.
 
 
 `./scripts/release.sh X.Y.Z --publish` sets the version, builds, signs, notarizes, staples, zips, pushes the tag and creates the
