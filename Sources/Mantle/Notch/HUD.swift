@@ -252,7 +252,7 @@ private struct HUDView: View {
                         Text(m.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                         if let d = m.detail {
                             // Monospaced for color codes; plain text reads better elsewhere.
-                            Text(d).font(.system(size: 12, design: m.swatch != nil ? .monospaced : .default)).foregroundStyle(.secondary).lineLimit(1)
+                            Text(d).font(.system(size: 12, design: m.swatch != nil ? .monospaced : .default)).foregroundStyle(QuietText()).lineLimit(1)
                         }
                         if let hint = m.actionHint {
                             // Readable on any glass: plain text, brighter and underlined while hovered.
@@ -264,7 +264,7 @@ private struct HUDView: View {
                     }
                     // Every notice opens something; plain ones show the chevron on hover only.
                     Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(QuietText())
                         .offset(x: hud.hovered ? 3 : 0)
                         .opacity(m.actionHint != nil || hud.hovered ? 1 : 0)
                 }

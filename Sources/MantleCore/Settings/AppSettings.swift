@@ -171,6 +171,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var notchOpenMode: NotchOpenMode = .hover
     /// The overall look and layout of the panel.
     public var panelStyle: PanelStyle = .glassList
+    /// Show each round icon's name under it, for layouts whose icons are otherwise bare.
+    public var showIconNames: Bool = false
     /// Colors picked with the color picker, newest first.
     public var colorHistory = ColorHistory()
     public var homeLayout = HomeLayout.standard
@@ -247,6 +249,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         notchOpenDelay = delay == 0.15 && oldSave ? d.notchOpenDelay : min(max(delay, 0), 1)
         panelStyle = v(.panelStyle, d.panelStyle)
         notchOpenMode = v(.notchOpenMode, d.notchOpenMode)
+        showIconNames = v(.showIconNames, d.showIconNames)
         colorHistory = v(.colorHistory, d.colorHistory)
         homeLayout = v(.homeLayout, d.homeLayout)
         let cc = v(.controlCenterLayout, d.controlCenterLayout)
@@ -328,6 +331,12 @@ public extension AppSettings {
     /// The home layout a style shows and edits. Glass List and Control Center each keep their own.
     static func layoutPath(for style: PanelStyle) -> WritableKeyPath<AppSettings, HomeLayout> {
         style == .controlCenter ? \AppSettings.controlCenterLayout : \AppSettings.homeLayout
+    }
+
+    /// The Liquid Glass background on a layout made of separate controls. Island and Classic
+    /// List keep their single panel.
+    var wantsLiquidLook: Bool {
+        theme.material == .liquidGlass && (panelStyle == .glassList || panelStyle == .controlCenter)
     }
 
     /// Whether a style's home can be edited (add, remove, move).

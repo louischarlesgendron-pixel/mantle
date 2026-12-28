@@ -112,6 +112,10 @@ final class HomeLayoutTests: XCTestCase {
             .cards([.fans]),
         ])
         XCTAssertEqual(rows.flatMap(\.widgets), order)
+        // With names under the icons, four to a row, in the same order.
+        let named = HomeLayout.controlCenterRows(for: order, buttonsPerRow: 4)
+        XCTAssertEqual(named.flatMap(\.widgets), order)
+        for case .tiles(let t) in named { XCTAssertLessThanOrEqual(t.count, 4) }
         // Four pills before a module: three sit beside it, the first gets its own row.
         XCTAssertEqual(HomeLayout.controlCenterRows(for: [.notes, .keepAwake, .clipboard, .windows, .system]),
                        [.pills([.notes]), .pillsBesideCard(pills: [.keepAwake, .clipboard, .windows], card: .system)])

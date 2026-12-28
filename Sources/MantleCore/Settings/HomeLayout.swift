@@ -363,8 +363,9 @@ public struct HomeLayout: Codable, Equatable, Sendable {
     }
 
     /// Rows for the Control Center style, in saved order: up to three pills beside a module
-    /// (as tall as they are), two modules side by side, round buttons six to a row.
-    public static func controlCenterRows(for widgets: [HomeWidget]) -> [Row] {
+    /// (as tall as they are), two modules side by side, round buttons six to a row, or four when
+    /// their names show, so the names have room.
+    public static func controlCenterRows(for widgets: [HomeWidget], buttonsPerRow: Int = 6) -> [Row] {
         let size = { (w: HomeWidget) in w.size(in: .controlCenter) }
         var rows: [Row] = []
         var i = 0
@@ -376,7 +377,7 @@ public struct HomeLayout: Codable, Equatable, Sendable {
             case .tile:
                 var run: [HomeWidget] = []
                 while i < widgets.count, size(widgets[i]) == .tile { run.append(widgets[i]); i += 1 }
-                stride(from: 0, to: run.count, by: 6).forEach { rows.append(.tiles(Array(run[$0..<min($0 + 6, run.count)]))) }
+                stride(from: 0, to: run.count, by: buttonsPerRow).forEach { rows.append(.tiles(Array(run[$0..<min($0 + buttonsPerRow, run.count)]))) }
             case .pill, .card:
                 var run: [HomeWidget] = []
                 while i < widgets.count, [.pill, .card].contains(size(widgets[i])) { run.append(widgets[i]); i += 1 }

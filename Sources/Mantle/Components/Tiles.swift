@@ -12,17 +12,24 @@ import MantleCore
 struct TileSurface<S: Shape>: ViewModifier {
     @Environment(\.theme) private var theme
     @Environment(\.panelStyle) private var style
+    @Environment(\.liquidLook) private var liquid
     var shape: S
     var highlighted = false
 
+    @ViewBuilder
     func body(content: Content) -> some View {
+        if liquid { content.modifier(LiquidTile(shape: shape, highlighted: highlighted)) } else { styled(content) }
+    }
+
+    @ViewBuilder
+    private func styled(_ content: Content) -> some View {
         switch style {
         case .island:
             content.background(shape.fill(highlighted ? theme.accentColor.opacity(0.9) : Color.white.opacity(0.09)))
         case .classic:
             content.background(shape.fill(Color.primary.opacity(0.05)))
         case .controlCenter, .glassList:
-            if theme.material == .liquidGlass {
+            if theme.material.isGlass {
                 content.mantleGlass(in: shape)
             } else {
                 content
@@ -94,7 +101,7 @@ struct FeaturePill: View {
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(theme.font(0.95, weight: .semibold)).lineLimit(1)
-                    Text(subtitle).font(theme.font(0.8)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(subtitle).font(theme.font(0.8)).foregroundStyle(QuietText()).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -103,6 +110,7 @@ struct FeaturePill: View {
         }
         .padding(.horizontal, 12)
         .frame(height: height)
+        .modifier(HoverChevron())
         .tileSurface(shape)
         .contentShape(shape)
     }
@@ -110,6 +118,7 @@ struct FeaturePill: View {
 
 /// A round one-tap button: glass when off, solid white with an accent glyph when on.
 struct RoundButton: View {
+    @Environment(\.iconName) private var name
     @Environment(\.theme) private var theme
     @Environment(\.panelStyle) private var style
     var symbol: String
@@ -130,11 +139,59 @@ struct RoundButton: View {
                 }
                 .tileSurface(Circle())
                 .contentShape(Circle())
+                // Four to a row: on a narrow panel the names shrink instead of touching.
+                .iconName(name, width: min(size + 24, (theme.panelWidth - 2 * theme.padding) / 4 - 6))
         }
         .buttonStyle(PressStyle())
         .help(help)
         .accessibilityLabel(help)
     }
+}
+
+private struct IconNameKey: EnvironmentKey { static let defaultValue: String? = nil }
+
+extension EnvironmentValues {
+    /// The name a round button writes under itself (nil: icon only).
+    var iconName: String? {
+        get { self[IconNameKey.self] }
+        set { self[IconNameKey.self] = newValue }
+    }
+}
+
+/// An icon's name under it. The name may be wider than the icon without widening the control,
+/// so the grid, the remove badges and the icons themselves stay where they are.
+private struct IconNameLabel: ViewModifier {
+    @Environment(\.theme) private var theme
+    @Environment(\.liquidLook) private var liquid
+    let name: String?
+    let width: CGFloat
+
+    func body(content: Content) -> some View {
+        if let name {
+            let font = theme.font(0.8, weight: .medium)
+            VStack(spacing: 5) {
+                content
+                Text(" ").font(font).hidden()
+                    .overlay {
+                        Text(name).font(font).lineLimit(1).minimumScaleFactor(0.7)
+                            .foregroundStyle(liquid ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
+                            // On clear glass the name sits on the desktop itself, so it gets the
+                            // soft shadow macOS gives the names of desktop icons.
+                            .shadow(color: .black.opacity(liquid ? 0.5 : 0), radius: 1.5, y: 0.5)
+                            .shadow(color: .black.opacity(liquid ? 0.3 : 0), radius: 5)
+                            .frame(width: width)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityHidden(true)  // the button already says it
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func iconName(_ name: String?, width: CGFloat) -> some View { modifier(IconNameLabel(name: name, width: width)) }
 }
 
 /// A tile with live information. Tapping it opens `open`.
@@ -193,15 +250,39 @@ struct MiniGauge: View {
                     .minimumScaleFactor(0.6).lineLimit(1).padding(.horizontal, 5)
             }
             .frame(width: 46, height: 46)
-            Text(label).font(theme.font(0.72)).foregroundStyle(.secondary).lineLimit(1)
+            Text(label).font(theme.font(0.72)).foregroundStyle(QuietText()).lineLimit(1)
         }
         .frame(maxWidth: .infinity)
     }
 }
 
-/// Buttons shrink a touch while pressed, like macOS 26 controls.
+/// How buttons react to a press: they shrink a touch, or light up in the Control Center look.
 struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
+        PressBody(configuration: configuration)
+    }
+}
+
+private struct PressBody: View {
+    @Environment(\.liquidLook) private var liquid
+    @Environment(\.insideGlass) private var inside
+    let configuration: ButtonStyleConfiguration
+
+    var body: some View {
+        if liquid {
+            // Control Center lights the glass instead of shrinking the button (see LiquidTile).
+            configuration.label
+                .contentShape(Rectangle())
+                .environment(\.glassPressed, configuration.isPressed)
+                .preference(key: GlassPressKey.self, value: configuration.isPressed)
+                .opacity(inside && configuration.isPressed ? 0.8 : 1)
+                .animation(configuration.isPressed ? LiquidTuning.pressIn : LiquidTuning.pressOut, value: configuration.isPressed)
+        } else {
+            shrinking
+        }
+    }
+
+    private var shrinking: some View {
         configuration.label
             // The whole frame takes the click, not just the drawn pixels: without this,
             // clicks on the see-through parts of a glass button were ignored.

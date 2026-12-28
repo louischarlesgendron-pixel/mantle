@@ -24,10 +24,10 @@ struct SnippetsPage: View {
             if adding || editing != nil { editor }
             if model.snippets.items.isEmpty && !adding {
                 VStack(spacing: 6) {
-                    Image(systemName: "text.quote").font(.system(size: 26)).foregroundStyle(.secondary)
+                    Image(systemName: "text.quote").font(.system(size: 26)).foregroundStyle(QuietText())
                     Text("No snippets yet").font(theme.font(1.0, weight: .semibold))
                     Text("Save text you paste often, then copy it with one click.")
-                        .font(theme.font(0.82)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .font(theme.font(0.82)).foregroundStyle(QuietText()).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 24)
             } else {
@@ -44,7 +44,7 @@ struct SnippetsPage: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.label).font(theme.font(0.95, weight: .semibold)).lineLimit(1)
                     Text(s.text.replacingOccurrences(of: "\n", with: " "))
-                        .font(theme.font(0.8)).foregroundStyle(.secondary).lineLimit(1)
+                        .font(theme.font(0.8)).foregroundStyle(QuietText()).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -124,7 +124,7 @@ struct ShelfPage: View {
                 }
                 HStack {
                     Text(model.shelf.items.count == 1 ? "1 file" : "\(model.shelf.items.count) files")
-                        .font(theme.font(0.8)).foregroundStyle(.secondary)
+                        .font(theme.font(0.8)).foregroundStyle(QuietText())
                     Spacer()
                     Button("Clear shelf") { model.mutateShelf { $0.clear() } }.buttonStyle(.borderless)
                 }
@@ -144,7 +144,7 @@ struct ShelfPage: View {
             Text(model.shelf.items.isEmpty ? "Drop to keep handy" : "Drop more files")
                 .font(theme.font(0.9, weight: .medium))
             Text("Files stay where they are")
-                .font(theme.font(0.72)).foregroundStyle(.secondary)
+                .font(theme.font(0.72)).foregroundStyle(QuietText())
         }
         .frame(maxWidth: .infinity).padding(.vertical, 18)
         .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
@@ -167,14 +167,14 @@ struct ShelfPage: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.06)))
         .overlay(alignment: .topTrailing) {
             Button { model.mutateShelf { $0.remove(item.id) } } label: {
-                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                Image(systemName: "xmark.circle.fill").foregroundStyle(QuietText())
             }
             .buttonStyle(.borderless).padding(3).help("Remove from shelf")
         }
         .overlay(alignment: .topLeading) {
             if ConvertModel.canConvert(item.url) {
                 Button { withAnimation(.snappy) { convert.begin([item.url]) } } label: {
-                    Image(systemName: "arrow.triangle.2.circlepath.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "arrow.triangle.2.circlepath.circle.fill").foregroundStyle(QuietText())
                 }
                 .buttonStyle(.borderless).padding(3).help("Convert…")
             }

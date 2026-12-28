@@ -31,11 +31,28 @@ extension View {
         #endif
     }
 
+    /// Clear Liquid Glass, the kind Control Center's controls are made of. Only `LiquidTile` uses
+    /// it, always over a dark shade: on its own, white text can't be read on it.
+    @ViewBuilder
+    func mantleClearGlass<S: Shape>(in shape: S) -> some View {
+        #if compiler(>=6.2)
+        if PreviewRenderer.isRendering {
+            self.modifier(PaintedGlass(shape: shape))
+        } else if #available(macOS 26.0, *) {
+            self.glassEffect(.clear, in: shape)
+        } else {
+            self.modifier(GlassFallback(shape: shape, tint: nil))
+        }
+        #else
+        self.modifier(GlassFallback(shape: shape, tint: nil))
+        #endif
+    }
+
     /// Panel surface for the current theme: Liquid Glass, or the theme's material.
     @ViewBuilder
     func panelSurface(_ theme: Theme) -> some View {
         let shape = RoundedRectangle(cornerRadius: theme.panelCornerRadius, style: .continuous)
-        if theme.material == .liquidGlass {
+        if theme.material.isGlass {
             self.mantleGlass(in: shape, tint: theme.tint.map { $0.color.opacity(max(theme.tintOpacity, 0.08)) })
         } else {
             self.background(PanelBackground()).clipShape(shape)

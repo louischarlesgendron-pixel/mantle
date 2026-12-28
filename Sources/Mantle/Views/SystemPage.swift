@@ -19,7 +19,7 @@ struct SystemPage: View {
                             StatRow(label: "Temperature", value: Format.celsius(hot) + "C")
                         }
                         HStack {
-                            Text("Thermal state").foregroundStyle(.secondary)
+                            Text("Thermal state").foregroundStyle(QuietText())
                             Spacer()
                             ThermalBadge(level: power.thermal)
                         }
@@ -35,7 +35,7 @@ struct SystemPage: View {
                     HStack {
                         Text("\(Format.memory(mem.used)) of \(Format.memory(mem.total))")
                         Spacer()
-                        Text(Format.percent(mem.usedFraction)).monospacedDigit().foregroundStyle(.secondary)
+                        Text(Format.percent(mem.usedFraction)).monospacedDigit().foregroundStyle(QuietText())
                     }
                     UsageBar(fraction: mem.usedFraction)
                     HStack(spacing: 12) {
@@ -61,7 +61,7 @@ struct SystemPage: View {
                     HStack {
                         Text("\(Format.bytes(disk.available)) available")
                         Spacer()
-                        Text("of \(Format.bytes(disk.total))").foregroundStyle(.secondary)
+                        Text("of \(Format.bytes(disk.total))").foregroundStyle(QuietText())
                     }
                     UsageBar(fraction: disk.usedFraction)
                 }
@@ -93,7 +93,7 @@ struct SystemPage: View {
                 Card("Battery", symbol: batterySymbol(battery), trailing: AnyView(detailsLink)) {
                     HStack {
                         Text("\(battery.percent)%").font(theme.font(1.1, weight: .semibold))
-                        Text(batteryStatus(battery)).foregroundStyle(.secondary)
+                        Text(batteryStatus(battery)).foregroundStyle(QuietText())
                         Spacer()
                     }
                     UsageBar(fraction: Double(battery.percent) / 100,
@@ -148,7 +148,7 @@ struct SystemPage: View {
 
     private func legend(_ name: String, _ bytes: UInt64) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(name).font(theme.font(0.78)).foregroundStyle(.secondary)
+            Text(name).font(theme.font(0.78)).foregroundStyle(QuietText())
             Text(Format.memory(bytes)).font(theme.font(0.85)).monospacedDigit()
         }
     }
@@ -183,13 +183,13 @@ struct FansPage: View {
             if !model.smcAvailable {
                 Card("Sensors unavailable", symbol: "exclamationmark.triangle") {
                     Text("Mantle couldn't open the SMC on this Mac, so temperatures and fans can't be read.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(QuietText())
                 }
             }
 
             if model.fanHardware == .none {
                 Card("No Fans", symbol: "thermometer.medium") {
-                    Text(FanCopy.noFans).font(theme.font(0.85)).foregroundStyle(.secondary)
+                    Text(FanCopy.noFans).font(theme.font(0.85)).foregroundStyle(QuietText())
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
@@ -199,14 +199,14 @@ struct FansPage: View {
 
                 Card("Fans", symbol: "fan") {
                     if model.fans.isEmpty {
-                        Text(model.smcAvailable ? "Reading fans…" : "—").foregroundStyle(.secondary)
+                        Text(model.smcAvailable ? "Reading fans…" : "—").foregroundStyle(QuietText())
                     }
                     ForEach(model.fans) { fan in
                         FanRow(fan: fan)
                         if fan.index != model.fans.last?.index { Divider().opacity(0.4) }
                     }
                     Text(FanCopy.safetyShort)
-                        .font(theme.font(0.75)).foregroundStyle(.secondary)
+                        .font(theme.font(0.75)).foregroundStyle(QuietText())
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -214,13 +214,13 @@ struct FansPage: View {
             Card("Temperatures", symbol: "thermometer.medium") {
                 let summary = TemperatureSensors.summarize(model.temperatures)
                 if summary.isEmpty {
-                    Text("Reading sensors…").foregroundStyle(.secondary)
+                    Text("Reading sensors…").foregroundStyle(QuietText())
                 }
                 ForEach(summary, id: \.group) { s in
                     HStack {
                         Text(s.group.rawValue)
                         Spacer()
-                        Text("avg \(Format.celsius(s.average))").foregroundStyle(.secondary)
+                        Text("avg \(Format.celsius(s.average))").foregroundStyle(QuietText())
                         Text("max \(Format.celsius(s.maximum))").monospacedDigit()
                             .foregroundStyle(s.maximum >= 90 ? .red : s.maximum >= 75 ? .orange : .primary)
                     }

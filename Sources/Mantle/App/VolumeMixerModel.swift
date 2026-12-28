@@ -123,6 +123,7 @@ struct MixerRow: View {
     @ObservedObject var mixer: VolumeMixerModel
     var open: () -> Void
     @Environment(\.theme) private var theme
+    @Environment(\.liquidLook) private var liquid
 
     var body: some View {
         Button(action: open) {
@@ -132,7 +133,7 @@ struct MixerRow: View {
                     .background(Circle().fill(Color.primary.opacity(0.08)))
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Volume Mixer").font(theme.font(0.92, weight: .semibold))
-                    Text(subtitle).font(theme.font(0.75)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(subtitle).font(theme.font(0.75)).foregroundStyle(QuietText()).lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 HStack(spacing: -6) {
@@ -142,9 +143,9 @@ struct MixerRow: View {
                         }
                     }
                 }
-                Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(QuietText())
             }
-            .padding(.horizontal, 12).frame(height: 50)
+            .padding(.horizontal, liquid ? 16 : 12).frame(height: liquid ? LiquidTuning.cell : 50)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -201,8 +202,8 @@ private struct MixerList: View {
                 if mixer.apps.isEmpty {
                     Card {
                         VStack(spacing: 6) {
-                            Image(systemName: "speaker.slash").font(.system(size: 22)).foregroundStyle(.secondary)
-                            Text("No apps are using sound").foregroundStyle(.secondary)
+                            Image(systemName: "speaker.slash").font(.system(size: 22)).foregroundStyle(QuietText())
+                            Text("No apps are using sound").foregroundStyle(QuietText())
                             Text("Play something and it shows up here.").font(theme.font(0.8)).foregroundStyle(.tertiary)
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 8)
@@ -215,7 +216,7 @@ private struct MixerList: View {
                 }
                 HStack {
                     Text("Up to 200% boosts quiet apps. 100% leaves the app untouched.")
-                        .font(theme.font(0.72)).foregroundStyle(.secondary)
+                        .font(theme.font(0.72)).foregroundStyle(QuietText())
                     Spacer()
                     if mixer.adjustedCount > 0 {
                         Button("Reset All") { mixer.resetAll() }.buttonStyle(.borderless).font(theme.font(0.8))
@@ -243,7 +244,7 @@ private struct MixerAppRow: View {
                         Image(nsImage: icon).resizable()
                     } else {
                         Image(systemName: app.id == MixerGrouping.webContentID ? "globe" : "app.dashed")
-                            .resizable().scaledToFit().padding(3).foregroundStyle(.secondary)
+                            .resizable().scaledToFit().padding(3).foregroundStyle(QuietText())
                     }
                 }
                 .frame(width: 22, height: 22)

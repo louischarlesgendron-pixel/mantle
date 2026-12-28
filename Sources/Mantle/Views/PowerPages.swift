@@ -20,7 +20,7 @@ struct PowerPage: View {
                     PowerFlowDiagram(flow: flow)
                     if let load = flow.adapterLoad, let rated = flow.adapterRatedWatts {
                         HStack {
-                            Text("Charger load").foregroundStyle(.secondary)
+                            Text("Charger load").foregroundStyle(QuietText())
                             Spacer()
                             Text("\(Int((load * 100).rounded()))% of \(PowerFlow.format(rated))").monospacedDigit()
                         }
@@ -29,7 +29,7 @@ struct PowerPage: View {
                     }
                 } else {
                     Text(model.battery == nil ? "This Mac has no battery to measure." : "Measuring…")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(QuietText())
                 }
             }
 
@@ -40,11 +40,11 @@ struct PowerPage: View {
                 HStack(spacing: 8) {
                     ThermalBadge(level: power.thermal)
                     if let t = model.hottestCPU {
-                        Text("CPU \(Format.celsius(t))C").foregroundStyle(.secondary).monospacedDigit()
+                        Text("CPU \(Format.celsius(t))C").foregroundStyle(QuietText()).monospacedDigit()
                     }
                     Spacer()
                 }
-                Text(power.thermal.detail).font(theme.font(0.85)).foregroundStyle(.secondary)
+                Text(power.thermal.detail).font(theme.font(0.85)).foregroundStyle(QuietText())
             }
 
             SleepDrainCard(power: power)
@@ -97,7 +97,7 @@ struct PowerFlowDiagram: View {
                 .frame(width: 42, height: 42)
                 .background(Circle().fill((dim ? Color.primary : tint).opacity(0.12)))
             Text(value.isEmpty ? " " : value).font(theme.font(0.95, weight: .semibold)).monospacedDigit().lineLimit(1)
-            Text(title).font(theme.font(0.72)).foregroundStyle(.secondary).lineLimit(1)
+            Text(title).font(theme.font(0.72)).foregroundStyle(QuietText()).lineLimit(1)
         }
         .frame(width: 74)
     }
@@ -222,7 +222,7 @@ private struct LowPowerCard: View {
             Text(power.lowPowerOn
                  ? "On: the Mac runs cooler and quieter and the battery lasts longer. Heavy work is a little slower."
                  : "Runs the Mac cooler and quieter and makes the battery last longer.")
-                .font(theme.font(0.85)).foregroundStyle(.secondary)
+                .font(theme.font(0.85)).foregroundStyle(QuietText())
                 .fixedSize(horizontal: false, vertical: true)
             if !power.lowPowerAvailable {
                 Button(helperTitle) {
@@ -273,11 +273,11 @@ private struct SleepDrainCard: View {
                     }
                 }
             } else if power.sleepLoading {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading the sleep log…").foregroundStyle(.secondary) }
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Reading the sleep log…").foregroundStyle(QuietText()) }
             } else if power.sleepFailed {
-                Text("Couldn't read the sleep log.").foregroundStyle(.secondary)
+                Text("Couldn't read the sleep log.").foregroundStyle(QuietText())
             } else {
-                Text("No sleeps longer than 15 minutes in the log yet.").foregroundStyle(.secondary)
+                Text("No sleeps longer than 15 minutes in the log yet.").foregroundStyle(QuietText())
             }
         }
     }
@@ -299,7 +299,7 @@ private struct SleepDrainCard: View {
         case .moderate: text = "A bit more drain than usual" + (reason.map { ", mostly from \($0.lowercased())" } ?? "") + "."
         default: text = "Normal: a recent MacBook loses about 1% an hour or less asleep."
         }
-        return Text(text).font(theme.font(0.85)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        return Text(text).font(theme.font(0.85)).foregroundStyle(QuietText()).fixedSize(horizontal: false, vertical: true)
     }
 
     private func row(_ s: SleepSession) -> some View {
@@ -307,16 +307,16 @@ private struct SleepDrainCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(Self.day(s.start)).font(theme.font(0.88, weight: .medium))
                 Text("\(Format.hoursMinutes(s.duration)) · woke \(s.darkWakes)×")
-                    .font(theme.font(0.75)).foregroundStyle(.secondary)
+                    .font(theme.font(0.75)).foregroundStyle(QuietText())
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 if let lost = s.chargeLost {
                     Text("−\(lost)%").font(theme.font(0.9, weight: .semibold)).monospacedDigit()
                         .foregroundStyle(s.verdict == .high ? .red : s.verdict == .moderate ? .orange : .primary)
-                    Text(String(format: "%.1f%%/h", s.drainPerHour ?? 0)).font(theme.font(0.72)).foregroundStyle(.secondary)
+                    Text(String(format: "%.1f%%/h", s.drainPerHour ?? 0)).font(theme.font(0.72)).foregroundStyle(QuietText())
                 } else {
-                    Text("Charging").font(theme.font(0.8)).foregroundStyle(.secondary)
+                    Text("Charging").font(theme.font(0.8)).foregroundStyle(QuietText())
                 }
             }
         }
@@ -356,11 +356,11 @@ struct WiFiPage: View {
                         SignalBars(bars: r.quality.bars, tint: tint(r.quality))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(r.quality.title).font(theme.font(1.3, weight: .bold))
-                            Text(r.networkName ?? "Wi-Fi").font(theme.font(0.85)).foregroundStyle(.secondary)
+                            Text(r.networkName ?? "Wi-Fi").font(theme.font(0.85)).foregroundStyle(QuietText())
                         }
                         Spacer()
                     }
-                    Text(r.quality.advice).font(theme.font(0.85)).foregroundStyle(.secondary)
+                    Text(r.quality.advice).font(theme.font(0.85)).foregroundStyle(QuietText())
                         .fixedSize(horizontal: false, vertical: true)
                     // dBm from -100 (nothing) to -30 (superb).
                     Sparkline(values: wifi.rssiHistory.values.map { $0 + 100 }, maxValue: 70).frame(height: 30)
@@ -389,7 +389,7 @@ struct WiFiPage: View {
                 .controlSize(.large)
             } else {
                 Card("Wi-Fi", symbol: "wifi.slash") {
-                    Text(wifi.measured ? "Not connected to a Wi-Fi network." : "Measuring…").foregroundStyle(.secondary)
+                    Text(wifi.measured ? "Not connected to a Wi-Fi network." : "Measuring…").foregroundStyle(QuietText())
                 }
             }
         }

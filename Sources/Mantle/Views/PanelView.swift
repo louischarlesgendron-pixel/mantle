@@ -9,21 +9,35 @@ struct PanelView: View {
     @Environment(\.theme) private var theme
     /// Shown inside the notch panel, which draws its own glass and shape.
     var inNotch = false
+    /// The Settings preview: floats like the notch panel, sized like the menu bar one.
+    var isPreview = false
 
     @State private var page: PanelPage? = AppModel.shared.pageToRestore()
     @State private var islandTab: PanelPage = .overview
     /// The content's own height. The menu-bar window sizes itself to the panel, and a scroll
     /// view on its own asks for no height, so the window opened as an empty strip.
     @State private var contentHeight: CGFloat = 0
+    @State private var liquidHeight: CGFloat = 0
 
     private var style: PanelStyle { model.settings.panelStyle }
+    private var liquid: Bool { model.settings.showsLiquidLook }
+    /// Controls float on their own. The menu bar window always has a background of its own.
+    private var floating: Bool { liquid && (inNotch || isPreview) }
+    /// An open page sits on one large piece of glass.
+    private var sheet: Bool { floating && page != nil }
+
+    /// Floating controls have no panel edge to scroll under, so Control Center's buttons scroll
+    /// along with them instead of ending up on top of them.
+    private var headerScrolls: Bool {
+        floating && !sheet && style == .controlCenter && !PreviewRenderer.isRendering
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             // Glass List keeps its controls in a footer, so its home has no header.
             if style == .glassList && page == nil {
                 Color.clear.frame(height: theme.padding)
-            } else {
+            } else if !headerScrolls {
                 header
             }
             if PreviewRenderer.isRendering {
@@ -31,8 +45,16 @@ struct PanelView: View {
             } else {
                 ScrollView {
                     ScrollViewReader { proxy in
-                        paddedContent
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                        VStack(spacing: 0) {
+                            if headerScrolls { header.liquidScrollEdge(true) }
+                            paddedContent
+                        }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                                // Never animated: rows would appear one after the other as the panel opens.
+                                var still = Transaction()
+                                still.disablesAnimations = true
+                                withTransaction(still) { contentHeight = h }
+                            }
                             // A widget added in edit mode may land out of view: bring it in.
                             .onChange(of: model.homeHighlight) { _, w in
                                 guard let w else { return }
@@ -41,16 +63,22 @@ struct PanelView: View {
                     }
                 }
                 .scrollIndicators(.never)
+                .scrollClipDisabled(floating && !sheet)
                 // The notch panel gets its height from the notch; the menu-bar one from its content, up to 560.
                 .frame(height: inNotch ? nil : min(max(contentHeight, 1), 560))
-                .frame(maxHeight: inNotch ? .infinity : nil)
+                // Floating controls end where their content does.
+                .frame(maxHeight: inNotch ? (floating && contentHeight > 0 ? contentHeight : .infinity) : nil)
             }
         }
         .frame(width: theme.panelWidth)
+        .modifier(LiquidSurface(floating: floating, sheet: sheet, names: model.settings.showIconNames))
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { liquidHeight = $0; reportExtent() }
+        .onChange(of: page) { reportExtent() }
         .font(theme.font())
         .tint(theme.accentColor)
         .environment(\.panelStyle, style)
-        .modifier(PanelChrome(theme: theme, style: style, enabled: !inNotch))
+        .modifier(PanelChrome(theme: theme, style: style, enabled: !inNotch && !floating))
+        .modifier(LiquidEnvironment(on: liquid, insideGlass: liquid && !floating))
         // The menu-bar window grows with the panel but never shrinks: fit it after each change.
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
             if !inNotch { MenuBarWindowFit.fit(height: h) }
@@ -93,6 +121,18 @@ struct PanelView: View {
         .modifier(ForcedScheme(scheme: style == .island ? .dark : nil))
     }
 
+    /// Tells the notch controller how much of its window is really drawn, for clicks outside.
+    private func reportExtent() {
+        guard inNotch, floating else { return }
+        let home = style == .glassList ? LiquidTuning.homeWidth + 2 * LiquidTuning.gap : theme.panelWidth
+        NotchController.shared.liquidExtent = CGSize(width: page == nil ? home : theme.panelWidth, height: liquidHeight)
+    }
+
+    /// Pages swap by fading in place in the Control Center look, and slide in the others.
+    private func pageTransition(_ edge: Edge) -> AnyTransition {
+        liquid ? .opacity.combined(with: .scale(scale: 0.97, anchor: .top)) : .move(edge: edge).combined(with: .opacity)
+    }
+
     private var paddedContent: some View {
         content
             .padding(.horizontal, theme.padding)
@@ -109,8 +149,8 @@ struct PanelView: View {
             }
         } else if let page {
             page.content
-                .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
-                                        removal: .move(edge: .trailing).combined(with: .opacity)))
+                .environment(\.insideGlass, liquid)
+                .transition(pageTransition(.trailing))
         } else {
             VStack(spacing: 10) {
                 // While an app records or films, say so first.
@@ -121,15 +161,14 @@ struct PanelView: View {
                 default: ControlCenterHome(open: go)
                 }
             }
-            .transition(.asymmetric(insertion: .move(edge: .leading).combined(with: .opacity),
-                                    removal: .move(edge: .leading).combined(with: .opacity)))
+            .transition(pageTransition(.leading))
         }
     }
 
     private func go(_ p: PanelPage?) {
         model.currentPage = p?.rawValue ?? "overview"
         if style == .island, let p { islandTab = p; return }
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) { page = p }
+        withAnimation(liquid ? .smooth(duration: 0.26) : .spring(response: 0.34, dampingFraction: 0.86)) { page = p }
     }
 
     /// Back on the left when you're inside a page (where you'd look for it), the panel's
@@ -152,7 +191,7 @@ struct PanelView: View {
                 .buttonStyle(PressStyle())
                 .help("Back (Esc)")
                 .keyboardShortcut("[", modifiers: .command)
-            } else {
+            } else if !floating {
                 Text(style == .island ? islandTab.title : "Mantle").font(theme.font(1.1, weight: .bold))
             }
             Spacer()
@@ -180,6 +219,7 @@ struct PanelView: View {
             .fixedSize()
             .help("More")
         }
+        .environment(\.insideGlass, sheet || (liquid && !floating))
         .padding(.horizontal, theme.padding)
         .padding(.top, inNotch && style == .island ? 6 : theme.padding)
         .padding(.bottom, 8)
