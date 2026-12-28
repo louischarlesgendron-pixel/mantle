@@ -384,8 +384,11 @@ private struct GeneralSettings: View {
             model.showToast("That file isn't a Mantle settings export. Nothing changed.", warning: true, settings: "general")
             return
         }
+        let dropped = !s.trackpad.apps.subtracting(model.settings.trackpad.apps).isEmpty
         model.settings = s.imported(over: model.settings)
-        model.showToast("Settings imported", detail: "Your privacy protections were kept", settings: "general")
+        // A file can't decide which apps a trackpad button opens: only picking one here does.
+        model.showToast("Settings imported", detail: dropped ? "Pick the apps for your trackpad buttons again" : "Your privacy protections were kept",
+                        settings: dropped ? "trackpad" : "general")
     }
 }
 

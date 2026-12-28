@@ -76,6 +76,7 @@ private func holdCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEv
 public final class PointerFreeze {
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
+    private var spot = CGPoint.zero
     /// Clicks, moves, drags, scrolls and trackpad gestures. No keys.
     static let types: [UInt32] = [1, 2, 3, 4, 5, 6, 7, 22, 25, 26, 27, 29, 30, 31, 32, 34]
 
@@ -96,6 +97,7 @@ public final class PointerFreeze {
         CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
         CGEvent.tapEnable(tap: port, enable: true)
         tap = port; source = src
+        spot = CGEvent(source: nil)?.location ?? .zero
         CGAssociateMouseAndMouseCursorPosition(0)
         return true
     }
@@ -109,13 +111,23 @@ public final class PointerFreeze {
         self.tap = nil; source = nil
     }
 
+    /// Something moved it anyway (another app, or a mouse macOS didn't hold back): put it back.
+    fileprivate func moved(to p: CGPoint) {
+        if abs(p.x - spot.x) + abs(p.y - spot.y) > 1 { CGWarpMouseCursorPosition(spot) }
+    }
+
     fileprivate func reenable() { if let tap { CGEvent.tapEnable(tap: tap, enable: true) } }
 }
 
 private func freezeCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent, refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
-    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput, let refcon {
-        let freeze = Unmanaged<PointerFreeze>.fromOpaque(refcon).takeUnretainedValue()
-        MainActor.assumeIsolated { freeze.reenable() }
+    guard let refcon else { return nil }
+    let freeze = Unmanaged<PointerFreeze>.fromOpaque(refcon).takeUnretainedValue()
+    switch type {
+    case .tapDisabledByTimeout, .tapDisabledByUserInput: MainActor.assumeIsolated { freeze.reenable() }
+    case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+        let p = event.location
+        MainActor.assumeIsolated { freeze.moved(to: p) }
+    default: break
     }
     return nil
 }

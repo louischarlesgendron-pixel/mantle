@@ -85,6 +85,7 @@ macOS control the moment it stops.
 | 📸 | **Capture** | Screenshot, copy the text in any part of the screen (OCR), read QR codes. |
 | 🎨 | **Color picker** | Pick any pixel, auto-copied as HEX, RGB, HSL or SwiftUI, with recent colors. |
 | 🎵 | **Widgets** | Now Playing, sound, brightness, timer, keep awake, quick toggles (dark mode, hidden files, lock screen…). |
+| 👆 | **Trackpad controls** | Hold Fn (or another key you pick) and the trackpad's edges become controls: slide the right edge for volume, the left for brightness, the bottom to move through a song, and tap four buttons along the top. Every edge and button can be changed. A glass map shows what's where. Off until you turn it on in Settings > Trackpad. |
 | ✂️ | **Snippets and file shelf** | Saved text snippets; drop files on the notch to park them for later. |
 | ⌨️ | **Command bar** | ⇧⌃⌥Space to jump to any page or action by typing. |
 | 🔗 | **Clean links** | Strips `utm_*`, `fbclid`, `gclid` and other trackers, on demand or on copy. |
@@ -123,12 +124,19 @@ macOS asks for a permission only when you first use a feature that needs it:
 
 | Permission | Used for |
 | --- | --- |
-| Accessibility | Window snapping, pasting a clipboard item into the front app |
+| Accessibility | Window snapping, pasting a clipboard item into the front app, trackpad controls |
 | Screen Recording | Screenshot, copy text from screen, QR codes, color picker |
 | Automation (System Events, Finder) | Dark mode, desktop icons, hidden files, empty Trash |
 | Notifications | Alerts |
 
 Everything else, including reading temperatures and fan speeds, needs nothing.
+
+**Trackpad controls** read finger positions only while your chosen key is held, and only to work the
+sliders and buttons: nothing is saved, logged or sent. To notice the key, Mantle asks macOS for
+modifier-key changes only, so what you type never reaches it. Buttons can run Mantle's own actions or
+open an app you picked, never a command or a script, and an imported settings file can't switch
+the feature on or add an app you didn't choose. macOS has no public way to read the trackpad, so this uses a
+private one; if a macOS update changes it, the feature switches itself off.
 
 ### Fan control helper (optional)
 

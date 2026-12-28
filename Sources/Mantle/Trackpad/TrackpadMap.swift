@@ -90,7 +90,7 @@ struct PadDrawing: View {
                     ZStack(alignment: e.isVertical ? .bottom : .leading) {
                         Color.clear
                         if let level {
-                            Rectangle().fill(.primary.opacity(sliding == e ? 0.45 : 0.22))
+                            Rectangle().fill(.primary.opacity(sliding == e ? 0.55 : 0.28))
                                 .frame(width: e.isVertical ? nil : g.size.width * level,
                                        height: e.isVertical ? g.size.height * level : nil)
                         }
@@ -160,6 +160,9 @@ final class TrackpadMapWindow: ObservableObject {
         hideTask?.cancel()
         let w = window ?? make()
         window = w
+        // Light or dark like the rest of Mantle (nil follows the Mac).
+        let scheme = AppModel.shared.theme.colorScheme
+        w.appearance = scheme.flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
         // The screen being used, a little above its bottom edge, where macOS put its own volume display.
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let f = screen?.visibleFrame { w.setFrameOrigin(CGPoint(x: f.midX - Self.size.width / 2, y: f.minY + 60)) }
