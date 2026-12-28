@@ -6,6 +6,19 @@ import MantleCore
 /// A borderless panel that sits over the camera notch. It looks like the notch while
 /// closed, and grows into the Mantle panel when the pointer rests on the notch.
 final class NotchWindow: NSPanel {
+    /// macOS draws a flat, simplified glass (no bright rim, no bending at the edges) in apps that
+    /// aren't active, and opening the notch panel never activates Mantle. AppKit asks this to pick
+    /// the look; answering yes gives the real glass without taking focus from the app you're in.
+    /// If a future macOS stops asking, the glass is only drawn simpler.
+    @objc(_hasActiveAppearance) func mantleHasActiveAppearance() -> Bool {
+        if AppModel.shared.settings.showsLiquidLook { return true }
+        // Every other look keeps AppKit's own answer.
+        let ask = NSSelectorFromString("_hasActiveAppearance")
+        guard let method = class_getInstanceMethod(NSPanel.self, ask) else { return isKeyWindow }
+        typealias Answer = @convention(c) (NSPanel, Selector) -> Bool
+        return unsafeBitCast(method_getImplementation(method), to: Answer.self)(self, ask)
+    }
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     // Allow the window to sit over the menu bar, flush with the top of the screen.
@@ -30,6 +43,11 @@ final class NotchController: ObservableObject {
         return CGSize(width: theme.panelWidth + 2 * Self.earRadius,
                       height: (geometry?.notch.height ?? 32) + 560)
     }
+
+    /// Space between the notch and the first control in the Control Center look.
+    static let liquidDrop: CGFloat = 8
+    /// In that look there's no panel outline to test clicks against: the size of what's drawn.
+    var liquidExtent: CGSize = .zero
 
     /// Set by `--notch-anywhere` so CI (no notch) can still exercise the panel.
     var allowWithoutNotch = false
@@ -262,6 +280,10 @@ final class NotchController: ObservableObject {
     func isOutsidePanel(_ p: CGPoint) -> Bool {
         guard let g = geometry else { return true }
         if g.notch.contains(p) { return false }
+        if AppModel.shared.settings.showsLiquidLook, liquidExtent.height > 0 {
+            let size = CGSize(width: liquidExtent.width, height: g.notch.height + Self.liquidDrop + liquidExtent.height)
+            return !g.expandedFrame(size: size).insetBy(dx: 0, dy: -4).contains(p)
+        }
         let panel = g.expandedFrame(size: openSize)
         // A few points above the panel (the notch strip) count as the panel.
         if p.y >= panel.maxY, p.y <= panel.maxY + 4, p.x >= panel.minX, p.x <= panel.maxX { return false }

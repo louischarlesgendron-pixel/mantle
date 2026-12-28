@@ -43,11 +43,11 @@ struct ColorsPage: View {
                     Text(c.string(model.settings.colorFormat))
                         .font(.system(size: 15, weight: .semibold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.7)
                         .textSelection(.enabled)
-                    Text(c.date, style: .relative).font(theme.font(0.78)).foregroundStyle(.secondary)
-                        + Text(" ago").font(theme.font(0.78)).foregroundStyle(.secondary)
+                    Text(c.date, style: .relative).font(theme.font(0.78)).foregroundStyle(QuietText())
+                        + Text(" ago").font(theme.font(0.78)).foregroundStyle(QuietText())
                 } else {
                     Text("Pick any color on screen").font(theme.font(1.0, weight: .semibold))
-                    Text("It's copied right away and saved here.").font(theme.font(0.82)).foregroundStyle(.secondary)
+                    Text("It's copied right away and saved here.").font(theme.font(0.82)).foregroundStyle(QuietText())
                 }
                 Button { model.pickColor() } label: {
                     Label("Pick a Color", systemImage: "eyedropper").font(theme.font(0.9, weight: .semibold))
@@ -69,7 +69,7 @@ struct ColorsPage: View {
             ForEach(ColorFormat.allCases) { f in
                 let isDefault = f == model.settings.colorFormat
                 HStack(spacing: 10) {
-                    Text(f.title).font(theme.font(0.8, weight: .semibold)).foregroundStyle(.secondary)
+                    Text(f.title).font(theme.font(0.8, weight: .semibold)).foregroundStyle(QuietText())
                         .frame(width: 56, alignment: .leading)
                     Text(c.string(f)).font(.system(size: 12, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.7)
                     Spacer(minLength: 6)
@@ -96,7 +96,7 @@ struct ColorsPage: View {
                 Text("Recent").font(theme.font(0.95, weight: .semibold))
                 Spacer()
                 Button("Clear") { selected = nil; model.clearColors() }
-                    .buttonStyle(.plain).font(theme.font(0.82)).foregroundStyle(.secondary)
+                    .buttonStyle(.plain).font(theme.font(0.82)).foregroundStyle(QuietText())
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 8), spacing: 8) {
                 ForEach(history) { c in
@@ -145,7 +145,7 @@ struct ActivityPage: View {
             VStack(spacing: 0) {
                 if rows.isEmpty {
                     Text(emptyText(ranking))
-                        .font(theme.font(0.9)).foregroundStyle(.secondary)
+                        .font(theme.font(0.9)).foregroundStyle(QuietText())
                         .frame(maxWidth: .infinity).padding(.vertical, 24)
                 }
                 ForEach(rows) { p in
@@ -156,7 +156,7 @@ struct ActivityPage: View {
             .padding(.vertical, 4)
             .glassTile(RoundedRectangle(cornerRadius: 20, style: .continuous))
 
-            Text(footnote(ranking)).font(theme.font(0.75)).foregroundStyle(.secondary)
+            Text(footnote(ranking)).font(theme.font(0.75)).foregroundStyle(QuietText())
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
         }
         .onAppear { model.watchProcesses(true) }
@@ -211,7 +211,7 @@ struct ActivityPage: View {
         }()
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(value).font(theme.font(1.5, weight: .semibold)).monospacedDigit()
-            Text(label).font(theme.font(0.85)).foregroundStyle(.secondary)
+            Text(label).font(theme.font(0.85)).foregroundStyle(QuietText())
             Spacer()
         }
         .padding(.horizontal, 6)
@@ -253,7 +253,7 @@ private struct ProcessRow: View {
                 .frame(height: 3)
             }
             Button { model.quitProcess(process) } label: {
-                Image(systemName: "xmark.circle.fill").font(.system(size: 14)).foregroundStyle(.secondary)
+                Image(systemName: "xmark.circle.fill").font(.system(size: 14)).foregroundStyle(QuietText())
             }
             .buttonStyle(PressStyle())
             .help("Quit \(process.name)")
@@ -272,7 +272,7 @@ private struct ProcessRow: View {
         if let img = AppIconCache.icon(for: process.pid) {
             Image(nsImage: img).resizable()
         } else {
-            Image(systemName: "gearshape.2.fill").foregroundStyle(.secondary).font(.system(size: 13))
+            Image(systemName: "gearshape.2.fill").foregroundStyle(QuietText()).font(.system(size: 13))
         }
     }
 }

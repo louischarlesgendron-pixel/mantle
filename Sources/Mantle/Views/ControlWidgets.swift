@@ -15,7 +15,7 @@ struct NowPlayingCard: View {
             VStack(alignment: .leading, spacing: 3) {
                 if let i = controller.info {
                     Text(i.title).font(theme.font(0.95, weight: .semibold)).lineLimit(1)
-                    Text(i.artist).font(theme.font(0.82)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(i.artist).font(theme.font(0.82)).foregroundStyle(QuietText()).lineLimit(1)
                     progress(i)
                 } else if let denied = controller.permissionDenied {
                     Text("Allow Mantle to control \(denied.rawValue)").font(theme.font(0.88, weight: .semibold)).lineLimit(1)
@@ -25,7 +25,7 @@ struct NowPlayingCard: View {
                     .buttonStyle(.plain).font(theme.font(0.8)).foregroundStyle(theme.accentColor)
                 } else {
                     Text("Not Playing").font(theme.font(0.95, weight: .semibold))
-                    Text("Play something in Spotify or Music").font(theme.font(0.8)).foregroundStyle(.secondary).lineLimit(1)
+                    Text("Play something in Spotify or Music").font(theme.font(0.8)).foregroundStyle(QuietText()).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -42,7 +42,7 @@ struct NowPlayingCard: View {
             if let img = controller.info?.artwork {
                 Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
             } else {
-                Image(systemName: "music.note").font(.system(size: 20, weight: .semibold)).foregroundStyle(.secondary)
+                Image(systemName: "music.note").font(.system(size: 20, weight: .semibold)).foregroundStyle(QuietText())
             }
         }
         .frame(width: 54, height: 54)
@@ -70,7 +70,7 @@ struct NowPlayingCard: View {
                     })
                 }
                 .frame(height: 4)
-                Text(Format.countdown(seconds: max(0, i.duration - pos))).font(theme.font(0.7)).foregroundStyle(.secondary).monospacedDigit()
+                Text(Format.countdown(seconds: max(0, i.duration - pos))).font(theme.font(0.7)).foregroundStyle(QuietText()).monospacedDigit()
             }
             .padding(.top, 3)
         }
@@ -198,7 +198,7 @@ struct SoundRow: View {
                             onChange: { model.setVolume($0) }, onSymbolTap: { model.toggleMute() })
                     .help(model.muted ? "Muted. Click the speaker to unmute." : "Volume \(Int(v * 100))%")
             } else {
-                Text("This output has no volume control").font(theme.font(0.82)).foregroundStyle(.secondary)
+                Text("This output has no volume control").font(theme.font(0.82)).foregroundStyle(QuietText())
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -222,13 +222,35 @@ struct SoundRow: View {
             .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain).fixedSize()
             .help("Output: \(current?.name ?? "–")")
         }
-        .padding(.horizontal, 12).frame(height: 50)
-        .glassTile(Capsule(style: .continuous))
+        .modifier(SliderModule(title: "Sound"))
     }
 
     private func speakerSymbol(_ v: Double) -> String {
         if model.muted || v == 0 { return "speaker.slash.fill" }
         return v < 0.33 ? "speaker.wave.1.fill" : v < 0.66 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
+    }
+}
+
+/// Control Center's slider module: its name on top, the slider under it.
+private struct SliderModule: ViewModifier {
+    @Environment(\.theme) private var theme
+    @Environment(\.liquidLook) private var liquid
+    let title: String
+
+    func body(content: Content) -> some View {
+        if liquid {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(theme.font(1.0, weight: .semibold))
+                content
+            }
+            .padding(.horizontal, 16).padding(.top, 9).padding(.bottom, 3)
+            .frame(height: LiquidTuning.cell)
+            .glassTile(RoundedRectangle(cornerRadius: 32, style: .continuous))
+        } else {
+            content
+                .padding(.horizontal, 12).frame(height: 50)
+                .glassTile(Capsule(style: .continuous))
+        }
     }
 }
 
@@ -242,13 +264,12 @@ struct BrightnessRow: View {
                 GlassSlider(symbol: b < 0.4 ? "sun.min.fill" : "sun.max.fill", value: b) { model.setBrightness($0) }
                     .help("Brightness \(Int(b * 100))%")
             } else {
-                Text("Brightness works on the built-in display").font(theme.font(0.82)).foregroundStyle(.secondary)
+                Text("Brightness works on the built-in display").font(theme.font(0.82)).foregroundStyle(QuietText())
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(.horizontal, 12).frame(height: 50)
-        .glassTile(Capsule(style: .continuous))
+        .modifier(SliderModule(title: "Display"))
     }
 }
 
@@ -296,7 +317,7 @@ struct TimerPage: View {
                     VStack(spacing: 2) {
                         Text(Format.countdown(seconds: model.countdown.remaining(at: ctx.date) ?? 0))
                             .font(.system(size: 36, weight: .semibold, design: .rounded)).monospacedDigit()
-                        Text(model.countdown.isPaused ? "Paused" : "Remaining").font(theme.font(0.8)).foregroundStyle(.secondary)
+                        Text(model.countdown.isPaused ? "Paused" : "Remaining").font(theme.font(0.8)).foregroundStyle(QuietText())
                     }
                 }
                 .frame(width: 170, height: 170)
@@ -323,7 +344,7 @@ struct TimerPage: View {
                         VStack(spacing: 2) {
                             Text(s >= 3600 ? "\(Int(s / 3600))" : "\(Int(s / 60))")
                                 .font(.system(size: 24, weight: .semibold, design: .rounded))
-                            Text(s >= 3600 ? "hour" : "min").font(theme.font(0.78)).foregroundStyle(.secondary)
+                            Text(s >= 3600 ? "hour" : "min").font(theme.font(0.78)).foregroundStyle(QuietText())
                         }
                         .frame(maxWidth: .infinity).frame(height: 70)
                         .glassTile(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -343,7 +364,7 @@ struct TimerPage: View {
             .padding(14)
             .glassTile(RoundedRectangle(cornerRadius: 20, style: .continuous))
             Text("When time's up you'll hear a chime and see it under the notch.")
-                .font(theme.font(0.78)).foregroundStyle(.secondary)
+                .font(theme.font(0.78)).foregroundStyle(QuietText())
         }
     }
 

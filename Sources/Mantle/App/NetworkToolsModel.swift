@@ -72,7 +72,7 @@ struct SpeedTestSection: View {
             switch net.speed {
             case .idle:
                 HStack {
-                    Text("Speed test").foregroundStyle(.secondary)
+                    Text("Speed test").foregroundStyle(QuietText())
                     Spacer()
                     Button("Run") { net.startSpeedTest() }
                 }
@@ -81,7 +81,7 @@ struct SpeedTestSection: View {
                     ProgressView().controlSize(.small)
                     TimelineView(.periodic(from: started, by: 1)) { ctx in
                         Text("Testing… \(Int(ctx.date.timeIntervalSince(started)))s")
-                            .monospacedDigit().foregroundStyle(.secondary)
+                            .monospacedDigit().foregroundStyle(QuietText())
                     }
                     Spacer()
                     Button("Stop") { net.cancelSpeedTest() }
@@ -116,7 +116,7 @@ struct SpeedTestSection: View {
                 }
                 if let ms = r.idleLatency { Text("Ping \(Int(ms.rounded())) ms") }
             }
-            .font(theme.font(0.75)).foregroundStyle(.secondary)
+            .font(theme.font(0.75)).foregroundStyle(QuietText())
             Text("Tested \(r.date, style: .relative) ago with Apple's servers")
                 .font(theme.font(0.7)).foregroundStyle(.tertiary)
         }

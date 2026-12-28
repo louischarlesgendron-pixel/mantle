@@ -93,7 +93,7 @@ struct LivePanelPreview: View {
                            startPoint: .topLeading, endPoint: .bottomTrailing)
             VStack(spacing: 10) {
                 Text("Live preview").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
-                PanelView()
+                PanelView(isPreview: true)
                     .environment(\.theme, theme)
                     .modifier(ForcedScheme(scheme: theme.colorScheme))
                     // A picture of the panel: clicks here would really run its buttons.
@@ -420,6 +420,13 @@ private struct AppearanceSettings: View {
                 .pickerStyle(.segmented)
                 Text(model.settings.panelStyle.summary)
                     .font(.callout).foregroundStyle(.secondary)
+                if model.settings.panelStyle == .controlCenter || model.settings.showsLiquidLook {
+                    Toggle("Names under icons", isOn: $model.settings.showIconNames)
+                } else if model.settings.panelStyle == .glassList {
+                    // The other backgrounds always write the name inside the tile.
+                    Toggle("Names under icons", isOn: .constant(true)).disabled(true)
+                        .help("This background always shows names. With Liquid Glass you can turn them off.")
+                }
             } header: {
                 Text("Panel Style")
             }

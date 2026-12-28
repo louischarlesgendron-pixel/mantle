@@ -62,7 +62,7 @@ struct PanelBackground: View {
             case .regular: Rectangle().fill(.regularMaterial)
             case .thick: Rectangle().fill(.thickMaterial)
             case .ultraThick: Rectangle().fill(.ultraThickMaterial)
-            case .liquidGlass: Rectangle().fill(.ultraThinMaterial)
+            case .liquidGlass, .frosted: Rectangle().fill(.ultraThinMaterial)
             case .solid: Rectangle().fill(Color(nsColor: .windowBackgroundColor))
             }
             if let tint = theme.tint, theme.tintOpacity > 0 {
@@ -214,7 +214,7 @@ struct StatRow: View {
 
     var body: some View {
         HStack {
-            Text(label).foregroundStyle(.secondary)
+            Text(label).foregroundStyle(QuietText())
             Spacer()
             Text(value).monospacedDigit()
         }

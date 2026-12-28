@@ -128,7 +128,7 @@ struct CommandBarView: View {
         let results = results
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "command").font(.system(size: 18, weight: .medium)).foregroundStyle(.secondary)
+                Image(systemName: "command").font(.system(size: 18, weight: .medium)).foregroundStyle(QuietText())
                 TextField("Type a command…", text: $query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 20))
@@ -141,7 +141,7 @@ struct CommandBarView: View {
                 ScrollView {
                     LazyVStack(spacing: 2) {
                         if results.isEmpty {
-                            Text("No matching command").foregroundStyle(.secondary).padding(.vertical, 18)
+                            Text("No matching command").foregroundStyle(QuietText()).padding(.vertical, 18)
                         }
                         ForEach(Array(results.enumerated()), id: \.element.id) { i, e in
                             row(e, selected: i == selection)
@@ -171,11 +171,11 @@ struct CommandBarView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(e.item.title).font(.system(size: 14, weight: .medium)).lineLimit(1)
                 if !e.item.subtitle.isEmpty {
-                    Text(e.item.subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(e.item.subtitle).font(.system(size: 11)).foregroundStyle(QuietText()).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
-            if selected { Image(systemName: "return").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary) }
+            if selected { Image(systemName: "return").font(.system(size: 11, weight: .semibold)).foregroundStyle(QuietText()) }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous)

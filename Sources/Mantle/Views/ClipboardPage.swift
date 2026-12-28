@@ -19,12 +19,12 @@ struct ClipboardPage: View {
     var body: some View {
         VStack(spacing: theme.cardSpacing) {
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                Image(systemName: "magnifyingglass").foregroundStyle(QuietText())
                 TextField("Search clipboard", text: $query)
                     .textFieldStyle(.plain)
                 if !query.isEmpty {
                     Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.borderless).foregroundStyle(.secondary)
+                        .buttonStyle(.borderless).foregroundStyle(QuietText())
                 }
             }
             .padding(8)
@@ -35,7 +35,7 @@ struct ClipboardPage: View {
             if items.isEmpty {
                 Card {
                     Text(query.isEmpty ? "Copy something and it shows up here." : "No matches.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(QuietText())
                         .frame(maxWidth: .infinity)
                 }
             } else {
@@ -84,7 +84,7 @@ private struct ClipRow: View {
                     if let app = item.sourceApp { Text("· " + app) }
                 }
                 .font(theme.font(0.75))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(QuietText())
             }
             Spacer(minLength: 0)
             if hovering || item.pinned {
@@ -151,7 +151,7 @@ private struct ClipThumbnail: View {
                 .accessibilityLabel("Copied image")
         } else {
             Label("Image file missing", systemImage: "exclamationmark.triangle")
-                .font(theme.font(0.8)).foregroundStyle(.secondary)
+                .font(theme.font(0.8)).foregroundStyle(QuietText())
         }
     }
 }

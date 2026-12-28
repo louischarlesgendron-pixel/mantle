@@ -102,11 +102,11 @@ struct ToolsPage: View {
                         Image(nsImage: icon).resizable().frame(width: 18, height: 18)
                     }
                     Text(app.name).lineLimit(1)
-                    if app.isFrontmost { Text("front").font(theme.font(0.7)).foregroundStyle(.secondary) }
+                    if app.isFrontmost { Text("front").font(theme.font(0.7)).foregroundStyle(QuietText()) }
                     Spacer()
                     Button { model.quit([app]) } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.borderless)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(QuietText())
                         .help("Quit \(app.name)")
                 }
             }
@@ -163,7 +163,7 @@ struct ScratchpadPage: View {
             .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
                 .fill(theme.cardFill?.color ?? Color.primary.opacity(0.05)))
             HStack {
-                Text("Saved automatically").font(theme.font(0.78)).foregroundStyle(.secondary)
+                Text("Saved automatically").font(theme.font(0.78)).foregroundStyle(QuietText())
                 Spacer()
                 Button("Copy Note") {
                     model.pasteboard.write(text: model.scratchpad.selected.text)
