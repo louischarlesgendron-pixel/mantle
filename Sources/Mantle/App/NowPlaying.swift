@@ -36,6 +36,8 @@ final class NowPlayingController: ObservableObject {
     /// looked up again (an AppleScript or download) on every refresh.
     private var artworkTried: String?
     private var busy = false
+    /// Callers who need a read newer than the one already on its way.
+    private var waiting: [@MainActor () -> Void] = []
 
     private static let bundleIDs: [(NowPlayingInfo.Player, String)] = [
         (.spotify, "com.spotify.client"), (.music, "com.apple.Music"),
@@ -46,8 +48,13 @@ final class NowPlayingController: ObservableObject {
         Self.bundleIDs.filter { !NSRunningApplication.runningApplications(withBundleIdentifier: $0.1).isEmpty }.map(\.0)
     }
 
-    func refresh() {
-        guard !busy else { return }
+    /// `then` runs on the main thread after a read that began no earlier than this call (not if
+    /// no player is open). A read already on its way is let finish, then another is made.
+    func refresh(then: (@MainActor () -> Void)? = nil) {
+        guard !busy else {
+            if let then { waiting.append(then) }
+            return
+        }
         let players = runningPlayers
         guard !players.isEmpty else { info = nil; return }
         busy = true
@@ -71,6 +78,12 @@ final class NowPlayingController: ObservableObject {
                     self.busy = false
                     if self.permissionDenied != denied { self.permissionDenied = denied }
                     self.apply(result)
+                    then?()
+                    if !self.waiting.isEmpty {
+                        let next = self.waiting
+                        self.waiting = []
+                        self.refresh { next.forEach { $0() } }
+                    }
                 }
             }
         }

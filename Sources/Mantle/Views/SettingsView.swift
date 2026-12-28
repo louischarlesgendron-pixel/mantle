@@ -16,7 +16,7 @@ struct SettingsView: View {
     @ObservedObject private var tab = SettingsTab.shared
     @EnvironmentObject private var model: AppModel
 
-    /// Eight sections never fit as tabs across 560 pt (their names got cut off), so they
+    /// Nine sections never fit as tabs across 560 pt (their names got cut off), so they
     /// sit in a sidebar like System Settings: every name whole, every row the same height.
     static let sections: [(tag: String, title: String, symbol: String)] = [
         ("general", "General", "gearshape"),
@@ -24,6 +24,7 @@ struct SettingsView: View {
         ("appearance", "Appearance", "paintbrush"),
         ("clipboard", "Clipboard", "doc.on.clipboard"),
         ("shortcuts", "Shortcuts", "keyboard"),
+        ("trackpad", "Trackpad", "rectangle.and.hand.point.up.left"),
         ("alerts", "Alerts", "bell"),
         ("fans", "Fans", "fan"),
         ("permissions", "Permissions", "lock.shield"),
@@ -60,6 +61,7 @@ struct SettingsView: View {
                 case "appearance": AppearanceSettings()
                 case "clipboard": ClipboardSettings()
                 case "shortcuts": ShortcutSettings()
+                case "trackpad": TrackpadSettingsPane()
                 case "alerts": AlertSettings()
                 case "fans": FanSettings()
                 case "permissions": PermissionSettings()
@@ -382,8 +384,11 @@ private struct GeneralSettings: View {
             model.showToast("That file isn't a Mantle settings export. Nothing changed.", warning: true, settings: "general")
             return
         }
+        let dropped = !s.trackpad.apps.subtracting(model.settings.trackpad.apps).isEmpty
         model.settings = s.imported(over: model.settings)
-        model.showToast("Settings imported", detail: "Your privacy protections were kept", settings: "general")
+        // A file can't decide which apps a trackpad button opens: only picking one here does.
+        model.showToast("Settings imported", detail: dropped ? "Pick the apps for your trackpad buttons again" : "Your privacy protections were kept",
+                        settings: dropped ? "trackpad" : "general")
     }
 }
 
@@ -844,7 +849,7 @@ private struct PermissionSettings: View {
                         Button("Allow…") { model.repairPermission(.accessibility) }
                     }
                 }
-                Text("Used for window snapping, pasting from clipboard history, Hold ⌘Q to quit and Lock Screen.")
+                Text("Used for window snapping, pasting from clipboard history, Hold ⌘Q to quit, trackpad controls and Lock Screen.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Screen Recording") {
