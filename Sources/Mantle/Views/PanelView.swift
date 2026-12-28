@@ -26,12 +26,18 @@ struct PanelView: View {
     /// An open page sits on one large piece of glass.
     private var sheet: Bool { floating && page != nil }
 
+    /// Floating controls have no panel edge to scroll under, so Control Center's buttons scroll
+    /// along with them instead of ending up on top of them.
+    private var headerScrolls: Bool {
+        floating && !sheet && style == .controlCenter && !PreviewRenderer.isRendering
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             // Glass List keeps its controls in a footer, so its home has no header.
             if style == .glassList && page == nil {
                 Color.clear.frame(height: theme.padding)
-            } else {
+            } else if !headerScrolls {
                 header
             }
             if PreviewRenderer.isRendering {
@@ -39,7 +45,10 @@ struct PanelView: View {
             } else {
                 ScrollView {
                     ScrollViewReader { proxy in
-                        paddedContent
+                        VStack(spacing: 0) {
+                            if headerScrolls { header.liquidScrollEdge(true) }
+                            paddedContent
+                        }
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
                                 // Never animated: rows would appear one after the other as the panel opens.
                                 var still = Transaction()
@@ -62,7 +71,7 @@ struct PanelView: View {
             }
         }
         .frame(width: theme.panelWidth)
-        .modifier(LiquidSurface(floating: floating, sheet: sheet))
+        .modifier(LiquidSurface(floating: floating, sheet: sheet, names: model.settings.showIconNames))
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { liquidHeight = $0; reportExtent() }
         .onChange(of: page) { reportExtent() }
         .font(theme.font())

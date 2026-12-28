@@ -77,7 +77,7 @@ macOS control the moment it stops.
 
 | | Feature | What you get |
 | --- | --- | --- |
-| 🫧 | **Notch panel** | Opens from the notch on hover or click (your choice), with a springy drop-down. Liquid Glass on macOS 26, follows light and dark mode. Choose which tiles and widgets are on the home screen and drag them into your order. |
+| 🫧 | **Notch panel** | Opens from the notch on hover or click (your choice), with a springy drop-down. Liquid Glass on macOS 26, follows light and dark mode, with names under the icons if you want them. Choose which tiles and widgets are on the home screen and drag them into your order. |
 | 📊 | **System and Activity** | CPU with history, memory like Activity Monitor, disk, network speed, battery health. Activity page lists what's using CPU, memory, GPU and energy. |
 | 🌀 | **Fans and temperatures** | Every SMC temperature sensor. Fan profiles Automatic, Quiet, Balanced, Cool, Max and Manual, per-fan speed in RPM or %. |
 | 📋 | **Clipboard history** | Text, links and files. Search, pin, click to paste back, floating picker on ⌃⌥V. Skips copies that apps mark as private and everything from the apps on your ignore list (common password managers by default). Can forget items after a while. |

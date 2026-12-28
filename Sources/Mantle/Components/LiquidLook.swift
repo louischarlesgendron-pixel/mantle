@@ -54,6 +54,9 @@ enum LiquidTuning {
     static let shadeHighContrast = 0.6
     /// How much the desktop behind the controls darkens and blurs, and over what distance it fades out.
     static let dim = 0.09
+    /// With names under the icons, which sit on the desktop itself: dark enough that white
+    /// names read over a white window as well as Control Center's own text does.
+    static let dimBehindNames = 0.26
     static let blur: CGFloat = 5
     static let feather: CGFloat = 38
     /// A pressed control: how much white it gains and how far each edge moves out.
@@ -122,6 +125,7 @@ struct LiquidTile<S: Shape>: ViewModifier {
 struct LiquidSurface: ViewModifier {
     let floating: Bool
     let sheet: Bool
+    var names = false
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -133,7 +137,7 @@ struct LiquidSurface: ViewModifier {
                     if sheet {
                         Color.clear.mantleGlass(in: shape, tint: .black.opacity(0.3)).transition(.opacity)
                     } else {
-                        LiquidBackdrop().padding(.vertical, -LiquidTuning.feather * 0.6).transition(.opacity)
+                        LiquidBackdrop(dim: names ? LiquidTuning.dimBehindNames : LiquidTuning.dim).padding(.vertical, -LiquidTuning.feather * 0.6).transition(.opacity)
                     }
                 }
         } else {
@@ -232,10 +236,11 @@ extension View {
 
 /// Blurs and dims the desktop behind the controls, fading out at every edge.
 struct LiquidBackdrop: View {
+    var dim = LiquidTuning.dim
     var body: some View {
         ZStack {
             BackdropBlur(radius: LiquidTuning.blur, feather: LiquidTuning.feather)
-            Rectangle().fill(Color.black.opacity(LiquidTuning.dim))
+            Rectangle().fill(Color.black.opacity(dim))
                 .mask {
                     Rectangle().padding(LiquidTuning.feather * 0.75)
                         .blur(radius: LiquidTuning.feather * 0.4)

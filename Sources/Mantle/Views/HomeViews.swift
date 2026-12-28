@@ -147,6 +147,7 @@ struct ControlCenterHome: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var power = AppModel.shared.power
     @Environment(\.theme) private var theme
+    @Environment(\.liquidLook) private var liquid
     var open: (PanelPage) -> Void
     private let gap: CGFloat = 10
     @State private var drag = HomeDragState()
@@ -154,12 +155,14 @@ struct ControlCenterHome: View {
     var body: some View {
         let f = HomeFacts(model: model)
         let shown = model.settings.controlCenterLayout.items.filter { w in f.shows(w) }
-        let rows = HomeLayout.controlCenterRows(for: shown)
+        let perRow = model.settings.showIconNames ? 4 : 6
+        let rows = HomeLayout.controlCenterRows(for: shown, buttonsPerRow: perRow)
         // With more than one row of buttons they line up in a grid; a single row spreads out.
         let gridButtons = rows.filter { if case .tiles = $0 { return true } else { return false } }.count > 1
         VStack(spacing: gap) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                rowView(row, f, gridButtons: gridButtons)
+                rowView(row, f, gridButtons: gridButtons, perRow: perRow)
+                    .liquidScrollEdge(liquid && !model.editingHome)
                     .zIndex(drag.dragging.map { row.widgets.contains($0) } == true ? 10 : 0)
             }
             if shown.isEmpty && !model.editingHome {
@@ -180,7 +183,7 @@ struct ControlCenterHome: View {
     }
 
     @ViewBuilder
-    private func rowView(_ row: HomeLayout.Row, _ f: HomeFacts, gridButtons: Bool) -> some View {
+    private func rowView(_ row: HomeLayout.Row, _ f: HomeFacts, gridButtons: Bool, perRow: Int) -> some View {
         switch row {
         case .pillsBesideCard(let pills, let card):
             HStack(alignment: .top, spacing: gap) {
@@ -213,9 +216,9 @@ struct ControlCenterHome: View {
         case .tiles(let buttons):
             // Each button sits centered in an equal-width slot, edge to edge.
             HStack(spacing: 0) {
-                ForEach(buttons) { w in editable(w) { roundButton(w) }.frame(maxWidth: .infinity) }
+                ForEach(buttons) { w in editable(w) { roundButton(w).environment(\.iconName, model.settings.showIconNames ? w.title : nil) }.frame(maxWidth: .infinity) }
                 if gridButtons {
-                    ForEach(0..<(6 - buttons.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+                    ForEach(0..<(perRow - buttons.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
                 }
             }
         }
@@ -863,6 +866,7 @@ struct GlassListHome: View {
                         .frame(width: liquid ? LiquidTuning.cell : 58, height: liquid ? LiquidTuning.cell : 58)
                         .glassTile(Circle())
                         .contentShape(Circle())
+                        .iconName(iconName(a.title), width: LiquidTuning.cell + 10)
                 }
                 .buttonStyle(PressStyle())
                 .help(a.title)
@@ -875,6 +879,7 @@ struct GlassListHome: View {
                     .frame(maxWidth: .infinity).frame(height: liquid ? LiquidTuning.cell : 58)
                     .glassTile(Capsule(style: .continuous))
                     .contentShape(Capsule())
+                    .iconName(iconName("More layouts"), width: LiquidTuning.cell + 10)
             }
             .buttonStyle(PressStyle())
             .help("More layouts")
@@ -886,8 +891,11 @@ struct GlassListHome: View {
         if liquid { roundTile(t, live: live) } else { labeledTile(t, live: live) }
     }
 
-    /// Control Center's one-tap control: a circle with a symbol. Its name shows on hover; a
-    /// caption appears only while there is something to report (a countdown, a speed).
+    /// Names under the round icons, if the person turned them on.
+    private func iconName(_ name: String) -> String? { liquid && model.settings.showIconNames ? name : nil }
+
+    /// Control Center's one-tap control: a circle with a symbol. Its name shows on hover, or
+    /// under it with "Names under icons" on; a caption appears only while there is something to report (a countdown, a speed).
     private func roundTile(_ t: Tool, live: AnyView?) -> some View {
         let ink = t.isOn ? accent : Color.white
         return Button(action: t.action) {
@@ -900,6 +908,7 @@ struct GlassListHome: View {
             .frame(width: LiquidTuning.cell, height: LiquidTuning.cell)
             .glassTile(Circle(), highlighted: t.isOn)
             .contentShape(Circle())
+            .iconName(iconName(t.title), width: LiquidTuning.cell + 10)
         }
         .buttonStyle(PressStyle())
         .frame(maxWidth: .infinity)
@@ -1003,8 +1012,8 @@ struct GlassListHome: View {
     private var liquidFooter: some View {
         VStack(spacing: 10) {
             UpdatePill()
-            HStack(spacing: 10) {
-                Button { SettingsWindowController.shared.show() } label: { smallGlyph("gearshape.fill") }
+            HStack(alignment: .top, spacing: 10) {
+                Button { SettingsWindowController.shared.show() } label: { smallGlyph("gearshape.fill").iconName(iconName("Settings"), width: 52) }
                     .buttonStyle(PressStyle()).help("Settings")
                 Spacer(minLength: 0)
                 Button { model.editingHome.toggle() } label: {
@@ -1016,7 +1025,7 @@ struct GlassListHome: View {
                 .keyboardShortcut(model.editingHome ? .defaultAction : nil)
                 .help(model.editingHome ? "Done editing" : "Add, remove and move controls")
                 Spacer(minLength: 0)
-                Button { NSApp.terminate(nil) } label: { smallGlyph("power") }
+                Button { NSApp.terminate(nil) } label: { smallGlyph("power").iconName(iconName("Quit"), width: 52) }
                     .buttonStyle(PressStyle()).help("Quit Mantle")
             }
         }

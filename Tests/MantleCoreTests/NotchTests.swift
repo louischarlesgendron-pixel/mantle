@@ -132,6 +132,14 @@ final class NotchTests: XCTestCase {
         XCTAssertFalse(MaterialStyle.ultraThin.isGlass)
     }
 
+    func testIconNamesAreOffUntilAskedForAndAreSaved() {
+        XCTAssertFalse(AppSettings().showIconNames)
+        XCTAssertFalse(AppSettings.decode(Data(#"{"panelStyle":"glassList"}"#.utf8)).showIconNames)
+        var s = AppSettings()
+        s.showIconNames = true
+        XCTAssertTrue(AppSettings.decode(s.encoded()).showIconNames)
+    }
+
     func testOnlyLiquidGlassOnSeparateControlsGetsTheControlCenterLook() {
         var s = AppSettings()
         s.customTheme = .standard; s.themeName = "Custom"
