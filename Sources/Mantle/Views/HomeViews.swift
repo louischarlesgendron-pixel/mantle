@@ -164,7 +164,7 @@ struct ControlCenterHome: View {
             }
             if shown.isEmpty && !model.editingHome {
                 Text("Nothing on Home. Click the grid button at the top to add controls.")
-                    .font(theme.font(0.85)).foregroundStyle(.secondary)
+                    .font(theme.font(0.85)).foregroundStyle(QuietText())
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
             }
             if model.editingHome { HomeAddTray() }
@@ -242,12 +242,12 @@ struct ControlCenterHome: View {
             if model.fanHardware == .none {
                 InfoModule(title: "Temperature", symbol: "thermometer.medium", open: { open(.fans) }) {
                     Live { bigNumber(f.temperature.map { "\(Int($0.rounded()))" } ?? "–", unit: "°C") }
-                    Text("No fans").font(theme.font(0.78)).foregroundStyle(.secondary)
+                    Text("No fans").font(theme.font(0.78)).foregroundStyle(QuietText())
                 }
             } else {
                 InfoModule(title: "Fans", symbol: "fan", open: { open(.fans) }) {
                     Live { bigNumber(f.fanRPM.map { "\(Int($0))" } ?? "–", unit: "rpm") }
-                    Text(model.settings.fanMode.name).font(theme.font(0.78)).foregroundStyle(.secondary)
+                    Text(model.settings.fanMode.name).font(theme.font(0.78)).foregroundStyle(QuietText())
                 }
             }
         case .network:
@@ -256,7 +256,7 @@ struct ControlCenterHome: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Label(Format.rate(model.network.inPerSecond), systemImage: "arrow.down")
                         Label(Format.rate(model.network.outPerSecond), systemImage: "arrow.up")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(QuietText())
                     }
                     .font(theme.font(0.85, weight: .medium)).monospacedDigit().lineLimit(1)
                 }
@@ -320,7 +320,7 @@ struct ControlCenterHome: View {
     private func bigNumber(_ value: String, unit: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(value).font(theme.font(1.5, weight: .semibold)).monospacedDigit()
-            Text(unit).font(theme.font(0.8)).foregroundStyle(.secondary)
+            Text(unit).font(theme.font(0.8)).foregroundStyle(QuietText())
         }
     }
 
@@ -409,7 +409,7 @@ struct IslandHome: View {
                     ForEach(Array(model.clipboard.items.prefix(3).enumerated()), id: \.element.id) { i, item in
                         Button { model.copyClip(item, paste: false) } label: {
                             HStack {
-                                Image(systemName: "doc.on.doc").foregroundStyle(.secondary)
+                                Image(systemName: "doc.on.doc").foregroundStyle(QuietText())
                                 Text(PreviewRenderer.isRendering ? "Copied item \(i + 1)"
                                      : item.preview.replacingOccurrences(of: "\n", with: " ")).lineLimit(1)
                                 Spacer(minLength: 0)
@@ -438,7 +438,7 @@ struct IslandHome: View {
     private func stat(_ label: String, _ value: String) -> some View {
         VStack(spacing: 2) {
             Text(value).font(theme.font(1.15, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-            Text(label).font(theme.font(0.72)).foregroundStyle(.secondary)
+            Text(label).font(theme.font(0.72)).foregroundStyle(QuietText())
         }
         .frame(maxWidth: .infinity).padding(.vertical, 9)
         .tileSurface(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -506,7 +506,7 @@ struct ClassicHome: View {
 
     private func group<C: View>(_ title: String, @ViewBuilder _ rows: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(theme.font(0.8, weight: .semibold)).foregroundStyle(.secondary).padding(.leading, 8)
+            Text(title).font(theme.font(0.8, weight: .semibold)).foregroundStyle(QuietText()).padding(.leading, 8)
             VStack(spacing: 0) { rows() }
                 .padding(.vertical, 2)
                 .tileSurface(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -527,7 +527,7 @@ struct ClassicHome: View {
                 icon(symbol, color)
                 Text(title)
                 Spacer(minLength: 8)
-                Text(value).foregroundStyle(.secondary).lineLimit(1).monospacedDigit()
+                Text(value).foregroundStyle(QuietText()).lineLimit(1).monospacedDigit()
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 10).frame(height: 36)
@@ -579,8 +579,9 @@ struct GlassListHome: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.nativeLook) private var nativeLook
     @Environment(\.frostedLight) private var frostedLight
+    @Environment(\.liquidLook) private var liquid
     var open: (PanelPage) -> Void
-    private let gap: CGFloat = 10
+    private var gap: CGFloat { liquid ? LiquidTuning.gap : 10 }
     @State private var drag = HomeDragState()
 
     var body: some View {
@@ -589,10 +590,12 @@ struct GlassListHome: View {
         VStack(spacing: gap) {
             ForEach(Array(HomeLayout.rows(for: shown).enumerated()), id: \.offset) { _, row in
                 rowView(row, f).zIndex(drag.dragging.map { row.widgets.contains($0) } == true ? 10 : 0)
+                    .liquidScrollEdge(liquid && !model.editingHome)
             }
             if model.editingHome { HomeAddTray() }
-            footer
+            if liquid { liquidFooter } else { footer }
         }
+        .frame(width: liquid ? LiquidTuning.homeWidth : nil)
         .modifier(HomeEditing(drag: $drag))
     }
 
@@ -696,13 +699,13 @@ struct GlassListHome: View {
             return AnyView(tileButton(Tool(w.symbol, w.title) {
                 model.net.startSpeedTest()
                 open(.system)
-            }, live: AnyView(NetTileLabel(net: model.net, kind: .speed))))
+            }, live: liquid && !model.net.isTesting && model.net.lastResult == nil ? nil : AnyView(NetTileLabel(net: model.net, kind: .speed))))
         case .ejectDisks:
             return AnyView(tileButton(Tool(w.symbol, w.title) { model.net.ejectAll() },
-                                      live: AnyView(NetTileLabel(net: model.net, kind: .eject))))
+                                      live: liquid && !model.net.ejecting ? nil : AnyView(NetTileLabel(net: model.net, kind: .eject))))
         default: t = Tool(w.symbol, w.title) {}
         }
-        return AnyView(tileButton(t, live: w == .timer ? AnyView(TimerTileLabel()) : nil))
+        return AnyView(tileButton(t, live: w == .timer && (!liquid || model.countdown.isActive) ? AnyView(TimerTileLabel()) : nil))
     }
 
     // MARK: Editing
@@ -753,25 +756,27 @@ struct GlassListHome: View {
 
     private func pill(_ symbol: String, _ title: String, _ subtitle: String, isOn: Bool,
                       act: (() -> Void)?, open: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 31, style: .continuous) // a capsule at its usual 62 pt; stays rounded when stretched
-        return HStack(spacing: 10) {
+        let shape = RoundedRectangle(cornerRadius: liquid ? 32 : 31, style: .continuous) // a capsule at its usual 62 pt; stays rounded when stretched
+        return HStack(spacing: liquid ? 8 : 10) {
             if let act {
-                Button(action: act) { glyph(symbol, isOn: isOn) }.buttonStyle(PressStyle()).help(title)
+                Button(action: act) { glyph(symbol, isOn: isOn, size: liquid ? 36 : 38) }.buttonStyle(PressStyle()).help(title)
             } else {
-                glyph(symbol, isOn: isOn)
+                glyph(symbol, isOn: isOn, size: liquid ? 36 : 38)
             }
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(theme.font(1.0, weight: .semibold)).lineLimit(1)
-                    Text(subtitle).font(theme.font(0.85)).foregroundStyle(.secondary).lineLimit(1)
+                        .minimumScaleFactor(liquid ? 0.85 : 1)
+                    Text(subtitle).font(theme.font(0.85)).foregroundStyle(QuietText()).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressStyle())
         }
-        .padding(.leading, 10).padding(.trailing, 14)
-        .frame(minHeight: 62, maxHeight: .infinity)
+        .padding(.leading, liquid ? 14 : 10).padding(.trailing, liquid ? 10 : 14)
+        .frame(minHeight: liquid ? LiquidTuning.cell : 62, maxHeight: .infinity)
+        .modifier(HoverChevron())
         .glassTile(shape)
     }
 
@@ -812,8 +817,8 @@ struct GlassListHome: View {
             }
         }
         .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .glassTile(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .frame(maxWidth: .infinity, minHeight: liquid ? 2 * LiquidTuning.cell + gap : nil, maxHeight: .infinity, alignment: .topLeading)
+        .glassTile(RoundedRectangle(cornerRadius: liquid ? 32 : 24, style: .continuous))
     }
 
     private func meterButton(_ label: String, _ value: String, _ fraction: Double, _ ranking: ProcessRanking) -> some View {
@@ -854,8 +859,8 @@ struct GlassListHome: View {
         HStack(spacing: gap) {
             ForEach([SnapAction.leftHalf, .rightHalf, .maximize]) { a in
                 Button { model.snap(a) } label: {
-                    Image(systemName: a.symbol).font(.system(size: 17, weight: .semibold))
-                        .frame(width: 58, height: 58)
+                    Image(systemName: a.symbol).font(.system(size: liquid ? 20 : 17, weight: .semibold))
+                        .frame(width: liquid ? LiquidTuning.cell : 58, height: liquid ? LiquidTuning.cell : 58)
                         .glassTile(Circle())
                         .contentShape(Circle())
                 }
@@ -863,16 +868,46 @@ struct GlassListHome: View {
                 .help(a.title)
             }
             Button { open(.windows) } label: {
-                Text("More layouts").font(theme.font(1.0, weight: .semibold))
-                    .frame(maxWidth: .infinity).frame(height: 58)
+                Group {
+                    if liquid { Image(systemName: "rectangle.3.group").font(.system(size: 20, weight: .semibold)) }
+                    else { Text("More layouts").font(theme.font(1.0, weight: .semibold)) }
+                }
+                    .frame(maxWidth: .infinity).frame(height: liquid ? LiquidTuning.cell : 58)
                     .glassTile(Capsule(style: .continuous))
                     .contentShape(Capsule())
             }
             .buttonStyle(PressStyle())
+            .help("More layouts")
         }
     }
 
+    @ViewBuilder
     private func tileButton(_ t: Tool, live: AnyView? = nil) -> some View {
+        if liquid { roundTile(t, live: live) } else { labeledTile(t, live: live) }
+    }
+
+    /// Control Center's one-tap control: a circle with a symbol. Its name shows on hover; a
+    /// caption appears only while there is something to report (a countdown, a speed).
+    private func roundTile(_ t: Tool, live: AnyView?) -> some View {
+        let ink = t.isOn ? accent : Color.white
+        return Button(action: t.action) {
+            VStack(spacing: 2) {
+                Image(systemName: t.symbol).font(.system(size: live == nil ? 21 : 17, weight: .semibold))
+                    .contentTransition(.symbolEffect(.replace))
+                if let live { live.scaleEffect(0.85) }
+            }
+            .foregroundStyle(ink)
+            .frame(width: LiquidTuning.cell, height: LiquidTuning.cell)
+            .glassTile(Circle(), highlighted: t.isOn)
+            .contentShape(Circle())
+        }
+        .buttonStyle(PressStyle())
+        .frame(maxWidth: .infinity)
+        .help(t.title)
+        .accessibilityLabel(t.title)
+    }
+
+    private func labeledTile(_ t: Tool, live: AnyView? = nil) -> some View {
         Button(action: t.action) {
             VStack(spacing: 6) {
                 Image(systemName: t.symbol).font(.system(size: 16, weight: .semibold))
@@ -901,12 +936,12 @@ struct GlassListHome: View {
             // No fans on this Mac: the card shows how warm the chip is instead.
             Button { open(.fans) } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: "thermometer.medium").font(.system(size: 15)).foregroundStyle(.secondary)
+                    Image(systemName: "thermometer.medium").font(.system(size: 15)).foregroundStyle(QuietText())
                     Text("Temperature").font(theme.font(1.0, weight: .semibold))
                     Spacer()
                     Live {
                         Text(f.temperature.map(Format.celsius) ?? "–").font(theme.font(0.9))
-                            .foregroundStyle(.secondary).monospacedDigit()
+                            .foregroundStyle(QuietText()).monospacedDigit()
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 14)
@@ -942,7 +977,7 @@ struct GlassListHome: View {
                     HStack(spacing: 4) {
                         Text(fanModeName).font(theme.font(0.85, weight: .semibold)).lineLimit(1)
                         Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(QuietText())
                     }
                     .padding(.horizontal, 12).padding(.vertical, 5)
                     .background(Capsule().fill(Color.primary.opacity(0.08)))
@@ -953,15 +988,47 @@ struct GlassListHome: View {
             Live {
                 let fan = model.fans.max { $0.currentRPM < $1.currentRPM }
                 HStack(spacing: 10) {
-                    Image(systemName: "fan").font(.system(size: 13)).foregroundStyle(.secondary)
-                    bar(fan?.fraction ?? 0, tint: accent)
+                    Image(systemName: "fan").font(.system(size: 13)).foregroundStyle(QuietText())
+                    bar(fan?.fraction ?? 0, tint: liquid ? nil : accent)
                     Text(fan.flatMap { $0.currentRPM.isFinite ? "\(Int($0.currentRPM)) rpm" : nil } ?? "–").font(theme.font(0.85))
-                        .foregroundStyle(.secondary).monospacedDigit()
+                        .foregroundStyle(QuietText()).monospacedDigit()
                 }
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
         .glassTile(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    /// Control Center's "Edit Controls" capsule in the middle, with Settings and Quit beside it.
+    private var liquidFooter: some View {
+        VStack(spacing: 10) {
+            UpdatePill()
+            HStack(spacing: 10) {
+                Button { SettingsWindowController.shared.show() } label: { smallGlyph("gearshape.fill") }
+                    .buttonStyle(PressStyle()).help("Settings")
+                Spacer(minLength: 0)
+                Button { model.editingHome.toggle() } label: {
+                    Text(model.editingHome ? "Done" : "Edit Controls").font(.system(size: 13, weight: .semibold))
+                        .padding(.horizontal, 12).frame(height: 26)
+                        .glassTile(Capsule(style: .continuous))
+                }
+                .buttonStyle(PressStyle())
+                .keyboardShortcut(model.editingHome ? .defaultAction : nil)
+                .help(model.editingHome ? "Done editing" : "Add, remove and move controls")
+                Spacer(minLength: 0)
+                Button { NSApp.terminate(nil) } label: { smallGlyph("power") }
+                    .buttonStyle(PressStyle()).help("Quit Mantle")
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.bottom, 4)
+    }
+
+    private func smallGlyph(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 11, weight: .bold))
+            .frame(width: 26, height: 26)
+            .glassTile(Circle())
+            .contentShape(Circle())
     }
 
     private var fanModeName: String { model.settings.fanMode.name }
@@ -971,7 +1038,7 @@ struct GlassListHome: View {
         HStack(spacing: 16) {
             Live {
                 if let b = model.battery {
-                    Text(batteryText(b)).font(theme.font(0.88)).foregroundStyle(.secondary).monospacedDigit()
+                    Text(batteryText(b)).font(theme.font(0.88)).foregroundStyle(QuietText()).monospacedDigit()
                 }
             }
             UpdatePill()
@@ -999,7 +1066,7 @@ struct GlassListHome: View {
             }
             .buttonStyle(PressStyle()).help("Quit Mantle")
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(QuietText())
         .padding(.horizontal, 6).padding(.top, 2)
     }
 
@@ -1027,9 +1094,11 @@ private struct GlassTile<S: Shape>: ViewModifier {
     let highlighted: Bool
 
     @Environment(\.frostedLight) private var frosted
+    @Environment(\.liquidLook) private var liquid
 
     func body(content: Content) -> some View {
-        if native { nativeBody(content) } else if frosted && scheme == .light { frostedBody(content) } else { classicBody(content) }
+        if liquid { content.modifier(LiquidTile(shape: shape, highlighted: highlighted)) }
+        else if native { nativeBody(content) } else if frosted && scheme == .light { frostedBody(content) } else { classicBody(content) }
     }
 
     /// Glass List on light frosted glass: a milky module with a glossy top sheen, a rim lit
@@ -1240,12 +1309,12 @@ struct HomeAddTray: View {
                 Text("Add to Home").font(theme.font(0.95, weight: .semibold))
                 Spacer()
                 Button("Reset") { withAnimation { model.settings.activeHomeLayout = .standard(for: layout.kind) } }
-                    .buttonStyle(.plain).font(theme.font(0.82)).foregroundStyle(.secondary)
+                    .buttonStyle(.plain).font(theme.font(0.82)).foregroundStyle(QuietText())
                     .help("Go back to the standard layout")
             }
             if hidden.isEmpty {
                 Text("Everything is on your home screen. Drag any widget to move it.")
-                    .font(theme.font(0.82)).foregroundStyle(.secondary)
+                    .font(theme.font(0.82)).foregroundStyle(QuietText())
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
                     ForEach(hidden) { w in
@@ -1267,7 +1336,7 @@ struct HomeAddTray: View {
                     }
                 }
                 Text("Drag any widget to move it. Press Esc or Done when you're finished.")
-                    .font(theme.font(0.78)).foregroundStyle(.secondary)
+                    .font(theme.font(0.78)).foregroundStyle(QuietText())
             }
         }
         .padding(14)

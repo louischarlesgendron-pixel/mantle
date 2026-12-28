@@ -15,7 +15,7 @@ struct CleanupPage: View {
             cachesCard
             nodeModulesCard
             Text("Everything here is rebuilt or downloaded again when a tool needs it. Clearing deletes it for good (the Trash wouldn't free the space); your code and settings aren't touched. Click twice to confirm.")
-                .font(theme.font(0.75)).foregroundStyle(.secondary)
+                .font(theme.font(0.75)).foregroundStyle(QuietText())
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
         }
         .onAppear { cleanup.scan() }
@@ -28,7 +28,7 @@ struct CleanupPage: View {
             Text(Format.bytes(cleanup.totalCaches + cleanup.nodeModules.reduce(0) { $0 + $1.bytes }))
                 .font(theme.font(1.5, weight: .semibold)).monospacedDigit()
                 .contentTransition(.numericText())
-            Text(cleanup.measuring ? "found so far…" : "could be freed").font(theme.font(0.85)).foregroundStyle(.secondary)
+            Text(cleanup.measuring ? "found so far…" : "could be freed").font(theme.font(0.85)).foregroundStyle(QuietText())
             Spacer()
             if cleanup.freed > 0 {
                 Text("\(Format.bytes(cleanup.freed)) freed").font(theme.font(0.8, weight: .semibold)).foregroundStyle(.green)
@@ -47,7 +47,7 @@ struct CleanupPage: View {
             Image(systemName: "lock.shield").font(.system(size: 18)).foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Some folders are off-limits").font(theme.font(0.88, weight: .semibold))
-                Text("Allow Mantle in Full Disk Access to measure them.").font(theme.font(0.76)).foregroundStyle(.secondary)
+                Text("Allow Mantle in Full Disk Access to measure them.").font(theme.font(0.76)).foregroundStyle(QuietText())
             }
             Spacer()
             Button("Open Settings") { cleanup.openFullDiskAccess() }.controlSize(.small)
@@ -63,7 +63,7 @@ struct CleanupPage: View {
         return VStack(spacing: 0) {
             if rows.isEmpty {
                 Text(cleanup.lastScan == nil ? "Looking for caches…" : "No developer caches on this Mac.")
-                    .font(theme.font(0.9)).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 22)
+                    .font(theme.font(0.9)).foregroundStyle(QuietText()).frame(maxWidth: .infinity).padding(.vertical, 22)
             }
             ForEach(rows) { t in cacheRow(t, last: t.id == rows.last?.id) }
         }
@@ -79,7 +79,7 @@ struct CleanupPage: View {
                 .frame(width: 26, height: 26).background(Circle().fill(theme.accentColor.opacity(0.15)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.title).font(theme.font(0.9, weight: .medium)).lineLimit(1)
-                Text(note(state, t)).font(theme.font(0.74)).foregroundStyle(.secondary)
+                Text(note(state, t)).font(theme.font(0.74)).foregroundStyle(QuietText())
                     .lineLimit(3).fixedSize(horizontal: false, vertical: true)
             }
             .help(t.detail)
@@ -166,7 +166,7 @@ struct CleanupPage: View {
 
             if !list.isEmpty {
                 HStack {
-                    Text("Projects untouched for 30 days are selected.").font(theme.font(0.74)).foregroundStyle(.secondary)
+                    Text("Projects untouched for 30 days are selected.").font(theme.font(0.74)).foregroundStyle(QuietText())
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     if cleanup.deletingNodeModules { ProgressView().controlSize(.small) }
@@ -184,7 +184,7 @@ struct CleanupPage: View {
     }
 
     private func emptyNote(_ s: String) -> some View {
-        Text(s).font(theme.font(0.8)).foregroundStyle(.secondary)
+        Text(s).font(theme.font(0.8)).foregroundStyle(QuietText())
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 12)
     }
 
@@ -199,7 +199,7 @@ struct CleanupPage: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(nm.projectName).font(theme.font(0.88, weight: .medium)).lineLimit(1)
                     Text("Last changed \(nm.lastUsed.formatted(.relative(presentation: .named)))")
-                        .font(theme.font(0.72)).foregroundStyle(.secondary)
+                        .font(theme.font(0.72)).foregroundStyle(QuietText())
                 }
                 Spacer()
                 Text(Format.bytes(nm.bytes)).font(theme.font(0.82, weight: .semibold)).monospacedDigit()

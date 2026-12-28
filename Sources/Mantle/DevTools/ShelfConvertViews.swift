@@ -17,7 +17,7 @@ struct ConvertDropZone: View {
                 .foregroundStyle(targeted ? theme.accentColor : .secondary)
                 .rotationEffect(.degrees(targeted ? 180 : 0))
             Text("Drop to convert").font(theme.font(0.9, weight: .medium))
-            Text("Images, recordings → GIF").font(theme.font(0.72)).foregroundStyle(.secondary)
+            Text("Images, recordings → GIF").font(theme.font(0.72)).foregroundStyle(QuietText())
         }
         .frame(maxWidth: .infinity).padding(.vertical, 18)
         .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
@@ -74,7 +74,7 @@ struct ConvertPanel: View {
                 Text(title).font(theme.font(0.92, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 Button { withAnimation(.snappy) { convert.cancel() } } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(QuietText())
                 }
                 .buttonStyle(.borderless).help("Cancel")
             }
@@ -82,7 +82,7 @@ struct ConvertPanel: View {
             segmented(convert.options, selected: convert.target, label: \.title) { convert.choose($0) }
 
             HStack {
-                Text("Size").font(theme.font(0.85)).foregroundStyle(.secondary)
+                Text("Size").font(theme.font(0.85)).foregroundStyle(QuietText())
                 Spacer()
                 Picker("", selection: $convert.size) {
                     ForEach(ConvertSize.presets(for: convert.target)) { s in
@@ -93,13 +93,13 @@ struct ConvertPanel: View {
             }
             if convert.target.isLossy {
                 HStack {
-                    Text("Quality").font(theme.font(0.85)).foregroundStyle(.secondary)
+                    Text("Quality").font(theme.font(0.85)).foregroundStyle(QuietText())
                     Slider(value: $convert.quality, in: 0.3...1)
                     Text("\(Int(convert.quality * 100))%").font(theme.font(0.8)).monospacedDigit().frame(width: 38, alignment: .trailing)
                 }
             }
             HStack {
-                Text("Saved next to the original.").font(theme.font(0.74)).foregroundStyle(.secondary)
+                Text("Saved next to the original.").font(theme.font(0.74)).foregroundStyle(QuietText())
                 Spacer()
                 Button("Convert") { withAnimation(.snappy) { convert.start() } }
                     .keyboardShortcut(.defaultAction)
@@ -172,7 +172,7 @@ struct ConvertJobsList: View {
                     ProgressView(value: p).progressViewStyle(.linear).tint(theme.accentColor)
                 case .done(let url, let change):
                     Text([url.lastPathComponent, change].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(theme.font(0.72)).foregroundStyle(.secondary).lineLimit(1)
+                        .font(theme.font(0.72)).foregroundStyle(QuietText()).lineLimit(1)
                 case .failed(let why):
                     Text(why).font(theme.font(0.72)).foregroundStyle(.orange).lineLimit(2)
                 }

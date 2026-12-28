@@ -330,6 +330,12 @@ public extension AppSettings {
         style == .controlCenter ? \AppSettings.controlCenterLayout : \AppSettings.homeLayout
     }
 
+    /// The Liquid Glass background on a layout made of separate controls. Island and Classic
+    /// List keep their single panel.
+    var wantsLiquidLook: Bool {
+        theme.material == .liquidGlass && (panelStyle == .glassList || panelStyle == .controlCenter)
+    }
+
     /// Whether a style's home can be edited (add, remove, move).
     static func homeIsEditable(_ style: PanelStyle) -> Bool { style == .glassList || style == .controlCenter }
 

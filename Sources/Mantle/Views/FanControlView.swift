@@ -28,7 +28,7 @@ struct FanProfilePicker: View {
             }
             if current != .automatic {
                 HStack {
-                    Text("Keep it").font(theme.font(0.82)).foregroundStyle(.secondary)
+                    Text("Keep it").font(theme.font(0.82)).foregroundStyle(QuietText())
                     Spacer()
                     Menu {
                         ForEach(FanModeDuration.allCases) { d in
@@ -234,7 +234,7 @@ struct FanRow: View {
                 Spacer()
                 if let t = fan.targetRPM, fan.isManual { Text("target \(speedText(rpm: t))") }
             }
-            .font(theme.font(0.75)).foregroundStyle(.secondary).monospacedDigit()
+            .font(theme.font(0.75)).foregroundStyle(QuietText()).monospacedDigit()
 
             if isManualMode { manualControls }
         }
@@ -355,7 +355,7 @@ struct FanCurvePreview: View {
                     Spacer()
                     Text("\(Int(range.upperBound))°")
                 }
-                .font(theme.font(0.7)).foregroundStyle(.secondary).monospacedDigit()
+                .font(theme.font(0.7)).foregroundStyle(QuietText()).monospacedDigit()
                 .offset(y: h + 2)
             }
         }
@@ -409,7 +409,7 @@ struct FanMoodsRow: View {
             Button(action: open) {
                 HStack(spacing: 6) {
                     Text("Fan Mood").font(theme.font(0.92, weight: .semibold))
-                    Text(current.title).font(theme.font(0.78)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(current.title).font(theme.font(0.78)).foregroundStyle(QuietText()).lineLimit(1)
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
                 }

@@ -65,6 +65,12 @@ public enum MaterialStyle: String, Codable, CaseIterable, Sendable {
     case ultraThin, thin, regular, thick, ultraThick, solid
     /// macOS 26 Liquid Glass. Falls back to a thin material with a glass rim on older macOS.
     case liquidGlass
+    /// Mantle's own milky glass: one frosted sheet with raised white (or smoked) tiles on it.
+    /// This is what "Liquid Glass" looked like before it was rebuilt to match Control Center.
+    case frosted
+
+    /// Drawn with the system's Liquid Glass rather than a plain blur.
+    public var isGlass: Bool { self == .liquidGlass || self == .frosted }
 
     public var title: String {
         switch self {
@@ -75,6 +81,7 @@ public enum MaterialStyle: String, Codable, CaseIterable, Sendable {
         case .ultraThick: return "Ultra thick"
         case .solid: return "Solid"
         case .liquidGlass: return "Liquid Glass"
+        case .frosted: return "Frosted"
         }
     }
 }
@@ -199,6 +206,7 @@ public extension Theme {
 
     static let presets: [Theme] = [
         .standard,
+        Theme(name: "Frosted", material: .frosted, panelCornerRadius: 26, cardCornerRadius: 12),
         Theme(name: "Glass", tint: RGBA(red: 1, green: 1, blue: 1), tintOpacity: 0.04,
               material: .ultraThin, panelCornerRadius: 22, cardCornerRadius: 16, showCardBorders: true),
         Theme(name: "Graphite", accent: RGBA(hex: "#8E8E93"), material: .thick,

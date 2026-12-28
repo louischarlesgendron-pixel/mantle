@@ -13,7 +13,7 @@ struct PortsPage: View {
         VStack(spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(list.count)").font(theme.font(1.5, weight: .semibold)).monospacedDigit()
-                Text(list.count == 1 ? "port listening" : "ports listening").font(theme.font(0.85)).foregroundStyle(.secondary)
+                Text(list.count == 1 ? "port listening" : "ports listening").font(theme.font(0.85)).foregroundStyle(QuietText())
                 Spacer()
                 Button { ports.refresh() } label: {
                     Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .semibold))
@@ -31,10 +31,10 @@ struct PortsPage: View {
                         .frame(maxWidth: .infinity).padding(.vertical, 20)
                 } else if list.isEmpty {
                     VStack(spacing: 6) {
-                        Image(systemName: "powerplug").font(.system(size: 24)).foregroundStyle(.secondary)
+                        Image(systemName: "powerplug").font(.system(size: 24)).foregroundStyle(QuietText())
                         Text(ports.scannedOnce ? "Nothing is listening" : "Looking…").font(theme.font(0.95, weight: .semibold))
                         if ports.scannedOnce {
-                            Text("Start a dev server and it shows up here.").font(theme.font(0.8)).foregroundStyle(.secondary)
+                            Text("Start a dev server and it shows up here.").font(theme.font(0.8)).foregroundStyle(QuietText())
                         }
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 24)
@@ -46,7 +46,7 @@ struct PortsPage: View {
             .animation(.snappy(duration: 0.25), value: list.map(\.id))
 
             Text("Your own processes only. Stop asks politely first and forces it after 3 seconds.")
-                .font(theme.font(0.75)).foregroundStyle(.secondary)
+                .font(theme.font(0.75)).foregroundStyle(QuietText())
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
         }
         .onAppear { ports.watch(true) }
@@ -77,14 +77,14 @@ private struct PortRow: View {
                             .help("Other devices on your network can reach this port")
                     }
                 }
-                Text(subtitle).font(theme.font(0.76)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text(subtitle).font(theme.font(0.76)).foregroundStyle(QuietText()).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 6)
             if p.kind.servesWeb {
                 roundButton("safari", "Open localhost:\(p.port) in your browser") { ports.open(entry) }
             }
             if entry.isSystem {
-                Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(.secondary)
+                Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(QuietText())
                     .frame(width: 26).help("Part of macOS: Mantle won't stop it")
             } else if ports.stopping.contains(entry.id) {
                 ProgressView().controlSize(.small).frame(width: 26)

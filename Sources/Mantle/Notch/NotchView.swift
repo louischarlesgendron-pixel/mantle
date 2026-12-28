@@ -16,8 +16,11 @@ struct NotchRootView: View {
 
     /// Glass List on a glass theme.
     private var glassListOnGlass: Bool {
-        model.settings.panelStyle == .glassList && [.liquidGlass, .ultraThin, .thin].contains(model.theme.material)
+        model.settings.panelStyle == .glassList && [.liquidGlass, .frosted, .ultraThin, .thin].contains(model.theme.material)
     }
+
+    /// Liquid Glass drawn like Control Center: separate controls, no panel (see LiquidLook.swift).
+    private var liquid: Bool { model.settings.showsLiquidLook }
 
     /// The panel's own light or dark: the theme's choice, else the Mac's.
     private var effectiveScheme: ColorScheme { model.theme.colorScheme ?? systemScheme }
@@ -25,12 +28,12 @@ struct NotchRootView: View {
     /// Glass List on glass in light mode: light frosted glass with dark text, like mockup A,
     /// instead of the white-text Control Center look (which needs grey glass to stay readable).
     private var frostedLight: Bool {
-        glassListOnGlass && LightLook.frosted && effectiveScheme == .light
+        glassListOnGlass && !liquid && LightLook.frosted && effectiveScheme == .light
     }
 
     /// Glass List on a glass theme gets Control Center's native look (white text on grey
     /// glass). Dark mode always; light mode only with the frosted look turned off.
-    private var native: Bool { glassListOnGlass && !frostedLight }
+    private var native: Bool { liquid || (glassListOnGlass && !frostedLight) }
 
     static let openSpring = Animation.spring(response: 0.5, dampingFraction: 0.66)
     static let closeSpring = Animation.spring(response: 0.3, dampingFraction: 0.92)
@@ -39,7 +42,7 @@ struct NotchRootView: View {
         let theme = model.theme
         let style = model.settings.panelStyle
         Group {
-            if style == .island { island(theme) } else { glassNotch(theme) }
+            if style == .island { island(theme) } else if liquid { liquidNotch(theme) } else { glassNotch(theme) }
         }
         .environment(\.theme, theme)
         .environment(\.nativeLook, native)
@@ -63,6 +66,22 @@ struct NotchRootView: View {
     }
 
     private var notchSize: CGSize { notch.geometry?.notch.size ?? NotchGeometry.standInSize }
+
+    /// The controls fade in under the notch, in place, the way Control Center opens.
+    private func liquidNotch(_ theme: Theme) -> some View {
+        let open = notch.isOpen
+        let full = notch.openSize
+        let drop = NotchController.liquidDrop
+        let slow = OpenMotion.slowMotion
+        return panel
+            .frame(width: theme.panelWidth, height: full.height - notchSize.height - drop, alignment: .top)
+            .padding(.top, notchSize.height + drop)
+            .frame(width: full.width, height: full.height, alignment: .top)
+            .offset(y: open ? 0 : -LiquidTuning.settle)
+            .opacity(open ? 1 : 0)
+            .animation(open ? .easeOut(duration: LiquidTuning.fadeIn * slow) : .easeOut(duration: LiquidTuning.fadeOut * slow), value: open)
+            .allowsHitTesting(open)
+    }
 
     private func glassNotch(_ theme: Theme) -> some View {
         let open = notch.isOpen
@@ -311,7 +330,7 @@ struct RevealShape: Shape {
 
 
 /// Sets what `.primary`, `.secondary` and `.tertiary` resolve to inside the panel.
-private struct NativeTextLevels: ViewModifier {
+struct NativeTextLevels: ViewModifier {
     let on: Bool
     func body(content: Content) -> some View {
         if on {

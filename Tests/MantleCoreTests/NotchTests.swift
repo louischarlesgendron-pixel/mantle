@@ -121,4 +121,28 @@ final class NotchTests: XCTestCase {
         XCTAssertEqual(MaterialStyle(rawValue: "ultraThin"), .ultraThin)
         XCTAssertEqual(MaterialStyle.liquidGlass.rawValue, "liquidGlass")
     }
+
+    /// Frosted keeps the look Liquid Glass had before it was matched to Control Center.
+    func testFrostedKeepsTheOldLookBesideLiquidGlass() throws {
+        let frosted = try XCTUnwrap(Theme.presets.first { $0.name == "Frosted" })
+        XCTAssertEqual(frosted.material, .frosted)
+        XCTAssertEqual(frosted.panelCornerRadius, Theme.standard.panelCornerRadius)
+        XCTAssertEqual(frosted.cardCornerRadius, Theme.standard.cardCornerRadius)
+        XCTAssertTrue(MaterialStyle.frosted.isGlass && MaterialStyle.liquidGlass.isGlass)
+        XCTAssertFalse(MaterialStyle.ultraThin.isGlass)
+    }
+
+    func testOnlyLiquidGlassOnSeparateControlsGetsTheControlCenterLook() {
+        var s = AppSettings()
+        s.customTheme = .standard; s.themeName = "Custom"
+        for (style, expected) in [(PanelStyle.glassList, true), (.controlCenter, true), (.island, false), (.classic, false)] {
+            s.panelStyle = style
+            XCTAssertEqual(s.wantsLiquidLook, expected, "\(style)")
+        }
+        s.panelStyle = .glassList
+        for m in MaterialStyle.allCases where m != .liquidGlass {
+            s.customTheme?.material = m
+            XCTAssertFalse(s.wantsLiquidLook, "\(m)")
+        }
+    }
 }

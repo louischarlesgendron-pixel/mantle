@@ -91,7 +91,7 @@ struct LivePanelPreview: View {
                            startPoint: .topLeading, endPoint: .bottomTrailing)
             VStack(spacing: 10) {
                 Text("Live preview").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.9))
-                PanelView()
+                PanelView(isPreview: true)
                     .environment(\.theme, theme)
                     .modifier(ForcedScheme(scheme: theme.colorScheme))
                     // A picture of the panel: clicks here would really run its buttons.

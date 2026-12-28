@@ -19,7 +19,7 @@ struct WindowsPage: View {
             if !model.accessibilityGranted {
                 Card("Permission needed", symbol: "hand.raised") {
                     Text("Moving windows needs Accessibility permission.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(QuietText())
                     HStack {
                         Button("Allow…") { AccessibilityPermission.request() }
                         Button("Open Settings") { AccessibilityPermission.openSettings() }
@@ -37,7 +37,7 @@ struct WindowsPage: View {
                 }
             }
             Text("Buttons act on the window you used last. Shortcuts act on the front window.")
-                .font(theme.font(0.8)).foregroundStyle(.secondary)
+                .font(theme.font(0.8)).foregroundStyle(QuietText())
         }
     }
 
