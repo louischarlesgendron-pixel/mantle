@@ -30,6 +30,10 @@ final class TrackpadController: ObservableObject {
     private var live = false
     private var watchdog: Timer?
     private var startLevel = 0.0
+    /// The song's position was read since the key went down (or since the last jump).
+    private var mediaIsFresh = false
+    /// A slide that began before its level was known: it joins in once the level arrives.
+    private var waitingSlide: PadEdge?
     private var lastTick = 0
     private var observers: [NSObjectProtocol] = []
     /// Checks only: fingers come from a script, and the real pointer is left alone.
@@ -104,14 +108,22 @@ final class TrackpadController: ObservableObject {
         guard simulating || freeze.start() else { return end() }
         live = true
         levels = [:]
+        mediaIsFresh = false
         for edge in PadEdge.allCases where settings[edge].kind == .slide { readLevel(settings[edge].slide) }
         if PadEdge.allCases.contains(where: { settings[$0].kind == .slide && settings[$0].slide == .media }) {
-            AppModel.shared.nowPlaying.refresh { [weak self] in
-                guard let self, self.live, self.sliding == nil else { return }
-                self.readLevel(.media)
-            }
+            refreshMedia()
         }
         if settings.showMap { TrackpadMapWindow.shared.show() }
+    }
+
+    /// Anything read earlier may be about another song or position, so it isn't used meanwhile.
+    private func refreshMedia() {
+        mediaIsFresh = false
+        AppModel.shared.nowPlaying.refresh { [weak self] in
+            guard let self, self.live else { return }
+            self.mediaIsFresh = true
+            if self.sliding.map({ self.settings[$0].slide }) != .media { self.readLevel(.media) }
+        }
     }
 
     func end() {
@@ -122,7 +134,7 @@ final class TrackpadController: ObservableObject {
         for e in gesture?.cancel() ?? [] { handle(e) }
         gesture = nil
         live = false
-        finger = nil; sliding = nil; pressed = nil; mediaText = nil
+        finger = nil; sliding = nil; waitingSlide = nil; pressed = nil; mediaText = nil
         TrackpadMapWindow.shared.hide()
     }
 
@@ -153,11 +165,10 @@ final class TrackpadController: ObservableObject {
         case .slideBegan(let edge):
             let slide = settings[edge].slide
             readLevel(slide)
-            guard let now = levels[slide] else { return tick() }
-            sliding = edge
-            startLevel = now
-            lastTick = Int((now * 10).rounded())
+            waitingSlide = edge
+            if levels[slide] == nil { tick() } else { beginSlide(edge) }
         case .slideMoved(let edge, let moved):
+            if waitingSlide == edge { beginSlide(edge) }
             guard sliding == edge else { return }
             let slide = settings[edge].slide
             let v = (min(max(startLevel + moved * 1.2, 0), 1) * 100).rounded() / 100
@@ -167,6 +178,7 @@ final class TrackpadController: ObservableObject {
             let step = Int((v * 10).rounded())
             if step != lastTick { lastTick = step; tick() }
         case .slideEnded(let edge):
+            waitingSlide = nil
             guard sliding == edge else { return }
             let slide = settings[edge].slide
             if let v = levels[slide] { apply(slide, v, done: true) }
@@ -184,6 +196,14 @@ final class TrackpadController: ObservableObject {
         }
     }
 
+    private func beginSlide(_ edge: PadEdge) {
+        guard let now = levels[settings[edge].slide] else { return }
+        waitingSlide = nil
+        sliding = edge
+        startLevel = now
+        lastTick = Int((now * 10).rounded())
+    }
+
     private func tick() {
         if settings.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
     }
@@ -198,8 +218,7 @@ final class TrackpadController: ObservableObject {
             levels[s] = AudioOutput.isMuted() == true ? 0 : AudioOutput.volume()
         case .brightness: levels[s] = DisplayBrightness.get()
         case .media:
-            // Older readings may be about another song; goLive asks for a new one.
-            guard let i = model.nowPlaying.info, i.duration > 0, Date().timeIntervalSince(i.readAt) < Self.longestHold else {
+            guard mediaIsFresh, let i = model.nowPlaying.info, i.duration > 0 else {
                 levels[s] = nil; mediaText = nil
                 return
             }
@@ -218,7 +237,7 @@ final class TrackpadController: ObservableObject {
             guard let i = model.nowPlaying.info else { return }
             mediaText = Self.clock(v * i.duration) + " / " + Self.clock(i.duration)
             // Players stutter when asked to jump a hundred times a second: jump once, at the end.
-            if done { model.nowPlaying.seek(to: v * i.duration); model.nowPlaying.refresh() }
+            if done { model.nowPlaying.seek(to: v * i.duration); refreshMedia() }
         }
     }
 
