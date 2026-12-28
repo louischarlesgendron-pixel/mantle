@@ -185,6 +185,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var privacyNotices: Bool = true
     /// How long keyboard cleaning blocks the keys, in seconds.
     public var cleanModeSeconds: Double = CleanSession.defaultDuration
+    /// Hold a key and the trackpad's edges become sliders and buttons.
+    public var trackpad = TrackpadSettings()
 
     public init() {}
 
@@ -256,6 +258,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         skippedVersion = (try? c.decodeIfPresent(String.self, forKey: .skippedVersion)) ?? nil
         privacyNotices = v(.privacyNotices, d.privacyNotices)
         cleanModeSeconds = min(max(v(.cleanModeSeconds, d.cleanModeSeconds), 5), 600)
+        trackpad = v(.trackpad, d.trackpad)
     }
 
     public var theme: Theme {
@@ -298,6 +301,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         s.autoCheckUpdates = autoCheckUpdates || current.autoCheckUpdates
         s.lastUpdateCheck = current.lastUpdateCheck
         s.skippedVersion = current.skippedVersion
+        s.trackpad = trackpad.imported(over: current.trackpad)
         return s
     }
 

@@ -46,7 +46,8 @@ final class NowPlayingController: ObservableObject {
         Self.bundleIDs.filter { !NSRunningApplication.runningApplications(withBundleIdentifier: $0.1).isEmpty }.map(\.0)
     }
 
-    func refresh() {
+    /// `then` runs on the main thread once a read is in (not if one was already on its way).
+    func refresh(then: (@MainActor () -> Void)? = nil) {
         guard !busy else { return }
         let players = runningPlayers
         guard !players.isEmpty else { info = nil; return }
@@ -71,6 +72,7 @@ final class NowPlayingController: ObservableObject {
                     self.busy = false
                     if self.permissionDenied != denied { self.permissionDenied = denied }
                     self.apply(result)
+                    then?()
                 }
             }
         }

@@ -232,6 +232,7 @@ final class AppModel: ObservableObject {
         refreshFanHelper()
         startUpdateChecks()
         configureQuitGuard()
+        configureTrackpad()
         power.start()
         sample()
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
@@ -254,6 +255,7 @@ final class AppModel: ObservableObject {
     }
 
     func shutdown() {
+        TrackpadController.shared.end()
         keepAwake.stop()
         mixer.shutdown()
         if lastFanTargets != nil {
@@ -288,6 +290,7 @@ final class AppModel: ObservableObject {
             set(\.accessibilityGranted, AccessibilityPermission.isGranted)
             // Starts the ⌘Q tap as soon as Accessibility is granted (and stops it if revoked).
             configureQuitGuard()
+            configureTrackpad()
         }
         if panelVisible { refreshToggleStates() }
         tickControls()
@@ -368,6 +371,7 @@ final class AppModel: ObservableObject {
         windows.gap = settings.windowGap
         keepAwake.preventDisplaySleep = settings.keepAwakePreventDisplaySleep
         configureQuitGuard()
+        if settings.trackpad != old.trackpad { configureTrackpad() }
         if settings.fanMode != old.fanMode || settings.enabledFeatures.contains(.fans) != old.enabledFeatures.contains(.fans) {
             applyFanMode(force: true)
         }

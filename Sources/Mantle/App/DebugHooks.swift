@@ -210,6 +210,21 @@ enum DebugHooks {
                 if bits.count == 4, let code = Int64(bits[2]) { CleanModeController.shared.simulateKey(code, down: bits[3] == "down") }
             default: break
             }
+        // trackpad:on|off | trackpad:down | trackpad:up | trackpad:touch:<x>,<y>[,<id>] | trackpad:lift
+        // Fingers from a script, through the same path real ones take. The pointer isn't frozen.
+        case "trackpad":
+            let pad = TrackpadController.shared
+            switch parts.dropFirst().first ?? "" {
+            case "on": model.settings.trackpad.enabled = true
+            case "off": model.settings.trackpad.enabled = false
+            case "down": pad.end(); pad.simulating = true; pad.keyDown(); pad.feed([])
+            case "up": pad.end(); pad.simulating = false
+            case "lift": pad.feed([])
+            case "touch":
+                let v = (parts.count > 2 ? parts[2] : "").split(separator: ",").compactMap { Double($0) }
+                if v.count >= 2 { pad.feed([PadContact(id: v.count > 2 ? Int32(v[2]) : 1, x: v[0], y: v[1])]) }
+            default: break
+            }
         case "dump": dump()
         default: DevToolsDebug.handle(command)
         }
@@ -282,6 +297,12 @@ enum DebugHooks {
                                                "rate": $0.transmitRate, "band": $0.band?.rawValue ?? "",
                                                "channel": $0.channel ?? -1, "standard": $0.standard ?? ""] as [String: Any] } ?? [:],
             "netTopFailed": model.netTopFailed,
+            "trackpad": ["listening": TrackpadController.shared.isListening, "reading": TrackpadController.shared.isReading,
+                         "holding": TrackpadController.shared.isHolding, "live": TrackpadController.shared.isLive,
+                         "sliding": TrackpadController.shared.sliding?.rawValue ?? "",
+                         "levels": Dictionary(uniqueKeysWithValues: TrackpadController.shared.levels.map { ($0.key.rawValue, $0.value) }),
+                         "problem": TrackpadController.shared.problem ?? "",
+                         "map": NSStringFromRect(TrackpadMapWindow.shared.frame), "mapVisible": TrackpadMapWindow.shared.visible] as [String: Any],
             "clean": ["active": CleanModeController.shared.isActive,
                       "remaining": CleanModeController.shared.session?.remaining(at: Date()) ?? -1,
                       "unlock": CleanModeController.shared.session?.unlockProgress(at: Date()) ?? -1] as [String: Any],
