@@ -152,6 +152,7 @@ public struct PadInk: Equatable, Sendable {
     public var isEmpty: Bool { strokes.isEmpty }
 
     public mutating func add(_ p: CGPoint) {
+        guard strokes.reduce(0, { $0 + $1.count }) < Self.maxPoints else { return }
         guard drawing, let last = strokes.last?.last else {
             drawing = true
             strokes.append([p])
@@ -159,7 +160,7 @@ public struct PadInk: Equatable, Sendable {
         }
         // Average out the sensor's jitter; skip moves too small to see.
         let q = CGPoint(x: last.x + (p.x - last.x) * 0.6, y: last.y + (p.y - last.y) * 0.6)
-        guard hypot(q.x - last.x, q.y - last.y) > 0.0015, strokes.reduce(0, { $0 + $1.count }) < Self.maxPoints else { return }
+        guard hypot(q.x - last.x, q.y - last.y) > 0.0015 else { return }
         strokes[strokes.count - 1].append(q)
     }
 

@@ -185,6 +185,13 @@ final class TrackpadTests: XCTestCase {
         XCTAssertTrue(ink.isEmpty)
         for i in 0..<30_000 { ink.add(CGPoint(x: Double(i % 2), y: 0)) }
         XCTAssertLessThanOrEqual(ink.strokes[0].count, PadInk.maxPoints)
+        // Full: tapping again and again can't add more either.
+        let full = ink.strokes
+        for _ in 0..<50 { ink.lift(); ink.add(CGPoint(x: 0.5, y: 0.5)) }
+        XCTAssertEqual(ink.strokes, full)
+        ink.undo()
+        ink.add(CGPoint(x: 0.5, y: 0.5))
+        XCTAssertEqual(ink.strokes, [[CGPoint(x: 0.5, y: 0.5)]])
     }
 
     func testScaleNeedsASteadyKnownWeight() {
