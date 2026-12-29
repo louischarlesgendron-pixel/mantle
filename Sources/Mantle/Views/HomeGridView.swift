@@ -36,7 +36,7 @@ struct HomeGridLayout: Layout {
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width.map { $0.isFinite ? $0 : LiquidTuning.homeWidth } ?? LiquidTuning.homeWidth
+        let width = proposal.width.map { $0.isFinite ? $0 : metrics.width } ?? metrics.width
         return CGSize(width: width, height: measure(subviews, HomeGrid(order), width: width).height)
     }
 

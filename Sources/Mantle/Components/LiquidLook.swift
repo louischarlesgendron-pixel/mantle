@@ -53,12 +53,20 @@ struct GlassPressKey: PreferenceKey {
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
+extension Theme {
+    /// How wide the controls are, on the home screen and on every page: the same as in the other
+    /// styles, so changing style or opening a page never makes the panel narrower.
+    var controlsWidth: CGFloat { panelWidth - 2 * padding }
+    /// One square of the Liquid Glass home screen: Control Center's four across, scaled to fill
+    /// that width. On a very wide panel the controls stop growing and spread out instead.
+    var liquidCell: CGFloat { min(88, ((controlsWidth - 3 * LiquidTuning.gap) / 4).rounded(.down)) }
+}
+
 /// Numbers measured from Control Center (macOS 27.3, sRGB, over plain white, grey and black).
 enum LiquidTuning {
     /// Control Center's grid: 64-point controls, 12 points apart, four across.
     static let cell: CGFloat = 64
     static let gap: CGFloat = 12
-    static let homeWidth: CGFloat = 4 * cell + 3 * gap
     /// Corners of a page's cards and of the rows between them.
     static let cardRadius: CGFloat = 26, rowRadius: CGFloat = 20
     /// Black under the clear glass. With the dim below, white reads as 189, mid grey as 111

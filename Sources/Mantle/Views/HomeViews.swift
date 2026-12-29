@@ -601,7 +601,7 @@ struct GridHome: View {
             if model.editingHome { HomeAddTray().transition(.opacity) }
             if liquid { liquidFooter } else { footer }
         }
-        .frame(width: liquid ? LiquidTuning.homeWidth : nil)
+        .frame(width: liquid ? theme.controlsWidth : nil)
         .animation(HomeGridView<EmptyView>.slide, value: model.editingHome)
     }
 
@@ -731,7 +731,7 @@ struct GridHome: View {
             .buttonStyle(PressStyle())
         }
         .padding(.leading, liquid ? 14 : 10).padding(.trailing, liquid ? 10 : 14)
-        .frame(minHeight: liquid ? LiquidTuning.cell : 62, maxHeight: .infinity)
+        .frame(minHeight: liquid ? theme.liquidCell : 62, maxHeight: .infinity)
         .modifier(HoverChevron())
         .glassTile(shape)
     }
@@ -773,7 +773,7 @@ struct GridHome: View {
             }
         }
         .padding(14)
-        .frame(maxWidth: .infinity, minHeight: liquid ? 2 * LiquidTuning.cell + gap : nil, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: liquid ? 2 * theme.liquidCell + gap : nil, maxHeight: .infinity, alignment: .topLeading)
         .glassTile(RoundedRectangle(cornerRadius: liquid ? 32 : 24, style: .continuous))
     }
 
@@ -816,10 +816,10 @@ struct GridHome: View {
             ForEach([SnapAction.leftHalf, .rightHalf, .maximize]) { a in
                 Button { model.snap(a) } label: {
                     Image(systemName: a.symbol).font(.system(size: liquid ? 20 : 17, weight: .semibold))
-                        .frame(width: liquid ? LiquidTuning.cell : 58, height: liquid ? LiquidTuning.cell : 58)
+                        .frame(width: liquid ? theme.liquidCell : 58, height: liquid ? theme.liquidCell : 58)
                         .glassTile(Circle())
                         .contentShape(Circle())
-                        .iconName(iconName(a.title), width: LiquidTuning.cell + 10)
+                        .iconName(iconName(a.title), width: theme.liquidCell + 10)
                 }
                 .buttonStyle(PressStyle())
                 .help(a.title)
@@ -829,10 +829,10 @@ struct GridHome: View {
                     if liquid { Image(systemName: "rectangle.3.group").font(.system(size: 20, weight: .semibold)) }
                     else { Text("More layouts").font(theme.font(1.0, weight: .semibold)) }
                 }
-                    .frame(maxWidth: .infinity).frame(height: liquid ? LiquidTuning.cell : 58)
+                    .frame(maxWidth: .infinity).frame(height: liquid ? theme.liquidCell : 58)
                     .glassTile(Capsule(style: .continuous))
                     .contentShape(Capsule())
-                    .iconName(iconName("More layouts"), width: LiquidTuning.cell + 10)
+                    .iconName(iconName("More layouts"), width: theme.liquidCell + 10)
             }
             .buttonStyle(PressStyle())
             .help("More layouts")
@@ -858,10 +858,10 @@ struct GridHome: View {
                 if let live { live.scaleEffect(0.85) }
             }
             .foregroundStyle(ink)
-            .frame(width: LiquidTuning.cell, height: LiquidTuning.cell)
+            .frame(width: theme.liquidCell, height: theme.liquidCell)
             .glassTile(Circle(), highlighted: t.isOn)
             .contentShape(Circle())
-            .iconName(iconName(t.title), width: LiquidTuning.cell + 10)
+            .iconName(iconName(t.title), width: theme.liquidCell + 10)
         }
         .buttonStyle(PressStyle())
         .frame(maxWidth: .infinity)

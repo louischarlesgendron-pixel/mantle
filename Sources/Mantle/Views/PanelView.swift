@@ -64,7 +64,7 @@ struct PanelView: View {
         }
         .frame(width: theme.panelWidth)
         .modifier(LiquidSurface(floating: floating && !isPreview, text: page != nil || model.settings.showIconNames,
-                                width: controlsWidth, bottom: theme.padding))
+                                width: theme.controlsWidth, bottom: theme.padding))
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { liquidHeight = $0; reportExtent() }
         .onChange(of: page) { reportExtent() }
         .font(theme.font())
@@ -117,11 +117,8 @@ struct PanelView: View {
     /// Tells the notch controller how much of its window is really drawn, for clicks outside.
     private func reportExtent() {
         guard inNotch, floating else { return }
-        NotchController.shared.liquidExtent = CGSize(width: controlsWidth + 2 * LiquidTuning.gap, height: liquidHeight)
+        NotchController.shared.liquidExtent = CGSize(width: theme.controlsWidth + 2 * LiquidTuning.gap, height: liquidHeight)
     }
-
-    /// How wide the floating controls are, on the home screen or on a page.
-    private var controlsWidth: CGFloat { page == nil ? LiquidTuning.homeWidth : theme.panelWidth - 2 * theme.padding }
 
     /// Pages swap by fading in place in the Control Center look, and slide in the others.
     private func pageTransition(_ edge: Edge) -> AnyTransition {
