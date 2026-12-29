@@ -5,6 +5,7 @@ import MantleCore
 /// what you're doing), Automatic, Full blast and Manual, how long the choice lasts, and a
 /// line saying who has the fans right now.
 struct FanProfilePicker: View {
+    @Environment(\.liquidLook) private var liquid
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
 
@@ -63,7 +64,7 @@ struct FanProfilePicker: View {
                     Text(profile.title).font(theme.font(0.9, weight: .semibold)).lineLimit(1)
                     if selected {
                         Text(profile.detail).font(theme.font(0.76))
-                            .foregroundStyle(Color.white.opacity(0.85))
+                            .foregroundStyle(liquid ? Color.black.opacity(0.65) : Color.white.opacity(0.85))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -71,9 +72,9 @@ struct FanProfilePicker: View {
                 if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).padding(.top, 2) }
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
-            .foregroundStyle(selected ? Color.white : Color.primary)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(selected ? theme.accentColor : Color.primary.opacity(0.06)))
+            .foregroundStyle(selected ? (liquid ? Color.black.opacity(0.85) : .white) : Color.primary)
+            .background(RoundedRectangle(cornerRadius: liquid ? 14 : 10, style: .continuous)
+                .fill(selected ? (liquid ? Color.white.opacity(0.94) : theme.accentColor) : Color.primary.opacity(liquid ? 0.12 : 0.06)))
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
@@ -396,6 +397,7 @@ extension AppModel {
 /// Home widget: every fan mood as a round icon button, like Control Center's switches.
 /// The chosen one sits on a solid white circle. Tap the title to open the Fans page.
 struct FanMoodsRow: View {
+    @Environment(\.liquidLook) private var liquid
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
     var open: () -> Void
@@ -416,16 +418,56 @@ struct FanMoodsRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            HStack(spacing: 0) {
-                ForEach(Self.choices) { p in
-                    FanMoodButton(profile: p, isOn: p == current) { model.setFanProfile(p) }
-                        .frame(maxWidth: .infinity)
+            .padding(.horizontal, Self.margin)
+            if liquid { scrollingMoods(current) } else {
+                HStack(spacing: 0) {
+                    ForEach(Self.choices) { p in
+                        FanMoodButton(profile: p, isOn: p == current) { model.setFanProfile(p) }
+                            .frame(maxWidth: .infinity)
+                    }
                 }
+                .padding(.horizontal, Self.margin)
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .padding(.vertical, 12)
         .glassTile(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .help(model.fanHelperVersion == nil ? "Changing fan speed needs the fan helper (Settings > Fans)" : "Fan mood")
+    }
+}
+
+private extension FanMoodsRow {
+    static let margin: CGFloat = 14
+
+    /// Liquid Glass is narrower, so the moods keep their distance and scroll sideways. A mood is
+    /// always cut by the edge, which shows there is more.
+    func scrollingMoods(_ current: FanMode.Profile) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 14) {
+                    ForEach(Self.choices) { p in
+                        FanMoodButton(profile: p, isOn: p == current) {
+                            model.setFanProfile(p)
+                            withAnimation(.smooth(duration: 0.3)) { proxy.scrollTo(p, anchor: .center) }
+                        }
+                        .fixedSize()
+                        .id(p)
+                    }
+                }
+                .padding(.horizontal, Self.margin)
+            }
+            .scrollIndicators(.never)
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: Self.margin)
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: Self.margin * 2)
+                }
+            }
+            // A moment later on purpose: scrolling while the panel is being put on screen cancels
+            // its fade in, and it stays invisible.
+            .onAppear { DispatchQueue.main.async { proxy.scrollTo(current, anchor: .center) } }
+            .onChange(of: current) { _, now in withAnimation(.smooth(duration: 0.3)) { proxy.scrollTo(now, anchor: .center) } }
+        }
     }
 }
 
@@ -440,7 +482,7 @@ struct FanMoodButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 5) {
-                FanMoodIcon(profile: profile, tint: isOn ? (style == .island ? .white : theme.accentColor) : .primary,
+                FanMoodIcon(profile: profile, tint: isOn ? (style == .island ? .white : theme.accentOnWhite) : .primary,
                             badgeFill: isOn ? (style == .island ? theme.accentColor : .white) : nil)
                     .frame(width: 44, height: 44)
                     .background { if isOn { Circle().fill(style == .island ? theme.accentColor : .white) } }
@@ -448,7 +490,7 @@ struct FanMoodButton: View {
                     .contentShape(Circle())
                 Text(FanMoodIcon.shortTitle(profile)).font(theme.font(0.68, weight: isOn ? .semibold : .regular))
                     .lineLimit(1).minimumScaleFactor(0.7)
-                    .foregroundStyle(isOn ? Color.primary : Color.secondary)
+                    .foregroundStyle(isOn ? AnyShapeStyle(.primary) : AnyShapeStyle(QuietText()))
             }
         }
         .buttonStyle(PressStyle())

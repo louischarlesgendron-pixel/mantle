@@ -53,7 +53,7 @@ struct ColorsPage: View {
                     Label("Pick a Color", systemImage: "eyedropper").font(theme.font(0.9, weight: .semibold))
                         .padding(.horizontal, 14).padding(.vertical, 7)
                         .background(Capsule().fill(theme.accentColor))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(theme.textOnAccent)
                 }
                 .buttonStyle(PressStyle())
                 .keyboardShortcut("p", modifiers: .command)
@@ -192,7 +192,7 @@ struct ActivityPage: View {
             }
         }
         .padding(3)
-        .background(Capsule().fill(Color.primary.opacity(0.08)))
+        .pageTile(Capsule(), fill: Color.primary.opacity(0.08))
     }
 
     @ViewBuilder

@@ -25,6 +25,7 @@ struct ConvertDropZone: View {
             .foregroundStyle(targeted ? theme.accentColor : Color.primary.opacity(0.2)))
         .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
             .fill(targeted ? theme.accentColor.opacity(0.1) : .clear))
+        .pageTile(radius: theme.cardCornerRadius, fill: .clear, hovered: targeted)
         .scaleEffect(targeted ? 1.02 : 1)
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: targeted)
         .contentShape(Rectangle())
@@ -107,7 +108,7 @@ struct ConvertPanel: View {
             }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .pageTile(radius: theme.cardCornerRadius, fill: Color.primary.opacity(0.06))
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 
@@ -140,7 +141,7 @@ struct ConvertPanel: View {
             }
         }
         .padding(3)
-        .background(Capsule().fill(Color.primary.opacity(0.08)))
+        .pageTile(Capsule(), fill: Color.primary.opacity(0.08))
     }
 }
 
@@ -184,7 +185,7 @@ struct ConvertJobsList: View {
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.05)))
+        .pageTile(radius: 12, fill: Color.primary.opacity(0.05))
         .onDrag {
             if case .done(let url, _) = job.state { return NSItemProvider(contentsOf: url) ?? NSItemProvider() }
             return NSItemProvider()

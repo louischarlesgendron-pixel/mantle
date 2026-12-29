@@ -251,6 +251,8 @@ private struct LowPowerCard: View {
             } else {
                 Toggle("", isOn: Binding(get: { power.lowPowerOn }, set: { power.setLowPower($0) }))
                     .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                    // A white switch would look the same on and off.
+                    .tint(theme.accentOnWhite)
             }
         }
         .help(power.lowPowerAvailable ? "Low Power Mode" : "Needs Mantle's helper (Settings > Fans)")
@@ -380,13 +382,10 @@ struct WiFiPage: View {
                     if let sec = r.security { StatRow(label: "Security", value: sec) }
                     if let ip = model.localIP { StatRow(label: "Local IP", value: ip) }
                 }
-                Button {
+                PageButton(title: "Test internet speed", symbol: "speedometer") {
                     model.net.startSpeedTest()
                     NotificationCenter.default.post(name: .mantleOpenPage, object: PanelPage.system)
-                } label: {
-                    Label("Test internet speed", systemImage: "speedometer").frame(maxWidth: .infinity)
                 }
-                .controlSize(.large)
             } else {
                 Card("Wi-Fi", symbol: "wifi.slash") {
                     Text(wifi.measured ? "Not connected to a Wi-Fi network." : "Measuring…").foregroundStyle(QuietText())

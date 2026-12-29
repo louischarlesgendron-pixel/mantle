@@ -63,14 +63,17 @@ public struct RGBA: Codable, Hashable, Sendable {
 
 public enum MaterialStyle: String, Codable, CaseIterable, Sendable {
     case ultraThin, thin, regular, thick, ultraThick, solid
-    /// macOS 26 Liquid Glass. Falls back to a thin material with a glass rim on older macOS.
+    /// The system's glass (macOS 26). Falls back to a thin material with a glass rim on older macOS.
     case liquidGlass
-    /// Mantle's own milky glass: one frosted sheet with raised white (or smoked) tiles on it.
-    /// This is what "Liquid Glass" looked like before it was rebuilt to match Control Center.
-    case frosted
 
-    /// Drawn with the system's Liquid Glass rather than a plain blur.
-    public var isGlass: Bool { self == .liquidGlass || self == .frosted }
+    /// "frosted" was, briefly, a second name for this one.
+    public init(from decoder: Decoder) throws {
+        let name = try decoder.singleValueContainer().decode(String.self)
+        guard let m = name == "frosted" ? .liquidGlass : MaterialStyle(rawValue: name) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown material \(name)"))
+        }
+        self = m
+    }
 
     public var title: String {
         switch self {
@@ -80,8 +83,8 @@ public enum MaterialStyle: String, Codable, CaseIterable, Sendable {
         case .thick: return "Thick"
         case .ultraThick: return "Ultra thick"
         case .solid: return "Solid"
-        case .liquidGlass: return "Liquid Glass"
-        case .frosted: return "Frosted"
+        // "Liquid Glass" is the name of a whole panel style.
+        case .liquidGlass: return "Glass"
         }
     }
 }
@@ -206,7 +209,6 @@ public extension Theme {
 
     static let presets: [Theme] = [
         .standard,
-        Theme(name: "Frosted", material: .frosted, panelCornerRadius: 26, cardCornerRadius: 12),
         Theme(name: "Glass", tint: RGBA(red: 1, green: 1, blue: 1), tintOpacity: 0.04,
               material: .ultraThin, panelCornerRadius: 22, cardCornerRadius: 16, showCardBorders: true),
         Theme(name: "Graphite", accent: RGBA(hex: "#8E8E93"), material: .thick,

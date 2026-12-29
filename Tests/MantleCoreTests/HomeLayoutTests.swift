@@ -2,27 +2,6 @@ import XCTest
 @testable import MantleCore
 
 final class HomeLayoutTests: XCTestCase {
-    func testStandardLayoutRows() {
-        let rows = HomeLayout.rows(for: HomeLayout.standard.items)
-        XCTAssertEqual(rows.first, .pillsBesideCard(pills: [.keepAwake, .clipboard], card: .system))
-        XCTAssertEqual(rows[1], .wide(.nowPlaying))
-        XCTAssertTrue(rows.contains(.tiles([.colors, .notes, .timer, .quitApps])))
-        XCTAssertTrue(rows.contains(.tiles([.darkMode, .lock, .sleepDisplay, .cleanLink])))
-        XCTAssertTrue(rows.contains(.tiles([.screenshot, .copyText, .scanQR, .snippets])))
-        XCTAssertTrue(rows.contains(.tiles([.shelf, .speedTest, .ejectDisks, .ports])))
-        XCTAssertTrue(rows.contains(.tiles([.cleanup, .power, .lowPower, .wifi])))
-        XCTAssertTrue(rows.contains(.tiles([.cleanKeyboard])))
-        XCTAssertTrue(rows.contains(.wide(.mixer)))
-        XCTAssertEqual(rows[4], .wide(.fanMoods))  // near the top, under the media rows
-        XCTAssertEqual(rows.last, .wide(.fans))
-    }
-
-    func testTilesWrapByFourAndPillsPair() {
-        let rows = HomeLayout.rows(for: [.colors, .notes, .timer, .lock, .activity, .keepAwake, .clipboard])
-        XCTAssertEqual(rows, [.tiles([.colors, .notes, .timer, .lock]), .tiles([.activity]), .pills([.keepAwake, .clipboard])])
-        XCTAssertEqual(HomeLayout.rows(for: [.system]), [.pillsBesideCard(pills: [], card: .system)])
-    }
-
     func testAddRemoveMove() {
         var l = HomeLayout.standard
         l.remove(.timer)
@@ -73,19 +52,6 @@ final class HomeLayoutTests: XCTestCase {
         var s = AppSettings()
         s.homeLayout.remove(.fans)
         XCTAssertEqual(AppSettings.decode(s.encoded()).homeLayout, s.homeLayout)
-    }
-
-    func testPillAndCardRowsKeepSavedOrder() {
-        XCTAssertEqual(HomeLayout.rows(for: [.system, .keepAwake, .clipboard]),
-                       [.cardBesidePills(card: .system, pills: [.keepAwake, .clipboard])])
-        XCTAssertEqual(HomeLayout.rows(for: [.keepAwake, .system, .clipboard]),
-                       [.pillsBesideCard(pills: [.keepAwake], card: .system), .pills([.clipboard])])
-        XCTAssertEqual(HomeLayout.rows(for: [.keepAwake, .clipboard, .system]),
-                       [.pillsBesideCard(pills: [.keepAwake, .clipboard], card: .system)])
-        // Every widget shows exactly once, in order.
-        for order in [[HomeWidget.system, .keepAwake, .clipboard], [.clipboard, .system, .keepAwake]] {
-            XCTAssertEqual(HomeLayout.rows(for: order).flatMap(\.widgets), order)
-        }
     }
 
     // MARK: Control Center style
@@ -159,7 +125,7 @@ final class HomeLayoutTests: XCTestCase {
         XCTAssertEqual(back.homeLayout, .standard)
         // Older saves have no Control Center layout yet: they get the standard one.
         XCTAssertEqual(AppSettings.decode(Data("{}".utf8)).controlCenterLayout, .controlCenterStandard)
-        // An old Glass List save (no kind) still decodes as Glass List.
+        // A save without a kind is from the style that is now Frost.
         let old = try JSONDecoder().decode(HomeLayout.self, from: Data(#"{"items":["lock"],"known":["lock"]}"#.utf8))
         XCTAssertEqual(old.kind, .glassList)
     }
@@ -170,8 +136,11 @@ final class HomeLayoutTests: XCTestCase {
         s.activeHomeLayout.remove(.lock)
         XCTAssertFalse(s.controlCenterLayout.contains(.lock))
         XCTAssertTrue(s.homeLayout.contains(.lock))
-        s.panelStyle = .glassList
-        XCTAssertEqual(s.activeHomeLayout, s.homeLayout)
+        for style in [PanelStyle.liquidGlass, .glassList] {
+            s.panelStyle = style
+            XCTAssertEqual(s.activeHomeLayout, s.homeLayout)
+            XCTAssertTrue(AppSettings.homeIsEditable(style))
+        }
         XCTAssertTrue(AppSettings.homeIsEditable(.controlCenter))
         XCTAssertFalse(AppSettings.homeIsEditable(.island))
     }

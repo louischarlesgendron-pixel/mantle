@@ -147,7 +147,6 @@ struct ControlCenterHome: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var power = AppModel.shared.power
     @Environment(\.theme) private var theme
-    @Environment(\.liquidLook) private var liquid
     var open: (PanelPage) -> Void
     private let gap: CGFloat = 10
     @State private var drag = HomeDragState()
@@ -162,7 +161,6 @@ struct ControlCenterHome: View {
         VStack(spacing: gap) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 rowView(row, f, gridButtons: gridButtons, perRow: perRow)
-                    .liquidScrollEdge(liquid && !model.editingHome)
                     .zIndex(drag.dragging.map { row.widgets.contains($0) } == true ? 10 : 0)
             }
             if shown.isEmpty && !model.editingHome {
@@ -179,7 +177,16 @@ struct ControlCenterHome: View {
     // MARK: Layout
 
     private func editable<V: View>(_ w: HomeWidget, @ViewBuilder _ content: () -> V) -> some View {
-        EditableWidget(widget: w, drag: drag) { content() }
+        let lifted = drag.dragging == w
+        return EditableWidget(widget: w, lifted: lifted) { content() }
+            .offset(lifted ? drag.liftOffset(w) : .zero)
+            // Measured on the wrapper, so it is the widget's slot even while its content is dragged away.
+            .background(GeometryReader { g in
+                Color.clear.preference(key: HomeFrameKey.self, value: model.editingHome ? [w: g.frame(in: .named("home"))] : [:])
+            })
+            .id(w)
+            .zIndex(lifted ? 10 : 0)
+            .transition(.scale(scale: 0.6).combined(with: .opacity))
     }
 
     @ViewBuilder
@@ -575,7 +582,7 @@ private struct RowStyle: ButtonStyle {
 ///  3. one-tap tools, then system switches;
 ///  4. the fan, then battery and the panel's own controls at the very bottom.
 /// White tiles on light glass in light mode, smoked tiles in dark mode, following the Mac.
-struct GlassListHome: View {
+struct GridHome: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var power = AppModel.shared.power
     @Environment(\.theme) private var theme
@@ -585,65 +592,17 @@ struct GlassListHome: View {
     @Environment(\.liquidLook) private var liquid
     var open: (PanelPage) -> Void
     private var gap: CGFloat { liquid ? LiquidTuning.gap : 10 }
-    @State private var drag = HomeDragState()
 
     var body: some View {
         let f = HomeFacts(model: model)
         let shown = model.settings.homeLayout.items.filter { w in f.shows(w) }
         VStack(spacing: gap) {
-            ForEach(Array(HomeLayout.rows(for: shown).enumerated()), id: \.offset) { _, row in
-                rowView(row, f).zIndex(drag.dragging.map { row.widgets.contains($0) } == true ? 10 : 0)
-                    .liquidScrollEdge(liquid && !model.editingHome)
-            }
-            if model.editingHome { HomeAddTray() }
+            HomeGridView(shown: shown, gap: gap, fadesAtEdges: liquid) { w in widget(w, f) }
+            if model.editingHome { HomeAddTray().transition(.opacity) }
             if liquid { liquidFooter } else { footer }
         }
-        .frame(width: liquid ? LiquidTuning.homeWidth : nil)
-        .modifier(HomeEditing(drag: $drag))
-    }
-
-    // MARK: Layout
-
-    @ViewBuilder
-    private func rowView(_ row: HomeLayout.Row, _ f: HomeFacts) -> some View {
-        switch row {
-        case .pillsBesideCard(let pills, let card):
-            HStack(alignment: .top, spacing: gap) {
-                if !pills.isEmpty {
-                    // The pills share the card's height evenly, so there's no gap under them.
-                    VStack(spacing: gap) { ForEach(pills) { w in editable(w) { widget(w, f) }.frame(maxHeight: .infinity) } }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                editable(card) { widget(card, f) }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        case .cardBesidePills(let card, let pills):
-            HStack(alignment: .top, spacing: gap) {
-                editable(card) { widget(card, f) }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                VStack(spacing: gap) { ForEach(pills) { w in editable(w) { widget(w, f) }.frame(maxHeight: .infinity) } }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        case .pills(let pills):
-            HStack(spacing: gap) {
-                ForEach(pills) { w in editable(w) { widget(w, f) } }
-                if pills.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        case .cards(let cards):
-            HStack(alignment: .top, spacing: gap) {
-                ForEach(cards) { w in editable(w) { widget(w, f) }.frame(maxWidth: .infinity, maxHeight: .infinity) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-        case .wide(let w):
-            editable(w) { widget(w, f) }
-        case .tiles(let tiles):
-            HStack(spacing: gap) {
-                ForEach(tiles) { w in editable(w) { widget(w, f) } }
-                // Short rows keep quarter-width tiles instead of stretching.
-                ForEach(0..<(4 - tiles.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
-            }
-        }
+        .frame(width: liquid ? theme.controlsWidth : nil)
+        .animation(HomeGridView<EmptyView>.slide, value: model.editingHome)
     }
 
     @ViewBuilder
@@ -711,12 +670,6 @@ struct GlassListHome: View {
         return AnyView(tileButton(t, live: w == .timer && (!liquid || model.countdown.isActive) ? AnyView(TimerTileLabel()) : nil))
     }
 
-    // MARK: Editing
-
-    private func editable<V: View>(_ w: HomeWidget, @ViewBuilder _ content: () -> V) -> some View {
-        EditableWidget(widget: w, drag: drag) { content() }
-    }
-
     // MARK: Pieces
 
     private struct Tool: Identifiable {
@@ -778,7 +731,7 @@ struct GlassListHome: View {
             .buttonStyle(PressStyle())
         }
         .padding(.leading, liquid ? 14 : 10).padding(.trailing, liquid ? 10 : 14)
-        .frame(minHeight: liquid ? LiquidTuning.cell : 62, maxHeight: .infinity)
+        .frame(minHeight: liquid ? theme.liquidCell : 62, maxHeight: .infinity)
         .modifier(HoverChevron())
         .glassTile(shape)
     }
@@ -820,7 +773,7 @@ struct GlassListHome: View {
             }
         }
         .padding(14)
-        .frame(maxWidth: .infinity, minHeight: liquid ? 2 * LiquidTuning.cell + gap : nil, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: liquid ? 2 * theme.liquidCell + gap : nil, maxHeight: .infinity, alignment: .topLeading)
         .glassTile(RoundedRectangle(cornerRadius: liquid ? 32 : 24, style: .continuous))
     }
 
@@ -863,10 +816,10 @@ struct GlassListHome: View {
             ForEach([SnapAction.leftHalf, .rightHalf, .maximize]) { a in
                 Button { model.snap(a) } label: {
                     Image(systemName: a.symbol).font(.system(size: liquid ? 20 : 17, weight: .semibold))
-                        .frame(width: liquid ? LiquidTuning.cell : 58, height: liquid ? LiquidTuning.cell : 58)
+                        .frame(width: liquid ? theme.liquidCell : 58, height: liquid ? theme.liquidCell : 58)
                         .glassTile(Circle())
                         .contentShape(Circle())
-                        .iconName(iconName(a.title), width: LiquidTuning.cell + 10)
+                        .iconName(iconName(a.title), width: theme.liquidCell + 10)
                 }
                 .buttonStyle(PressStyle())
                 .help(a.title)
@@ -876,10 +829,10 @@ struct GlassListHome: View {
                     if liquid { Image(systemName: "rectangle.3.group").font(.system(size: 20, weight: .semibold)) }
                     else { Text("More layouts").font(theme.font(1.0, weight: .semibold)) }
                 }
-                    .frame(maxWidth: .infinity).frame(height: liquid ? LiquidTuning.cell : 58)
+                    .frame(maxWidth: .infinity).frame(height: liquid ? theme.liquidCell : 58)
                     .glassTile(Capsule(style: .continuous))
                     .contentShape(Capsule())
-                    .iconName(iconName("More layouts"), width: LiquidTuning.cell + 10)
+                    .iconName(iconName("More layouts"), width: theme.liquidCell + 10)
             }
             .buttonStyle(PressStyle())
             .help("More layouts")
@@ -905,10 +858,10 @@ struct GlassListHome: View {
                 if let live { live.scaleEffect(0.85) }
             }
             .foregroundStyle(ink)
-            .frame(width: LiquidTuning.cell, height: LiquidTuning.cell)
+            .frame(width: theme.liquidCell, height: theme.liquidCell)
             .glassTile(Circle(), highlighted: t.isOn)
             .contentShape(Circle())
-            .iconName(iconName(t.title), width: LiquidTuning.cell + 10)
+            .iconName(iconName(t.title), width: theme.liquidCell + 10)
         }
         .buttonStyle(PressStyle())
         .frame(maxWidth: .infinity)
@@ -1110,7 +1063,7 @@ private struct GlassTile<S: Shape>: ViewModifier {
         else if native { nativeBody(content) } else if frosted && scheme == .light { frostedBody(content) } else { classicBody(content) }
     }
 
-    /// Glass List on light frosted glass: a milky module with a glossy top sheen, a rim lit
+    /// Frost in light mode: a milky module with a glossy top sheen, a rim lit
     /// at the top-left that falls to a faint dark edge at the bottom-right, and a soft drop
     /// shadow, so each module reads as a raised piece of glass on the white panel.
     private func frostedBody(_ content: Content) -> some View {
@@ -1174,7 +1127,7 @@ private struct HomeFrameKey: PreferenceKey {
     }
 }
 
-// MARK: - Editing the home screen (Glass List and Control Center)
+// MARK: - Editing the home screen
 
 /// Where the widgets are and which one is being dragged.
 struct HomeDragState {
@@ -1191,69 +1144,67 @@ struct HomeDragState {
     }
 }
 
-/// In edit mode a widget wiggles, shows a remove badge, and follows the pointer while it is
-/// dragged (see `HomeEditing`). Its own buttons are switched off so a drag never fires them.
+/// In edit mode a widget wiggles and shows a remove badge, and it grows a little while carried.
+/// Its own buttons are switched off so a drag never fires them. The widget itself is the same
+/// view whether editing or not, so nothing flashes when editing starts or ends.
 struct EditableWidget<Content: View>: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
+    @Environment(\.liquidLook) private var liquid
     let widget: HomeWidget
-    let drag: HomeDragState
-    let content: Content
-
-    init(widget: HomeWidget, drag: HomeDragState, @ViewBuilder content: () -> Content) {
-        self.widget = widget
-        self.drag = drag
-        self.content = content()
-    }
+    let lifted: Bool
+    @ViewBuilder let content: Content
 
     var body: some View {
-        if model.editingHome {
-            let w = widget
-            let lifted = drag.dragging == w
-            let fresh = model.homeHighlight == w
-            ZStack {
-                content
+        let editing = model.editingHome
+        let fresh = model.homeHighlight == widget
+        content
+            .allowsHitTesting(!editing)
+            // A widget just added from the tray glows for a moment, so it's easy to spot.
+            .overlay {
+                RoundedRectangle(cornerRadius: liquid ? 32 : 22, style: .continuous)
+                    .stroke(liquid ? Color.white : theme.accentColor, lineWidth: 2.5)
+                    .opacity(fresh ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.3), value: fresh)
                     .allowsHitTesting(false)
-                    // A widget just added from the tray glows for a moment, so it's easy to spot.
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .stroke(theme.accentColor, lineWidth: 2.5)
-                            .opacity(fresh ? 1 : 0)
-                            .animation(.easeInOut(duration: 0.3), value: fresh)
-                            .allowsHitTesting(false)
-                    }
-                    .overlay(alignment: .topLeading) {
-                        Button { HomeEdit.remove(w, in: model) } label: {
-                            Image(systemName: "minus").font(.system(size: 10, weight: .heavy)).foregroundStyle(.white)
-                                .frame(width: 20, height: 20)
-                                .background(Circle().fill(Color.red))
-                                .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
-                        }
-                        .buttonStyle(PressStyle())
-                        .offset(x: -6, y: -6)
-                        .help("Remove \(w.title)")
-                        .accessibilityLabel("Remove \(w.title)")
-                    }
-                    .modifier(Wiggle(seed: w.rawValue.hashValue, paused: lifted))
-                    .scaleEffect(lifted ? 1.06 : 1)
-                    .shadow(color: .black.opacity(lifted ? 0.4 : 0), radius: lifted ? 14 : 0, y: lifted ? 8 : 0)
-                    .offset(lifted ? drag.liftOffset(w) : .zero)
             }
-            // Measured on the wrapper, so it is the widget's slot even while its content is dragged away.
-            .background(GeometryReader { g in
-                Color.clear.preference(key: HomeFrameKey.self, value: [w: g.frame(in: .named("home"))])
-            })
-            .id(w)
-            .zIndex(lifted ? 10 : 0)
-            .transition(.scale(scale: 0.6).combined(with: .opacity))
-        } else {
-            content
+            .overlay(alignment: .topLeading) {
+                if editing && !lifted { removeBadge.transition(.scale.combined(with: .opacity)) }
+            }
+            .modifier(Wiggle(jiggle: Jiggle(seed: widget.rawValue.unicodeScalars.reduce(0) { $0 + Int($1.value) },
+                                            wide: widget.size == .wide), on: editing && !lifted))
+            .scaleEffect(lifted ? 1.06 : 1)
+            .modifier(LiftShadow(on: lifted && !liquid))
+            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: lifted)
+    }
+
+    private var removeBadge: some View {
+        Button { HomeEdit.remove(widget, in: model) } label: {
+            Image(systemName: "minus").font(.system(size: 10, weight: .heavy))
+                .foregroundStyle(liquid ? Color.black.opacity(0.75) : .white)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(liquid ? Color.white.opacity(0.92) : Color.red))
+                .overlay(Circle().stroke(Color.white.opacity(liquid ? 0 : 0.8), lineWidth: 1))
         }
+        .buttonStyle(PressStyle())
+        .offset(x: liquid ? -4 : -6, y: liquid ? -4 : -6)
+        .help("Remove \(widget.title)")
+        .accessibilityLabel("Remove \(widget.title)")
     }
 }
 
-/// Drag-to-reorder for an editable home screen, plus the springs that move everything.
-/// Gesture-based, because system drag and drop needs the app to be active and Mantle's panel
+/// A carried tile casts a shadow, except on Liquid Glass, where nothing does.
+private struct LiftShadow: ViewModifier {
+    let on: Bool
+    @Environment(\.liquidLook) private var liquid
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if liquid { content } else { content.shadow(color: .black.opacity(on ? 0.4 : 0), radius: on ? 14 : 0, y: on ? 8 : 0) }
+    }
+}
+
+/// Drag-to-reorder for the Control Center style, plus the springs that move everything.
+/// (Liquid Glass and Frost have `HomeGridView`.) Gesture-based, because system drag and drop needs the app to be active and Mantle's panel
 /// never is. One gesture on the whole grid picks the widget under the first touch, so the drag
 /// survives the widget's row being rebuilt when it changes places.
 struct HomeEditing: ViewModifier {
@@ -1381,6 +1332,13 @@ enum HomeEdit {
             try? await Task.sleep(for: .seconds(1.6))
             if model.homeHighlight == w { model.homeHighlight = nil }
         }
+    }
+
+    /// Saves the order a control was carried to. Controls that aren't showing keep their place.
+    static func reorder(_ w: HomeWidget, to order: [HomeWidget], in model: AppModel) {
+        guard let i = order.firstIndex(of: w) else { return }
+        model.settings.activeHomeLayout.place(w, after: i > 0 ? order[i - 1] : nil,
+                                              before: i + 1 < order.count ? order[i + 1] : nil)
     }
 
     static func remove(_ w: HomeWidget, in model: AppModel) {

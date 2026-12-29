@@ -23,21 +23,15 @@ struct PanelView: View {
     private var liquid: Bool { model.settings.showsLiquidLook }
     /// Controls float on their own. The menu bar window always has a background of its own.
     private var floating: Bool { liquid && (inNotch || isPreview) }
-    /// An open page sits on one large piece of glass.
-    private var sheet: Bool { floating && page != nil }
-
-    /// Floating controls have no panel edge to scroll under, so Control Center's buttons scroll
-    /// along with them instead of ending up on top of them.
-    private var headerScrolls: Bool {
-        floating && !sheet && style == .controlCenter && !PreviewRenderer.isRendering
-    }
+    /// An open page: its cards float too, under a title that stays put.
+    private var floatingPage: Bool { floating && page != nil }
 
     var body: some View {
         VStack(spacing: 0) {
-            // Glass List keeps its controls in a footer, so its home has no header.
-            if style == .glassList && page == nil {
-                Color.clear.frame(height: theme.padding)
-            } else if !headerScrolls {
+            // Liquid Glass and Frost keep their controls in a footer, so their home has no header.
+            if style.usesHomeGrid && page == nil {
+                Color.clear.frame(height: max(0, theme.padding - (floating ? 6 : 0)))
+            } else {
                 header
             }
             if PreviewRenderer.isRendering {
@@ -45,10 +39,7 @@ struct PanelView: View {
             } else {
                 ScrollView {
                     ScrollViewReader { proxy in
-                        VStack(spacing: 0) {
-                            if headerScrolls { header.liquidScrollEdge(true) }
-                            paddedContent
-                        }
+                        paddedContent
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
                                 // Never animated: rows would appear one after the other as the panel opens.
                                 var still = Transaction()
@@ -63,15 +54,17 @@ struct PanelView: View {
                     }
                 }
                 .scrollIndicators(.never)
-                .scrollClipDisabled(floating && !sheet)
+                .scrollClipDisabled(floating)
+                .modifier(LiquidPageEdges(floating: floating, on: page != nil || model.editingHome))
                 // The notch panel gets its height from the notch; the menu-bar one from its content, up to 560.
                 .frame(height: inNotch ? nil : min(max(contentHeight, 1), 560))
                 // Floating controls end where their content does.
                 .frame(maxHeight: inNotch ? (floating && contentHeight > 0 ? contentHeight : .infinity) : nil)
             }
         }
-        .frame(width: theme.panelWidth)
-        .modifier(LiquidSurface(floating: floating, sheet: sheet, names: model.settings.showIconNames))
+        .frame(width: liquid ? theme.controlsWidth + 2 * theme.padding : theme.panelWidth)
+        .modifier(LiquidSurface(floating: floating && !isPreview, text: page != nil || model.settings.showIconNames,
+                                width: theme.controlsWidth, bottom: theme.padding))
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { liquidHeight = $0; reportExtent() }
         .onChange(of: page) { reportExtent() }
         .font(theme.font())
@@ -124,8 +117,7 @@ struct PanelView: View {
     /// Tells the notch controller how much of its window is really drawn, for clicks outside.
     private func reportExtent() {
         guard inNotch, floating else { return }
-        let home = style == .glassList ? LiquidTuning.homeWidth + 2 * LiquidTuning.gap : theme.panelWidth
-        NotchController.shared.liquidExtent = CGSize(width: page == nil ? home : theme.panelWidth, height: liquidHeight)
+        NotchController.shared.liquidExtent = CGSize(width: theme.controlsWidth + 2 * LiquidTuning.gap, height: liquidHeight)
     }
 
     /// Pages swap by fading in place in the Control Center look, and slide in the others.
@@ -136,8 +128,8 @@ struct PanelView: View {
     private var paddedContent: some View {
         content
             .padding(.horizontal, theme.padding)
-            .padding(.bottom, theme.padding)
-            .padding(.top, 4)
+            .padding(.bottom, floatingPage ? LiquidPageEdges.bottom : theme.padding)
+            .padding(.top, floating ? LiquidPageEdges.top : 4)
     }
 
     @ViewBuilder
@@ -149,7 +141,9 @@ struct PanelView: View {
             }
         } else if let page {
             page.content
-                .environment(\.insideGlass, liquid)
+                .environment(\.liquidPage, liquid)
+                .environment(\.theme, liquid ? theme.forGlassPage : theme)
+                .tint(liquid ? .white : theme.accentColor)
                 .transition(pageTransition(.trailing))
         } else {
             VStack(spacing: 10) {
@@ -157,7 +151,7 @@ struct PanelView: View {
                 PrivacyBanner()
                 switch style {
                 case .classic: ClassicHome(open: go)
-                case .glassList: GlassListHome(open: go)
+                case .liquidGlass, .glassList: GridHome(open: go)
                 default: ControlCenterHome(open: go)
                 }
             }
@@ -195,7 +189,7 @@ struct PanelView: View {
                 Text(style == .island ? islandTab.title : "Mantle").font(theme.font(1.1, weight: .bold))
             }
             Spacer()
-            if style != .glassList { UpdatePill() }  // Glass List shows it in its footer
+            if !style.usesHomeGrid { UpdatePill() }  // those two show it in their footer
             if style == .controlCenter && page == nil { editButton }
             Button { SettingsWindowController.shared.show() } label: {
                 Image(systemName: "gearshape.fill").font(.system(size: 12, weight: .semibold))
@@ -219,7 +213,6 @@ struct PanelView: View {
             .fixedSize()
             .help("More")
         }
-        .environment(\.insideGlass, sheet || (liquid && !floating))
         .padding(.horizontal, theme.padding)
         .padding(.top, inNotch && style == .island ? 6 : theme.padding)
         .padding(.bottom, 8)
@@ -227,7 +220,7 @@ struct PanelView: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: model.editingHome)
     }
 
-    /// Control Center's home: the grid button starts editing it (like Glass List's footer button);
+    /// Control Center's home: the grid button starts editing it (like the footer button of Liquid Glass and Frost);
     /// while editing it turns into Done.
     @ViewBuilder
     private var editButton: some View {
@@ -311,7 +304,7 @@ private struct PanelChrome: ViewModifier {
             let shape = RoundedRectangle(cornerRadius: theme.panelCornerRadius, style: .continuous)
             content.background(shape.fill(.black)).clipShape(shape)
         } else {
-            content.panelSurface(theme)
+            content.panelSurface(theme, liquid: style == .liquidGlass)
         }
     }
 }

@@ -37,7 +37,9 @@ struct ToolsPage: View {
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                     ForEach(KeepAwakeDuration.allCases) { d in
-                        Button(d.title) { model.startKeepAwake(d) }
+                        // The full name doesn't fit a third of the page.
+                        Button(d == .indefinite ? "No limit" : d.title) { model.startKeepAwake(d) }
+                            .help(d.title)
                             .buttonStyle(.bordered)
                             .frame(maxWidth: .infinity)
                     }
@@ -142,7 +144,7 @@ struct ScratchpadPage: View {
                         }
                         .font(theme.font(0.85))
                         .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(Capsule().fill(selected ? theme.accentColor.opacity(0.18) : Color.primary.opacity(0.06)))
+                        .pageTile(Capsule(), fill: selected ? theme.accentColor.opacity(0.18) : Color.primary.opacity(0.06), hovered: selected)
                         .onTapGesture { model.mutateScratchpad { $0.select(tab.id) } }
                     }
                     Button {
@@ -160,8 +162,7 @@ struct ScratchpadPage: View {
             .scrollContentBackground(.hidden)
             .padding(8)
             .frame(minHeight: 280)
-            .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
-                .fill(theme.cardFill?.color ?? Color.primary.opacity(0.05)))
+            .pageTile(radius: theme.cardCornerRadius, fill: theme.cardFill?.color ?? Color.primary.opacity(0.05))
             HStack {
                 Text("Saved automatically").font(theme.font(0.78)).foregroundStyle(QuietText())
                 Spacer()

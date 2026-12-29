@@ -53,7 +53,7 @@ struct CleanupPage: View {
             Button("Open Settings") { cleanup.openFullDiskAccess() }.controlSize(.small)
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous).fill(Color.orange.opacity(0.12)))
+        .pageTile(radius: theme.cardCornerRadius, fill: Color.orange.opacity(0.12))
     }
 
     // MARK: Caches

@@ -78,6 +78,7 @@ enum DebugHooks {
             // settings[:tab] opens Settings on that tab.
             if parts.count > 1 { SettingsTab.shared.selected = parts[1] }
             SettingsWindowController.shared.show()
+        case "lens": if let v = parts.dropFirst().first.flatMap(Double.init) { LiquidTuning.lens = v }
         case "names": model.settings.showIconNames = parts.dropFirst().first == "on"
         case "theme": if parts.count > 1 { model.settings.themeName = parts[1] }
         case "layout": if parts.count > 1, let s = PanelStyle(rawValue: parts[1]) { model.settings.panelStyle = s }

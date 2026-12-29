@@ -114,7 +114,7 @@ struct LivePanelPreview: View {
 private struct HomeSettings: View {
     @EnvironmentObject private var model: AppModel
 
-    /// Glass List and Control Center each have their own home; the other styles show Glass List's.
+    /// Control Center has its own home; the other styles show the one Liquid Glass and Frost share.
     private var path: WritableKeyPath<AppSettings, HomeLayout> {
         let style = model.settings.panelStyle
         return AppSettings.homeIsEditable(style) ? AppSettings.layoutPath(for: style) : \AppSettings.homeLayout
@@ -411,21 +411,21 @@ private struct AppearanceSettings: View {
         Binding(get: { model.settings.theme[keyPath: kp] }, set: { v in edit { $0[keyPath: kp] = v } })
     }
 
+    /// Liquid Glass brings its own background, corners and text color, like Control Center, so
+    /// the settings for those only show with the other styles.
+    private var liquid: Bool { model.settings.showsLiquidLook }
+
     var body: some View {
         Form {
             Section {
-                Picker("Layout", selection: $model.settings.panelStyle) {
+                Picker("Style", selection: $model.settings.panelStyle) {
                     ForEach(PanelStyle.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 Text(model.settings.panelStyle.summary)
                     .font(.callout).foregroundStyle(.secondary)
-                if model.settings.panelStyle == .controlCenter || model.settings.showsLiquidLook {
+                if model.settings.panelStyle == .controlCenter || liquid {
                     Toggle("Names under icons", isOn: $model.settings.showIconNames)
-                } else if model.settings.panelStyle == .glassList {
-                    // The other backgrounds always write the name inside the tile.
-                    Toggle("Names under icons", isOn: .constant(true)).disabled(true)
-                        .help("This background always shows names. With Liquid Glass you can turn them off.")
                 }
             } header: {
                 Text("Panel Style")
@@ -445,15 +445,17 @@ private struct AppearanceSettings: View {
                     get: { model.settings.theme.accentColor },
                     set: { c in edit { $0.accent = RGBA(c) } }))
                 Button("Use macOS accent color") { edit { $0.accent = nil } }
-                ColorPicker("Tint", selection: Binding(
-                    get: { model.settings.theme.tint?.color ?? .clear },
-                    set: { c in edit { $0.tint = RGBA(c) } }))
-                Slider(value: binding(\.tintOpacity), in: 0...0.9) { Text("Tint strength") }
-                Picker("Appearance", selection: binding(\.appearance)) {
-                    ForEach(AppearancePreference.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
-                }
-                Picker("Background", selection: binding(\.material)) {
-                    ForEach(MaterialStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                if !liquid {
+                    ColorPicker("Tint", selection: Binding(
+                        get: { model.settings.theme.tint?.color ?? .clear },
+                        set: { c in edit { $0.tint = RGBA(c) } }))
+                    Slider(value: binding(\.tintOpacity), in: 0...0.9) { Text("Tint strength") }
+                    Picker("Appearance", selection: binding(\.appearance)) {
+                        ForEach(AppearancePreference.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                    }
+                    Picker("Background", selection: binding(\.material)) {
+                        ForEach(MaterialStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
                 }
             }
             Section("Shape and Type") {
@@ -461,12 +463,14 @@ private struct AppearanceSettings: View {
                     ForEach(FontStyle.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
                 }
                 Slider(value: binding(\.baseFontSize).snapped(to: 1, in: 10...20), in: 10...20) { Text("Text size") }
-                Slider(value: binding(\.panelCornerRadius).snapped(to: 1, in: 0...40), in: 0...40) { Text("Panel corners") }
-                Slider(value: binding(\.cardCornerRadius).snapped(to: 1, in: 0...32), in: 0...32) { Text("Card corners") }
+                if !liquid {
+                    Slider(value: binding(\.panelCornerRadius).snapped(to: 1, in: 0...40), in: 0...40) { Text("Panel corners") }
+                    Slider(value: binding(\.cardCornerRadius).snapped(to: 1, in: 0...32), in: 0...32) { Text("Card corners") }
+                }
                 Slider(value: binding(\.spacing).snapped(to: 1, in: 2...32), in: 2...32) { Text("Spacing") }
                 Slider(value: binding(\.padding).snapped(to: 1, in: 4...40), in: 4...40) { Text("Padding") }
                 Slider(value: binding(\.panelWidth).snapped(to: 10, in: 300...640), in: 300...640) { Text("Panel width") }
-                Toggle("Card borders", isOn: binding(\.showCardBorders))
+                if !liquid { Toggle("Card borders", isOn: binding(\.showCardBorders)) }
                 Toggle("Compact", isOn: binding(\.compact))
             }
             Section("Theme File") {

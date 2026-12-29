@@ -72,8 +72,10 @@ public enum MenuBarReadout: String, Codable, CaseIterable, Sendable, Identifiabl
 
 /// The panel's overall design. Each one has its own layout, not just different colors.
 public enum PanelStyle: String, Codable, CaseIterable, Identifiable, Sendable {
-    /// Control Center's glass with the clarity of a list: gauges up top, then grouped glass
-    /// rows with a value and a chevron, and switches that light up.
+    /// Matched to the real Control Center: clear glass controls floating over the desktop.
+    case liquidGlass
+    /// "Frost": one milky sheet of glass with raised tiles. Called Glass List before Liquid
+    /// Glass got a look of its own; the saved name stays so nobody's settings change.
     case glassList
     /// Glass tiles like macOS Control Center: an overview of everything, tap a tile for details.
     case controlCenter
@@ -84,9 +86,13 @@ public enum PanelStyle: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var id: String { rawValue }
 
+    /// Liquid Glass and Frost share one home screen, drawn in two materials.
+    public var usesHomeGrid: Bool { self == .liquidGlass || self == .glassList }
+
     public var title: String {
         switch self {
-        case .glassList: return "Glass List"
+        case .liquidGlass: return "Liquid Glass"
+        case .glassList: return "Frost"
         case .controlCenter: return "Control Center"
         case .island: return "Island"
         case .classic: return "Classic List"
@@ -95,7 +101,8 @@ public enum PanelStyle: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var summary: String {
         switch self {
-        case .glassList: return "Glass like Control Center, laid out as an easy list."
+        case .liquidGlass: return "Clear glass controls that float over your desktop, like Apple's own."
+        case .glassList: return "One frosted sheet with raised tiles and a name on each."
         case .controlCenter: return "Glass tiles, like Control Center. Tap a tile for details."
         case .island: return "Black and compact, grows out of the notch. Tabs along the top."
         case .classic: return "A tidy list like System Settings, with switches and values."
@@ -170,7 +177,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// Open by resting the pointer on the notch, or only when you click it.
     public var notchOpenMode: NotchOpenMode = .hover
     /// The overall look and layout of the panel.
-    public var panelStyle: PanelStyle = .glassList
+    public var panelStyle: PanelStyle = .liquidGlass
+    /// Saves from before Liquid Glass was a panel style don't have this.
+    public private(set) var knowsLiquidGlassStyle = true
     /// Show each round icon's name under it, for layouts whose icons are otherwise bare.
     public var showIconNames: Bool = false
     /// Colors picked with the color picker, newest first.
@@ -249,7 +258,20 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let delay = v(.notchOpenDelay, d.notchOpenDelay)
         let oldSave = (try? c.decodeIfPresent(NotchOpenMode.self, forKey: .notchOpenMode)) == nil
         notchOpenDelay = delay == 0.15 && oldSave ? d.notchOpenDelay : min(max(delay, 0), 1)
-        panelStyle = v(.panelStyle, d.panelStyle)
+        panelStyle = v(.panelStyle, .glassList)
+        knowsLiquidGlassStyle = true
+        if !v(.knowsLiquidGlassStyle, false) {
+            // Up to 1.1.12 the "Liquid Glass" background was what is now Frost, so those saves
+            // keep the look they had. For a short while after it was the new look (those saves
+            // have `showIconNames`), and the old one was a background called "frosted".
+            struct Look: Decodable { let material: String? }
+            let custom = (try? c.decodeIfPresent(Look.self, forKey: .customTheme))??.material
+            let material = customTheme.map { $0.name == themeName } == true ? custom : Theme.preset(named: themeName)?.material.rawValue
+            if c.contains(.showIconNames), panelStyle == .glassList, material == MaterialStyle.liquidGlass.rawValue {
+                panelStyle = .liquidGlass
+            }
+            if themeName == "Frosted" { themeName = Theme.standard.name }
+        }
         notchOpenMode = v(.notchOpenMode, d.notchOpenMode)
         showIconNames = v(.showIconNames, d.showIconNames)
         colorHistory = v(.colorHistory, d.colorHistory)
@@ -332,19 +354,13 @@ public enum NotchOpenMode: String, Codable, CaseIterable, Identifiable, Sendable
 }
 
 public extension AppSettings {
-    /// The home layout a style shows and edits. Glass List and Control Center each keep their own.
+    /// The home layout a style shows and edits. Control Center has its own; the others share one.
     static func layoutPath(for style: PanelStyle) -> WritableKeyPath<AppSettings, HomeLayout> {
         style == .controlCenter ? \AppSettings.controlCenterLayout : \AppSettings.homeLayout
     }
 
-    /// The Liquid Glass background on a layout made of separate controls. Island and Classic
-    /// List keep their single panel.
-    var wantsLiquidLook: Bool {
-        theme.material == .liquidGlass && (panelStyle == .glassList || panelStyle == .controlCenter)
-    }
-
     /// Whether a style's home can be edited (add, remove, move).
-    static func homeIsEditable(_ style: PanelStyle) -> Bool { style == .glassList || style == .controlCenter }
+    static func homeIsEditable(_ style: PanelStyle) -> Bool { style.usesHomeGrid || style == .controlCenter }
 
     /// The layout of the style in use.
     var activeHomeLayout: HomeLayout {

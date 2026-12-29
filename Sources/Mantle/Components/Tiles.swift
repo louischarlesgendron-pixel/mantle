@@ -28,8 +28,8 @@ struct TileSurface<S: Shape>: ViewModifier {
             content.background(shape.fill(highlighted ? theme.accentColor.opacity(0.9) : Color.white.opacity(0.09)))
         case .classic:
             content.background(shape.fill(Color.primary.opacity(0.05)))
-        case .controlCenter, .glassList:
-            if theme.material.isGlass {
+        case .controlCenter, .glassList, .liquidGlass:
+            if theme.material == .liquidGlass {
                 content.mantleGlass(in: shape)
             } else {
                 content
@@ -72,7 +72,7 @@ struct ToggleGlyph: View {
     }
 
     private var onFill: Color { style == .island ? theme.accentColor : .white }
-    private var onGlyph: Color { style == .island ? .white : theme.accentColor }
+    private var onGlyph: Color { style == .island ? .white : theme.accentOnWhite }
 }
 
 /// Feature pill: the circle acts (or toggles), the rest opens the feature's page.
@@ -131,7 +131,7 @@ struct RoundButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size * 0.34, weight: .semibold))
-                .foregroundStyle(isOn ? (style == .island ? .white : theme.accentColor) : .primary)
+                .foregroundStyle(isOn ? (style == .island ? .white : theme.accentOnWhite) : .primary)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: size, height: size)
                 .background {

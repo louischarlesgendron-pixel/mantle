@@ -13,6 +13,20 @@ extension RGBA {
 
 extension Theme {
     var accentColor: Color { accent?.color ?? .accentColor }
+    /// For a glyph on a white "on" button: always the accent the person chose, also on glass
+    /// pages, where `accentColor` itself is white (see `forGlassPage`).
+    @MainActor var accentOnWhite: Color { AppModel.shared.theme.accentColor }
+    /// For text on a fill of the accent color.
+    var textOnAccent: Color { accent == Self.glassInk ? .black.opacity(0.85) : .white }
+
+    private static let glassInk = RGBA(red: 1, green: 1, blue: 1, alpha: 1)
+    /// On clear glass, text and icons are white as in Control Center: a red or blue accent
+    /// can't be read there, whatever is behind it.
+    var forGlassPage: Theme {
+        var t = self
+        t.accent = Self.glassInk
+        return t
+    }
 
     var fontDesign: Font.Design {
         switch font {
@@ -62,7 +76,7 @@ struct PanelBackground: View {
             case .regular: Rectangle().fill(.regularMaterial)
             case .thick: Rectangle().fill(.thickMaterial)
             case .ultraThick: Rectangle().fill(.ultraThickMaterial)
-            case .liquidGlass, .frosted: Rectangle().fill(.ultraThinMaterial)
+            case .liquidGlass: Rectangle().fill(.ultraThinMaterial)
             case .solid: Rectangle().fill(Color(nsColor: .windowBackgroundColor))
             }
             if let tint = theme.tint, theme.tintOpacity > 0 {
@@ -76,6 +90,7 @@ struct PanelBackground: View {
 struct Card<Content: View>: View {
     @Environment(\.theme) private var theme
     @Environment(\.nativeLook) private var native
+    @Environment(\.liquidLook) private var liquid
     var title: String?
     var symbol: String?
     var trailing: AnyView?
@@ -93,7 +108,7 @@ struct Card<Content: View>: View {
             if let title {
                 HStack(spacing: 6) {
                     if let symbol {
-                        Image(systemName: symbol).foregroundStyle(theme.accentColor)
+                        Image(systemName: symbol).foregroundStyle(liquid ? Color.white : theme.accentColor)
                     }
                     Text(title).font(theme.font(0.92, weight: .semibold))
                         .foregroundStyle(native ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
@@ -105,14 +120,26 @@ struct Card<Content: View>: View {
         }
         .padding(theme.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
+        .modifier(CardSurface(fill: fill))
+    }
+}
+
+/// Clear glass in the Control Center look, the theme's card in the others.
+private struct CardSurface: ViewModifier {
+    @Environment(\.theme) private var theme
+    @Environment(\.liquidLook) private var liquid
+    let fill: Color
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if liquid {
+            content.modifier(LiquidTile(shape: RoundedRectangle(cornerRadius: LiquidTuning.cardRadius, style: .continuous)))
+        } else {
             let shape = RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
-            shape.fill(fill)
+            content
+                .background(shape.fill(fill))
+                .overlay(shape.strokeBorder(Color.primary.opacity(theme.showCardBorders ? 0.12 : 0), lineWidth: 1))
         }
-        .overlay(
-            RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
-                .strokeBorder(Color.primary.opacity(theme.showCardBorders ? 0.12 : 0), lineWidth: 1)
-        )
     }
 }
 
@@ -130,13 +157,14 @@ extension Card {
 /// A horizontal usage bar.
 struct UsageBar: View {
     @Environment(\.theme) private var theme
+    @Environment(\.liquidLook) private var liquid
     var fraction: Double
     var tint: Color? = nil
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.08))
+                Capsule().fill(Color.primary.opacity(liquid ? 0.2 : 0.08))
                 Capsule().fill(barColor)
                     .frame(width: max(0, min(1, fraction.isFinite ? fraction : 0)) * geo.size.width)
             }
@@ -148,13 +176,16 @@ struct UsageBar: View {
         if let tint { return tint }
         if fraction > 0.9 { return .red }
         if fraction > 0.75 { return .orange }
-        return theme.accentColor
+        // White like Control Center's own sliders: an accent color can disappear on clear glass.
+        return liquid ? .white : theme.accentColor
     }
 }
 
 /// A small line graph for history.
 struct Sparkline: View {
     @Environment(\.theme) private var theme
+    @Environment(\.liquidLook) private var liquid
+    private var ink: Color { liquid ? .white : theme.accentColor }
     var values: [Double]
     var maxValue: Double? = nil
 
@@ -173,14 +204,14 @@ struct Sparkline: View {
                     p.addLine(to: CGPoint(x: pts.last!.x, y: geo.size.height))
                     p.closeSubpath()
                 }
-                .fill(LinearGradient(colors: [theme.accentColor.opacity(0.35), theme.accentColor.opacity(0.02)],
+                .fill(LinearGradient(colors: [ink.opacity(0.35), ink.opacity(0.02)],
                                      startPoint: .top, endPoint: .bottom))
                 Path { p in
                     guard let first = pts.first else { return }
                     p.move(to: first)
                     pts.dropFirst().forEach { p.addLine(to: $0) }
                 }
-                .stroke(theme.accentColor, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+                .stroke(ink, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
             }
         }
     }
@@ -189,16 +220,17 @@ struct Sparkline: View {
 /// A circular gauge for a single percentage.
 struct Ring: View {
     @Environment(\.theme) private var theme
+    @Environment(\.liquidLook) private var liquid
     var fraction: Double
     var label: String
     var size: CGFloat = 54
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.primary.opacity(0.08), lineWidth: 6)
+            Circle().stroke(Color.primary.opacity(liquid ? 0.2 : 0.08), lineWidth: 6)
             Circle()
                 .trim(from: 0, to: max(0, min(1, fraction.isFinite ? fraction : 0)))
-                .stroke(theme.accentColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                .stroke(liquid ? Color.white : theme.accentColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             Text(label).font(theme.font(0.85, weight: .semibold)).monospacedDigit()
         }
@@ -225,6 +257,7 @@ struct StatRow: View {
 /// A square tile button used for quick actions and snapping.
 struct TileButton: View {
     @Environment(\.theme) private var theme
+    @Environment(\.liquidLook) private var liquid
     var title: String
     var symbol: String
     var isOn: Bool = false
@@ -237,10 +270,10 @@ struct TileButton: View {
                 Text(title).font(theme.font(0.78)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, minHeight: theme.compact ? 44 : 54)
-            .foregroundStyle(isOn ? Color.white : Color.primary)
+            .foregroundStyle(isOn ? (liquid ? theme.accentOnWhite : Color.white) : Color.primary)
             .background(
-                RoundedRectangle(cornerRadius: theme.cardCornerRadius * 0.75, style: .continuous)
-                    .fill(isOn ? theme.accentColor : Color.primary.opacity(0.06))
+                RoundedRectangle(cornerRadius: liquid ? 16 : theme.cardCornerRadius * 0.75, style: .continuous)
+                    .fill(isOn ? (liquid ? Color.white : theme.accentColor) : Color.primary.opacity(liquid ? 0.12 : 0.06))
             )
             .contentShape(Rectangle())
         }

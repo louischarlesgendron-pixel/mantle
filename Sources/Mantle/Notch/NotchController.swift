@@ -66,6 +66,15 @@ final class NotchController: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.scheduleRebuild() }
             .store(in: &cancellables)
+        // The two looks need different room around the panel. Only the window's size changes, so
+        // switching while the panel is open doesn't close it.
+        AppModel.shared.$settings.map(\.showsLiquidLook).removeDuplicates().dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, let window = self.window else { return }
+                window.setFrame(self.windowFrame(open: true), display: true)
+            }
+            .store(in: &cancellables)
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -266,7 +275,8 @@ final class NotchController: ObservableObject {
     private func windowFrame(open: Bool) -> CGRect {
         guard let geometry else { return .zero }
         if open {
-            let margin: CGFloat = 40
+            // Room for the panel's shadow, or for the softened desktop around floating controls.
+            let margin: CGFloat = AppModel.shared.settings.showsLiquidLook ? LiquidTuning.reach : 40
             return geometry.expandedFrame(size: CGSize(width: openSize.width + margin * 2,
                                                        height: openSize.height + margin))
         }

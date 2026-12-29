@@ -42,7 +42,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
         }
     }
 
-    /// Whether this widget can be shown in a style (Glass List has no Network or More Tools tile).
+    /// Whether this widget can be shown in a style (Liquid Glass and Frost have no Network or More Tools tile).
     public func fits(_ kind: HomeLayout.Kind) -> Bool {
         switch self {
         case .network, .moreTools: return kind == .controlCenter
@@ -151,7 +151,7 @@ public enum HomeWidget: String, Codable, CaseIterable, Sendable, Identifiable {
 }
 
 /// Which widgets the home screen shows, in order. Edited from the panel (Edit) or Settings.
-/// Glass List and Control Center each keep their own layout.
+/// Control Center keeps its own layout; Liquid Glass and Frost share one.
 public struct HomeLayout: Codable, Equatable, Sendable {
     /// The home screen style a layout belongs to.
     public enum Kind: String, Codable, Sendable { case glassList, controlCenter }
@@ -281,8 +281,19 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         items = rest
     }
 
-    // MARK: Arranging
+    /// Moves a widget between two neighbours on screen. Widgets that aren't showing (their feature
+    /// is off) keep their place in the saved order.
+    public mutating func place(_ w: HomeWidget, after previous: HomeWidget?, before next: HomeWidget?) {
+        guard items.contains(w), previous != w, next != w else { return }
+        items.removeAll { $0 == w }
+        if let next, let i = items.firstIndex(of: next) { items.insert(w, at: i) }
+        else if let previous, let i = items.firstIndex(of: previous) { items.insert(w, at: i + 1) }
+        else { items.append(w) }
+    }
 
+    // MARK: Arranging (Control Center; Liquid Glass and Frost use HomeGrid)
+
+    /// One row of the Control Center style's home.
     public enum Row: Equatable, Sendable {
         /// Pills stacked on the left, a card on the right.
         case pillsBesideCard(pills: [HomeWidget], card: HomeWidget)
@@ -290,10 +301,10 @@ public struct HomeLayout: Codable, Equatable, Sendable {
         case cardBesidePills(card: HomeWidget, pills: [HomeWidget])
         /// Up to two pills side by side.
         case pills([HomeWidget])
-        /// Modules side by side (Control Center).
+        /// Modules side by side.
         case cards([HomeWidget])
         case wide(HomeWidget)
-        /// Up to four tiles (Glass List), or up to six round buttons (Control Center).
+        /// Up to six round buttons.
         case tiles([HomeWidget])
 
         public var widgets: [HomeWidget] {
@@ -304,62 +315,6 @@ public struct HomeLayout: Codable, Equatable, Sendable {
             case .wide(let w): return [w]
             }
         }
-    }
-
-    /// Groups the visible widgets into rows, keeping their order.
-    public static func rows(for widgets: [HomeWidget]) -> [Row] {
-        var rows: [Row] = []
-        var i = 0
-        while i < widgets.count {
-            let w = widgets[i]
-            switch w.size {
-            case .wide:
-                rows.append(.wide(w)); i += 1
-            case .tile:
-                var run: [HomeWidget] = []
-                while i < widgets.count, widgets[i].size == .tile { run.append(widgets[i]); i += 1 }
-                stride(from: 0, to: run.count, by: 4).forEach { rows.append(.tiles(Array(run[$0..<min($0 + 4, run.count)]))) }
-            case .pill, .card:
-                var run: [HomeWidget] = []
-                while i < widgets.count, [.pill, .card].contains(widgets[i].size) { run.append(widgets[i]); i += 1 }
-                rows += pillAndCardRows(run)
-            }
-        }
-        return rows
-    }
-
-    /// Lays out a run of pills and cards in their saved order. A card takes up to two pills
-    /// next to it, as tall as they are, on the side where they come in the order.
-    static func pillAndCardRows(_ run: [HomeWidget]) -> [Row] {
-        func pairs(_ pills: ArraySlice<HomeWidget>) -> [Row] {
-            stride(from: pills.startIndex, to: pills.endIndex, by: 2).map {
-                .pills(Array(pills[$0..<min($0 + 2, pills.endIndex)]))
-            }
-        }
-        var rows: [Row] = []
-        var i = 0
-        while i < run.count {
-            if run[i].size == .card {
-                let card = run[i]
-                i += 1
-                var beside: [HomeWidget] = []
-                while i < run.count, run[i].size == .pill, beside.count < 2 { beside.append(run[i]); i += 1 }
-                rows.append(beside.isEmpty ? .pillsBesideCard(pills: [], card: card) : .cardBesidePills(card: card, pills: beside))
-            } else {
-                var pills: [HomeWidget] = []
-                while i < run.count, run[i].size == .pill { pills.append(run[i]); i += 1 }
-                if i < run.count, run[i].size == .card {
-                    // The last two pills sit beside the card; any before them pair up above.
-                    let split = max(0, pills.count - 2)
-                    rows += pairs(pills[0..<split])
-                    rows.append(.pillsBesideCard(pills: Array(pills[split...]), card: run[i]))
-                    i += 1
-                } else {
-                    rows += pairs(pills[...])
-                }
-            }
-        }
-        return rows
     }
 
     /// Rows for the Control Center style, in saved order: up to three pills beside a module

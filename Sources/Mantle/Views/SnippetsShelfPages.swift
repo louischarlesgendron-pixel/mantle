@@ -30,6 +30,7 @@ struct SnippetsPage: View {
                         .font(theme.font(0.82)).foregroundStyle(QuietText()).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 24)
+                .pageTile(radius: theme.cardCornerRadius, fill: .clear)
             } else {
                 VStack(spacing: 6) {
                     ForEach(model.snippets.items) { s in row(s) }
@@ -56,7 +57,7 @@ struct SnippetsPage: View {
                 .buttonStyle(.borderless).help("Delete")
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .pageTile(radius: theme.cardCornerRadius, fill: Color.primary.opacity(0.06))
     }
 
     private var editor: some View {
@@ -77,17 +78,17 @@ struct SnippetsPage: View {
             }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .pageTile(radius: theme.cardCornerRadius, fill: Color.primary.opacity(0.06))
     }
 
     private func actionButton(_ symbol: String, _ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: symbol).font(theme.font(0.85, weight: .medium))
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
-                .background(Capsule().fill(Color.primary.opacity(0.08)))
+                .pageTile(Capsule(), fill: Color.primary.opacity(0.08))
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
     }
 
     private func startNew() { draftTitle = ""; draftText = ""; editing = nil; adding = true }
@@ -152,6 +153,7 @@ struct ShelfPage: View {
             .foregroundStyle(targeted ? theme.accentColor : Color.primary.opacity(0.2)))
         .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
             .fill(targeted ? theme.accentColor.opacity(0.1) : .clear))
+        .pageTile(radius: theme.cardCornerRadius, fill: .clear, hovered: targeted)
         .scaleEffect(targeted ? 1.02 : 1)
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: targeted)
     }
@@ -164,7 +166,7 @@ struct ShelfPage: View {
         }
         .frame(maxWidth: .infinity, minHeight: 84)
         .padding(4)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .pageTile(radius: 12, fill: Color.primary.opacity(0.06))
         .overlay(alignment: .topTrailing) {
             Button { model.mutateShelf { $0.remove(item.id) } } label: {
                 Image(systemName: "xmark.circle.fill").foregroundStyle(QuietText())
