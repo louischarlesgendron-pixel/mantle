@@ -94,6 +94,9 @@ enum LiquidTuning {
         (-40, 1), (-17, 0.9), (0, 0.66), (15, 0.36), (30, 0.21), (45, 0.13), (60, 0.09), (90, 0.05), (120, 0.02), (150, 0)]
     static let dimFade: [(distance: CGFloat, amount: CGFloat)] = [
         (-40, 1), (0, 0.82), (15, 0.73), (30, 0.61), (45, 0.49), (60, 0.37), (75, 0.26), (90, 0.18), (120, 0.06), (150, 0)]
+    /// How strongly the glass bends and enlarges what's behind it near its edges: 1 is Apple's
+    /// own clear glass (how it looked at first), 0 none.
+    nonisolated(unsafe) static var lens: CGFloat = 0.65
     /// A pressed control: how much white it gains and how far each edge moves out.
     static let pressLight = 0.13
     static let pressGrow: CGFloat = 2
@@ -204,10 +207,120 @@ struct LiquidSurface: ViewModifier {
                     .frame(width: width + 2 * LiquidTuning.reach)
                     .padding(.top, -LiquidTuning.reach)
                     .padding(.bottom, bottom - LiquidTuning.reach)
+                    .background(GlassLens())
             }
         } else {
             content
         }
+    }
+}
+
+/// Softens the lens of the clear glass in its window (`LiquidTuning.lens`). The system has no setting
+/// for it, so this finds each glass layer before its first frame is drawn and scales the number
+/// the system gives it (see `SoftLens`). If a macOS update renames things, nothing matches and
+/// the glass is simply Apple's.
+private struct GlassLens: NSViewRepresentable {
+    func makeNSView(context: Context) -> Finder { Finder() }
+    func updateNSView(_ view: Finder, context: Context) {}
+
+    final class Finder: NSView {
+        private var observer: CFRunLoopObserver?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let observer { CFRunLoopObserverInvalidate(observer) }
+            observer = nil
+            guard window != nil else { return }
+            // Ahead of Core Animation's own observer (order 2,000,000), which sends the frame.
+            let o = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue,
+                                                       true, 1_999_000) { [weak self] _, _ in
+                MainActor.assumeIsolated {
+                    guard let window = self?.window, window.isVisible, let root = window.contentView?.layer else { return }
+                    Self.visit(root)
+                }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), o, .commonModes)
+            observer = o
+        }
+
+        private static func visit(_ layer: CALayer) {
+            SoftLens.adopt(layer)
+            for l in layer.sublayers ?? [] { visit(l) }
+        }
+    }
+}
+
+/// Scales the lens of one glass layer whenever the system writes it. While controls shake or move,
+/// that happens for every frame and off the main thread, so correcting it afterwards would be too
+/// late: the layer gets a subclass of its own that scales the number on the way in.
+private enum SoftLens {
+    private static let filter = "glassBackground", amount = "inputInnerRefractionAmount"
+    private static let path = "filters.\(filter).\(amount)"
+    nonisolated(unsafe) private static var mark: UInt8 = 0
+
+    /// What the system last asked for, and what was written instead.
+    private final class Last { var system = 0.0, written = 0.0, scale = 1.0 }
+
+    @MainActor static func adopt(_ layer: CALayer) {
+        if let last = objc_getAssociatedObject(layer, &mark) as? Last {
+            // Only the debug hook changes the strength of glass that is already on screen.
+            if last.scale != Double(LiquidTuning.lens) { layer.setValue(last.system, forKeyPath: path) }
+            return
+        }
+        guard let now = glass(in: layer.filters)?.value(forKey: amount) as? NSNumber,
+              let soft = subclass(of: type(of: layer)) else { return }
+        objc_setAssociatedObject(layer, &mark, Last(), .OBJC_ASSOCIATION_RETAIN)
+        object_setClass(layer, soft)
+        layer.setValue(now, forKeyPath: path)
+    }
+
+    private static func glass(in filters: [Any]?) -> NSObject? {
+        (filters as? [NSObject])?.first { ($0.value(forKey: "name") as? String) == filter }
+    }
+
+    private static func scaled(_ value: Double, for layer: CALayer) -> Double {
+        guard let last = objc_getAssociatedObject(layer, &mark) as? Last else { return value }
+        // Our own number handed back unchanged isn't a new wish.
+        if abs(value - last.written) < 0.0001, last.scale == Double(LiquidTuning.lens) { return value }
+        last.system = value
+        last.scale = Double(LiquidTuning.lens)
+        last.written = value * last.scale
+        return last.written
+    }
+
+    private static func subclass(of base: AnyClass) -> AnyClass? {
+        let name = "MantleSoftLens_\(NSStringFromClass(base))"
+        if let made = NSClassFromString(name) { return made }
+        let setPath = #selector(NSObject.setValue(_:forKeyPath:)), setFilters = #selector(setter: CALayer.filters)
+        guard let made = objc_allocateClassPair(base, name, 0),
+              let pathMethod = class_getInstanceMethod(base, setPath),
+              let filtersMethod = class_getInstanceMethod(base, setFilters) else { return nil }
+        typealias SetPath = @convention(c) (CALayer, Selector, Any?, NSString) -> Void
+        typealias SetFilters = @convention(c) (CALayer, Selector, NSArray?) -> Void
+        let superPath = unsafeBitCast(method_getImplementation(pathMethod), to: SetPath.self)
+        let superFilters = unsafeBitCast(method_getImplementation(filtersMethod), to: SetFilters.self)
+        let onPath: @convention(block) (CALayer, Any?, NSString) -> Void = { layer, value, key in
+            if key as String == path, let v = value as? NSNumber {
+                superPath(layer, setPath, NSNumber(value: scaled(v.doubleValue, for: layer)), key)
+            } else {
+                superPath(layer, setPath, value, key)
+            }
+        }
+        let onFilters: @convention(block) (CALayer, NSArray?) -> Void = { layer, filters in
+            if let list = filters as? [NSObject], let i = list.firstIndex(where: { ($0.value(forKey: "name") as? String) == filter }),
+               let v = list[i].value(forKey: amount) as? NSNumber, let copy = list[i].copy() as? NSObject {
+                copy.setValue(scaled(v.doubleValue, for: layer), forKey: amount)
+                var changed = list
+                changed[i] = copy
+                superFilters(layer, setFilters, changed as NSArray)
+            } else {
+                superFilters(layer, setFilters, filters)
+            }
+        }
+        class_addMethod(made, setPath, imp_implementationWithBlock(onPath), method_getTypeEncoding(pathMethod))
+        class_addMethod(made, setFilters, imp_implementationWithBlock(onFilters), method_getTypeEncoding(filtersMethod))
+        objc_registerClassPair(made)
+        return made
     }
 }
 
@@ -365,15 +478,11 @@ struct HoverChevron: ViewModifier {
 
 extension View {
     /// Rows fade as they leave the scrolling area, drawn whole (the scroll view doesn't clip
-    /// them), so glass is never cut in half.
-    @ViewBuilder
+    /// them), so glass is never cut in half. Always there, only without effect when off: adding
+    /// or removing it would rebuild every control, which showed as a blink when editing began.
     func liquidScrollEdge(_ on: Bool) -> some View {
-        if on {
-            scrollTransition(.interactive(timingCurve: .easeOut)) { c, phase in
-                c.opacity(phase.isIdentity ? 1 : 0).scaleEffect(phase.isIdentity ? 1 : 0.92)
-            }
-        } else {
-            self
+        scrollTransition(.interactive(timingCurve: .easeOut)) { c, phase in
+            c.opacity(!on || phase.isIdentity ? 1 : 0).scaleEffect(!on || phase.isIdentity ? 1 : 0.92)
         }
     }
 }
