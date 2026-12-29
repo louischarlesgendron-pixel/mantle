@@ -70,6 +70,17 @@ public final class WindowManager {
         try setFrame(target, of: window)
     }
 
+    /// Puts the focused window on a part of its screen, 0...1 from the bottom-left.
+    public func place(_ part: CGRect, pid: pid_t? = nil) throws {
+        guard AccessibilityPermission.isGranted else { throw WindowManagerError.notTrusted }
+        let window = try focusedWindow(pid: pid)
+        let current = try frame(of: window)
+        let screens = NSScreen.screens
+        guard let i = WindowLayout.screenIndex(for: current, screens: screens.map(\.frame)) else { return }
+        previousFrames[windowKey(window)] = current
+        try setFrame(WindowLayout.frame(part: part, in: screens[i].visibleFrame, gap: gap), of: window)
+    }
+
     private func focusedWindow(pid: pid_t?) throws -> AXUIElement {
         guard let target = pid ?? NSWorkspace.shared.frontmostApplication?.processIdentifier else {
             throw WindowManagerError.noFocusedWindow

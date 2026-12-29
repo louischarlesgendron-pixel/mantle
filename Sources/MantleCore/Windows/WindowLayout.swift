@@ -103,6 +103,16 @@ public enum WindowLayout {
         return rect.insetBy(dx: inset, dy: inset)
     }
 
+    /// Target frame for a part of the screen given as shares of it, 0...1 from the bottom-left.
+    /// Edges land on whole pixels, so neighbours tile like the fixed layouts do.
+    public static func frame(part: CGRect, in visible: CGRect, gap: CGFloat = 0) -> CGRect {
+        let v = visible.integral
+        let x0 = (part.minX * v.width).rounded(.down), x1 = (part.maxX * v.width + 0.001).rounded(.down)
+        let y0 = (part.minY * v.height).rounded(.down), y1 = (part.maxY * v.height + 0.001).rounded(.down)
+        let inset = max(0, (gap / 2).rounded(.down))
+        return CGRect(x: v.minX + x0, y: v.minY + y0, width: x1 - x0, height: y1 - y0).insetBy(dx: inset, dy: inset)
+    }
+
     /// Index of the screen that holds most of the window, or the one nearest its center.
     public static func screenIndex(for window: CGRect, screens: [CGRect]) -> Int? {
         guard !screens.isEmpty else { return nil }

@@ -3,7 +3,7 @@ import SwiftUI
 import MantleCore
 import MantleSystem
 
-/// Hold a key and the trackpad's edges become sliders and buttons; let go and it's a normal
+/// Hold a key and the trackpad's edges become sliders and buttons, and its middle a tool; let go and it's a normal
 /// trackpad again. While the key isn't held nothing here runs: no timer, no touch reading.
 @MainActor
 final class TrackpadController: ObservableObject {
@@ -11,15 +11,26 @@ final class TrackpadController: ObservableObject {
 
     /// What the map draws. Changes only while the key is held.
     @Published private(set) var settings = TrackpadSettings()
+    /// The one in use: the front app's own, or the one for everything else.
+    @Published private(set) var layout = PadLayout()
+    /// Set while the layout belongs to the app in front.
+    @Published private(set) var layoutApp: String?
     @Published private(set) var finger: CGPoint?
     @Published private(set) var sliding: PadEdge?
     @Published private(set) var levels: [PadSlide: Double] = [:]
     @Published private(set) var pressed: PadButton?
     @Published private(set) var mediaText: String?
+    /// The tool that has the trackpad: a finger is on the middle, or its button was tapped.
+    @Published private(set) var tool: PadTool?
+    @Published private(set) var wheel: [WheelApp] = []
+    @Published private(set) var picked: Int?
+    /// Where the window will go, as a part of the screen.
+    @Published private(set) var placing: CGRect?
     /// macOS changed or removed what this relies on: off until Mantle is opened again.
     @Published private(set) var problem: String?
 
     struct PadButton: Equatable { var edge: PadEdge; var index: Int }
+    struct WheelApp: Identifiable, Equatable { let id: pid_t; let name: String; let icon: NSImage }
 
     private let keyTap = HoldKeyTap()
     private let touches = TrackpadTouches()
@@ -29,12 +40,25 @@ final class TrackpadController: ObservableObject {
     private var keysAtPress: UInt32 = 0
     private var live = false
     private var watchdog: Timer?
-    private var startLevel = 0.0
+    /// The level being changed, before it's rounded to what's shown.
+    private var exact = 0.0
+    private var levelAtStart = 0.0
+    /// Movement not yet turned into a key press, for tabs and the timeline.
+    private var stepped = 0.0
+    /// The app that was in front when the key went down: shortcuts and windows go there.
+    private var frontPID: pid_t?
+    /// The tool came from a button, so it has the whole trackpad until it's been used.
+    private var toolIsWholePad = false
+    private var toolStart = CGPoint.zero
+    private var toolLast = CGPoint.zero
+    private var toolMoved = false
+    private let clicks = PadHapticPlayer()
+    /// Apps in the order they were last used, newest first. Kept only while this is on.
+    private var recentApps: [pid_t] = []
     /// The song's position was read since the key went down (or since the last jump).
     private var mediaIsFresh = false
     /// A slide that began before its level was known: it joins in once the level arrives.
     private var waitingSlide: PadEdge?
-    private var lastTick = 0
     private var observers: [NSObjectProtocol] = []
     /// Checks only: fingers come from a script, and the real pointer is left alone.
     var simulating = false
@@ -43,7 +67,7 @@ final class TrackpadController: ObservableObject {
     static let longestHold = 60.0
 
     private init() {
-        keyTap.onChange = { [weak self] down in down ? self?.keyDown() : self?.end() }
+        keyTap.onChange = { [weak self] down in down ? self?.keyDown() : self?.end(commit: true) }
     }
 
     var isHolding: Bool { gesture != nil }
@@ -63,12 +87,21 @@ final class TrackpadController: ObservableObject {
         } else if !run, keyTap.isRunning {
             keyTap.stop()
             end()
+            recentApps = []
             observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
             observers = []
         }
     }
 
     private func observe() {
+        if let front = NSWorkspace.shared.frontmostApplication { recentApps = [front.processIdentifier] }
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
+            MainActor.assumeIsolated { () -> Void in
+                guard let self else { return }
+                self.recentApps = Array(([pid] + self.recentApps.filter { $0 != pid }).prefix(40))
+            }
+        })
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { () -> Void in self?.end() }
@@ -79,10 +112,15 @@ final class TrackpadController: ObservableObject {
     // MARK: Holding
 
     func keyDown() {
-        guard gesture == nil, simulating || (!PointerFreeze.buttonIsDown && !CleanModeController.shared.isActive) else { return }
+        guard gesture == nil, !PadPanelController.shared.isCapturing, simulating || (!PointerFreeze.buttonIsDown && !CleanModeController.shared.isActive) else { return }
         pressedAt = ProcessInfo.processInfo.systemUptime
         keysAtPress = HoldKeyTap.keyPressCount
-        gesture = PadGesture(settings: settings)
+        let front = NSWorkspace.shared.frontmostApplication
+        frontPID = front?.processIdentifier
+        layout = settings.layout(for: front?.bundleIdentifier)
+        layoutApp = settings.appLayouts.contains { $0.bundleID == front?.bundleIdentifier } ? front?.localizedName : nil
+        gesture = PadGesture(layout: layout, precision: settings.precision, startedAt: pressedAt)
+        if settings.haptics.enabled { clicks.prepare() }
         if !simulating {
             guard touches.start(onFrames: { [weak self] in $0.forEach { self?.feed($0) } },
                                 onProblem: { [weak self] in self?.fail($0) }) else { gesture = nil; return }
@@ -98,8 +136,9 @@ final class TrackpadController: ObservableObject {
     private func check() {
         let held = ProcessInfo.processInfo.systemUptime - pressedAt
         if !simulating {
+            if !keyTap.isStillHeld { return end(commit: true) }
             // Another key: this is a shortcut like Fn-Delete, not a hold.
-            guard keyTap.isStillHeld, HoldKeyTap.keyPressCount == keysAtPress, held < Self.longestHold else { return end() }
+            guard HoldKeyTap.keyPressCount == keysAtPress, held < Self.longestHold else { return end() }
         }
         if !live, held >= settings.holdKey.delay { goLive() }
     }
@@ -109,8 +148,8 @@ final class TrackpadController: ObservableObject {
         live = true
         levels = [:]
         mediaIsFresh = false
-        for edge in PadEdge.allCases where settings[edge].kind == .slide { readLevel(settings[edge].slide) }
-        if PadEdge.allCases.contains(where: { settings[$0].kind == .slide && settings[$0].slide == .media }) {
+        for edge in PadEdge.allCases where layout[edge].kind == .slide { readLevel(layout[edge].slide) }
+        if PadEdge.allCases.contains(where: { layout[$0].kind == .slide && layout[$0].slide == .media }) {
             refreshMedia()
         }
         if settings.showMap { TrackpadMapWindow.shared.show() }
@@ -122,19 +161,22 @@ final class TrackpadController: ObservableObject {
         AppModel.shared.nowPlaying.refresh { [weak self] in
             guard let self, self.live else { return }
             self.mediaIsFresh = true
-            if self.sliding.map({ self.settings[$0].slide }) != .media { self.readLevel(.media) }
+            if self.activeSlide != .media { self.readLevel(.media) }
         }
     }
 
-    func end() {
+    /// `commit` finishes what the finger was doing, for the key being let go. Everything else
+    /// that ends a hold (a shortcut, sleep, a stuck key) must not switch apps or move windows.
+    func end(commit: Bool = false) {
         guard gesture != nil else { return }
         watchdog?.invalidate(); watchdog = nil
         touches.stop()
         freeze.stop()
-        for e in gesture?.cancel() ?? [] { handle(e) }
+        for e in gesture?.cancel(commit: commit) ?? [] { handle(e) }
         gesture = nil
         live = false
         finger = nil; sliding = nil; waitingSlide = nil; pressed = nil; mediaText = nil
+        clearTool()
         TrackpadMapWindow.shared.hide()
     }
 
@@ -163,49 +205,195 @@ final class TrackpadController: ObservableObject {
     private func handle(_ e: PadGesture.Event) {
         switch e {
         case .slideBegan(let edge):
-            let slide = settings[edge].slide
+            let slide = layout[edge].slide
+            if slide.stepSize != nil { sliding = edge; stepped = 0; return click(settings.haptics.enabled) }
             readLevel(slide)
             waitingSlide = edge
-            if levels[slide] == nil { tick() } else { beginSlide(edge) }
+            if levels[slide] == nil { click(settings.haptics.enabled) } else { beginSlide(edge) }
         case .slideMoved(let edge, let moved):
             if waitingSlide == edge { beginSlide(edge) }
             guard sliding == edge else { return }
-            let slide = settings[edge].slide
-            let v = (min(max(startLevel + moved * 1.2, 0), 1) * 100).rounded() / 100
-            guard v != levels[slide] else { return }
-            levels[slide] = v
-            apply(slide, v, done: false)
-            let step = Int((v * 10).rounded())
-            if step != lastTick { lastTick = step; tick() }
+            move(layout[edge].slide, by: moved)
         case .slideEnded(let edge):
             waitingSlide = nil
             guard sliding == edge else { return }
-            let slide = settings[edge].slide
-            if let v = levels[slide] { apply(slide, v, done: true) }
+            finish(layout[edge].slide)
             sliding = nil
         case .tapped(let edge, let i):
-            let action = settings[edge].buttons[i]
+            let action = layout[edge].buttons[i]
             guard action != .none else { return }
             let b = PadButton(edge: edge, index: i)
             pressed = b
-            tick()
+            click(settings.haptics.onButtons)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
                 MainActor.assumeIsolated { () -> Void in if self?.pressed == b { self?.pressed = nil } }
             }
-            AppModel.shared.runPad(action)
+            if case .key(let k) = action {
+                if let frontPID { PadKeySender.send(k, to: frontPID) }
+            } else { AppModel.shared.runPad(action) }
+        case .toolBegan(let x, let y): beginTool(x, y)
+        case .toolMoved(let x, let y): moveTool(x, y)
+        case .toolEnded(let x, let y): moveTool(x, y); finishTool()
         }
     }
 
+    private var activeSlide: PadSlide? { tool == .timer ? .timer : sliding.map { layout[$0].slide } }
+
     private func beginSlide(_ edge: PadEdge) {
-        guard let now = levels[settings[edge].slide] else { return }
+        guard let now = levels[layout[edge].slide] else { return }
         waitingSlide = nil
         sliding = edge
-        startLevel = now
-        lastTick = Int((now * 10).rounded())
+        exact = now
+        levelAtStart = now
     }
 
-    private func tick() {
-        if settings.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+    private func move(_ slide: PadSlide, by moved: Double) {
+        if let size = slide.stepSize {
+            stepped += moved
+            // A quick swipe can't flood the app with keys.
+            for _ in 0..<4 where abs(stepped) >= size {
+                let right = stepped > 0
+                stepped -= right ? size : -size
+                guard let frontPID else { return }
+                if slide == .tabs { PadKeySender.send(right ? .nextTab : .previousTab, to: frontPID) } else { PadKeySender.arrow(right: right, to: frontPID) }
+                click(settings.haptics.enabled)
+            }
+            if abs(stepped) >= size { stepped = 0 }
+            return
+        }
+        guard let old = levels[slide] else { return }
+        exact = min(max(exact + moved * 1.2, 0), 1)
+        let v: Double
+        if slide == .timer {
+            let steps = Double(settings.timerMax / settings.timerStep)
+            v = (exact * steps).rounded() / steps
+        } else { v = (exact * 100).rounded() / 100 }
+        guard v != old else { return }
+        levels[slide] = v
+        apply(slide, v, done: false)
+        if slide == .timer || settings.haptics.clicks(from: old, to: v) { click(settings.haptics.enabled) }
+    }
+
+    private func finish(_ slide: PadSlide) {
+        if slide.stepSize == nil, let v = levels[slide], v != levelAtStart { apply(slide, v, done: true) }
+    }
+
+    private func click(_ on: Bool) {
+        if settings.haptics.enabled, on { clicks.play(settings.haptics.strength) }
+    }
+
+    /// Settings' "Try It": a few clicks in a row.
+    func tryClicks() {
+        clicks.prepare()
+        let strength = settings.haptics.strength
+        for i in 0..<5 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25 + Double(i) * 0.22) { [clicks] in clicks.play(strength) }
+        }
+    }
+
+    // MARK: Tools
+
+    /// A button gave a tool the whole trackpad.
+    func use(_ t: PadTool) {
+        guard live else { return }
+        switch t {
+        case .sketch, .scale:
+            DispatchQueue.main.async { MainActor.assumeIsolated { () -> Void in self.end(); PadPanelController.shared.open(t) } }
+        case .appWheel, .windowPlacer, .timer:
+            tool = t
+            toolIsWholePad = true
+            gesture?.wholePad = true
+            prepareTool(t)
+        }
+    }
+
+    private func prepareTool(_ t: PadTool) {
+        if t == .appWheel { loadWheel() }
+        if t == .timer { readLevel(.timer); exact = levels[.timer] ?? 0; levelAtStart = exact }
+        TrackpadMapWindow.shared.show()
+    }
+
+    private func beginTool(_ x: Double, _ y: Double) {
+        if tool == nil {
+            guard let t = layout.middle.tool else { return }
+            tool = t
+            prepareTool(t)
+        }
+        toolStart = CGPoint(x: x, y: y); toolLast = toolStart; toolMoved = false
+        click(settings.haptics.onTools)
+    }
+
+    private func moveTool(_ x: Double, _ y: Double) {
+        let p = CGPoint(x: x, y: y)
+        if hypot(x - toolStart.x, y - toolStart.y) > 0.03 { toolMoved = true }
+        switch tool {
+        case .appWheel:
+            let i = AppWheel.pick(dx: (x - toolStart.x) * PadGesture.aspect, dy: y - toolStart.y, count: wheel.count, current: picked)
+            if i != picked { picked = i; if i != nil { click(settings.haptics.onTools) } }
+        case .windowPlacer:
+            guard toolMoved else { return }
+            let part = settings.grid.rect(from: spot(toolStart), to: spot(p))
+            if part != placing {
+                if settings.grid != .free { click(settings.haptics.onTools) }
+                placing = part
+            }
+        case .timer: move(.timer, by: x - toolLast.x)
+        default: break
+        }
+        toolLast = p
+    }
+
+    /// From the middle, the middle stands for the whole screen.
+    private func spot(_ p: CGPoint) -> CGPoint {
+        if toolIsWholePad { return p }
+        let m = PadGesture.middle(x: p.x, y: p.y)
+        return CGPoint(x: m.x, y: m.y)
+    }
+
+    private func finishTool() {
+        let model = AppModel.shared
+        switch tool {
+        case .appWheel:
+            let app = picked.flatMap { wheel.indices.contains($0) ? wheel[$0] : nil }
+            clearTool()
+            guard let app else { break }
+            // Done with the trackpad: the next thing is using that app.
+            DispatchQueue.main.async { MainActor.assumeIsolated { () -> Void in self.end(); Self.bringForward(app.id) } }
+        case .windowPlacer:
+            if let placing { model.placeWindow(placing, pid: frontPID) }
+            clearTool()
+        case .timer:
+            finish(.timer)
+            clearTool()
+        default: clearTool()
+        }
+        if live, !settings.showMap { TrackpadMapWindow.shared.hide() }
+    }
+
+    private func clearTool() {
+        tool = nil; wheel = []; picked = nil; placing = nil
+        toolIsWholePad = false
+        gesture?.wholePad = false
+    }
+
+    private func loadWheel() {
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isTerminated }
+        let byID = Dictionary(running.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { a, _ in a })
+        let order = AppWheel.order(running.map { (id: $0.processIdentifier, name: $0.localizedName ?? "") }, recent: recentApps,
+                                   front: frontPID, byName: settings.wheelByName, limit: settings.wheelSize)
+        wheel = order.compactMap { id in
+            byID[id].map { WheelApp(id: id, name: $0.localizedName ?? "App", icon: $0.icon ?? NSImage(named: NSImage.applicationIconName)!) }
+        }
+    }
+
+    /// Like a click on its Dock icon: also brings back an app with no open window.
+    private static func bringForward(_ pid: pid_t) {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return }
+        guard let url = app.bundleURL else { app.activate(); return }
+        let c = NSWorkspace.OpenConfiguration()
+        c.activates = true
+        c.addsToRecentItems = false
+        NSWorkspace.shared.openApplication(at: url, configuration: c) { _, _ in }
     }
 
     // MARK: Sliders
@@ -217,6 +405,12 @@ final class TrackpadController: ObservableObject {
             model.set(\.output, AudioOutput.defaultDevice())
             levels[s] = AudioOutput.isMuted() == true ? 0 : AudioOutput.volume()
         case .brightness: levels[s] = DisplayBrightness.get()
+        case .fans: levels[s] = model.fanLevel
+        case .timer:
+            let left = model.countdown.remaining() ?? 0
+            let steps = Double(settings.timerMax / settings.timerStep)
+            levels[s] = min((left / 60 / Double(settings.timerStep)).rounded() / steps, 1)
+        case .tabs, .timeline: break
         case .media:
             guard mediaIsFresh, let i = model.nowPlaying.info, i.duration > 0 else {
                 levels[s] = nil; mediaText = nil
@@ -233,11 +427,29 @@ final class TrackpadController: ObservableObject {
         switch s {
         case .volume: if !done { model.setVolume(v) }
         case .brightness: if !done { model.setBrightness(v) }
+        // Fans take seconds to follow, so they're only told where the slide ended.
+        case .fans: if done { model.setFanLevel(v) }
+        case .timer:
+            guard done else { return }
+            if v > 0 { model.startTimer((v * Double(settings.timerMax)).rounded() * 60) } else { model.stopTimerFromPad() }
+        case .tabs, .timeline: break
         case .media:
             guard let i = model.nowPlaying.info else { return }
             mediaText = Self.clock(v * i.duration) + " / " + Self.clock(i.duration)
             // Players stutter when asked to jump a hundred times a second: jump once, at the end.
             if done { model.nowPlaying.seek(to: v * i.duration); refreshMedia() }
+        }
+    }
+
+    /// The words for the slide being used, or nil for one that only sends keys.
+    func levelText(_ s: PadSlide) -> String? {
+        guard let v = levels[s] else { return nil }
+        switch s {
+        case .media: return mediaText ?? ""
+        case .timer: return v == 0 ? "No timer" : "\(Int((v * Double(settings.timerMax)).rounded())) min"
+        case .fans: return v == 0 ? "Automatic" : "\(Int((v * 100).rounded()))%"
+        case .tabs, .timeline: return nil
+        case .volume, .brightness: return "\(Int((v * 100).rounded()))%"
         }
     }
 
@@ -272,6 +484,8 @@ extension AppModel {
         case .darkMode: run(.toggleDarkMode)
         case .lockScreen: endPadThen { self.run(.lockScreen) }
         case .sleepDisplay: run(.sleepDisplay)
+        case .tool(let t): TrackpadController.shared.use(t)
+        case .key: break // sent by the controller, which knows the app
         case .mantle: endPadThen { NotchController.shared.open(pinned: true) }
         case .commandBar: endPadThen { CommandBarController.shared.toggle() }
         case .clipboard: endPadThen { ClipboardPanelController.shared.toggle() }
@@ -281,6 +495,33 @@ extension AppModel {
     /// These need the pointer or the keyboard, so give the trackpad back first.
     private func endPadThen(_ work: @escaping @MainActor () -> Void) {
         DispatchQueue.main.async { MainActor.assumeIsolated { TrackpadController.shared.end(); work() } }
+    }
+
+    func placeWindow(_ part: CGRect, pid: pid_t?) {
+        do { try windows.place(part, pid: pid) } catch { showToast(String(describing: error), page: .windows) }
+    }
+
+    /// 0 is "macOS decides". nil when this Mac's fans can't be set.
+    var fanLevel: Double? {
+        guard settings.enabledFeatures.contains(.fans), fanHardware != .none, fanHelperVersion != nil else { return nil }
+        switch settings.fanMode {
+        case .automatic: return 0
+        case .fixed(let p): return min(max(p / 100, 0), 1)
+        default: return fans.isEmpty ? 0 : fans.map(\.fraction).reduce(0, +) / Double(fans.count)
+        }
+    }
+
+    func setFanLevel(_ v: Double) {
+        var s = settings
+        s.fanMode = v <= 0 ? .automatic : .fixed(percent: (v * 100).rounded())
+        s.fanModeUntil = v <= 0 ? nil : s.fanModeDuration.endDate(from: Date())
+        settings = s
+    }
+
+    func stopTimerFromPad() {
+        guard countdown.isActive else { return }
+        cancelTimer()
+        HUDController.shared.show(HUDMessage(title: "Timer stopped", symbol: "timer", page: .timer))
     }
 
     func configureTrackpad() {

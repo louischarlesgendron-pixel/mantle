@@ -213,6 +213,8 @@ enum DebugHooks {
             default: break
             }
         // trackpad:on|off | trackpad:down | trackpad:up | trackpad:touch:<x>,<y>[,<id>] | trackpad:lift
+        // trackpad:sketch | trackpad:scale open those windows; trackpad:press:<x>,<y>,<force> touches them;
+        // trackpad:copy | zero | set | undo | close are their keys. trackpad:middle:<tool> picks the middle's.
         // Fingers from a script, through the same path real ones take. The pointer isn't frozen.
         case "trackpad":
             let pad = TrackpadController.shared
@@ -220,8 +222,24 @@ enum DebugHooks {
             case "on": model.settings.trackpad.enabled = true
             case "off": model.settings.trackpad.enabled = false
             case "down": pad.end(); pad.simulating = true; pad.keyDown(); pad.feed([])
-            case "up": pad.end(); pad.simulating = false
-            case "lift": pad.feed([])
+            case "up": pad.end(commit: true); pad.simulating = false
+            case "lift": pad.feed([]); PadPanelController.shared.feed([])
+            case "sketch", "scale":
+                PadPanelController.shared.simulating = true
+                PadPanelController.shared.open(parts[1] == "sketch" ? .sketch : .scale)
+            case "press":
+                let v = (parts.count > 2 ? parts[2] : "").split(separator: ",").compactMap { Double($0) }
+                if v.count >= 2 { PadPanelController.shared.feed([PadContact(id: 1, x: v[0], y: v[1], force: v.count > 2 ? v[2] : 0)]) }
+            case "copy": PadPanelController.shared.copySketch()
+            case "zero": PadPanelController.shared.zeroScale()
+            case "set": PadPanelController.shared.setScale()
+            case "undo": PadPanelController.shared.undoInk()
+            case "close": PadPanelController.shared.close(); PadPanelController.shared.simulating = false
+            // trackpad:app:<bundle ID>:<bundle ID whose suggested layout to use>
+            case "app":
+                let bits = command.split(separator: ":").map(String.init)
+                if bits.count == 4 { model.settings.trackpad.appLayouts = [PadAppLayout(bundleID: bits[2], layout: PadLayout().suggested(for: bits[3]))] }
+            case "middle": if parts.count > 2, let m = PadMiddle(rawValue: String(parts[2])) { model.settings.trackpad.layout.middle = m }
             case "touch":
                 let v = (parts.count > 2 ? parts[2] : "").split(separator: ",").compactMap { Double($0) }
                 if v.count >= 2 { pad.feed([PadContact(id: v.count > 2 ? Int32(v[2]) : 1, x: v[0], y: v[1])]) }
@@ -299,6 +317,13 @@ enum DebugHooks {
                                                "rate": $0.transmitRate, "band": $0.band?.rawValue ?? "",
                                                "channel": $0.channel ?? -1, "standard": $0.standard ?? ""] as [String: Any] } ?? [:],
             "netTopFailed": model.netTopFailed,
+            "padTools": ["tool": TrackpadController.shared.tool?.rawValue ?? "", "wheel": TrackpadController.shared.wheel.map(\.name),
+                         "picked": TrackpadController.shared.picked ?? -1, "placing": TrackpadController.shared.placing.map { "\($0)" } ?? "",
+                         "layoutApp": TrackpadController.shared.layoutApp ?? "", "timerTab": TimerTabController.shared.isShown,
+                         "countdown": model.countdown.remaining() ?? -1,
+                         "panel": PadPanelController.shared.tool?.rawValue ?? "", "capturing": PadPanelController.shared.isCapturing,
+                         "strokes": PadPanelController.shared.ink.strokes.count, "scale": "\(PadPanelController.shared.scale.status)",
+                         "grams": PadPanelController.shared.scale.grams(model.settings.trackpad.scaleGramsPerUnit) ?? -1] as [String: Any],
             "trackpad": ["listening": TrackpadController.shared.isListening, "reading": TrackpadController.shared.isReading,
                          "holding": TrackpadController.shared.isHolding, "live": TrackpadController.shared.isLive,
                          "sliding": TrackpadController.shared.sliding?.rawValue ?? "",
