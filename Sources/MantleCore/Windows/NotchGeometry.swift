@@ -55,6 +55,11 @@ public struct NotchGeometry: Equatable, Sendable {
                width: Self.lightOverlap + visibleWidth, height: notch.height)
     }
 
+    /// The same tab on the notch's other side, for a running timer.
+    public func leftTabFrame(visibleWidth: CGFloat) -> CGRect {
+        CGRect(x: notch.minX - visibleWidth, y: notch.minY, width: Self.lightOverlap + visibleWidth, height: notch.height)
+    }
+
     /// Frame of the opened panel: centred on the notch, its top flush with the top of
     /// the screen, and kept on screen.
     public func expandedFrame(size: CGSize) -> CGRect {

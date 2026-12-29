@@ -85,7 +85,7 @@ macOS control the moment it stops.
 | 📸 | **Capture** | Screenshot, copy the text in any part of the screen (OCR), read QR codes. |
 | 🎨 | **Color picker** | Pick any pixel, auto-copied as HEX, RGB, HSL or SwiftUI, with recent colors. |
 | 🎵 | **Widgets** | Now Playing, sound, brightness, timer, keep awake, quick toggles (dark mode, hidden files, lock screen…). |
-| 👆 | **Trackpad controls** | Hold Fn (or another key you pick) and the trackpad's edges become controls: slide the right edge for volume, the left for brightness, the bottom to move through a song, and tap four buttons along the top. Every edge and button can be changed. A glass map shows what's where. Off until you turn it on in Settings > Trackpad. |
+| 👆 | **Trackpad controls** | Hold Fn (or another key you pick) and the trackpad becomes controls. Slide an edge for volume, brightness, fans or a song, and move inward for finer changes. Slide from the middle around a wheel of your open apps and lift to switch. Tap a button to draw where a window goes, set a timer, or sign with your finger and paste it. Apps can have their own layout, such as tabs in a browser. The clicks you feel are adjustable, and there's an experimental scale. Off until you turn it on in Settings > Trackpad. |
 | ✂️ | **Snippets and file shelf** | Saved text snippets; drop files on the notch to park them for later. |
 | ⌨️ | **Command bar** | ⇧⌃⌥Space to jump to any page or action by typing. |
 | 🔗 | **Clean links** | Strips `utm_*`, `fbclid`, `gclid` and other trackers, on demand or on copy. |
@@ -131,10 +131,12 @@ macOS asks for a permission only when you first use a feature that needs it:
 
 Everything else, including reading temperatures and fan speeds, needs nothing.
 
-**Trackpad controls** read finger positions only while your chosen key is held, and only to work the
-sliders and buttons: nothing is saved, logged or sent. To notice the key, Mantle asks macOS for
-modifier-key changes only, so what you type never reaches it. Buttons can run Mantle's own actions or
-open an app you picked, never a command or a script, and an imported settings file can't switch
+**Trackpad controls** read finger positions only while your chosen key is held or the sketch or scale
+window is in front, and only to work what's on screen: nothing is saved, logged or sent. A sketch exists
+only until you copy it or close it, and the copy is marked private so clipboard histories skip it. To notice the key, Mantle asks macOS for
+modifier-key changes only, so what you type never reaches it. Buttons can run Mantle's own actions, press
+one of a fixed list of shortcuts (such as New Tab) in the app in front, or
+open an app you picked, never a command, a script or keys of someone else's choosing, and an imported settings file can't switch
 the feature on or add an app you didn't choose. macOS has no public way to read the trackpad, so this uses a
 private one; if a macOS update changes it, the feature switches itself off.
 

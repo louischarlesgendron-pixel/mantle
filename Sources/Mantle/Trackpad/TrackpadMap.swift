@@ -37,12 +37,13 @@ struct PadDrawing: View {
     static let size = CGSize(width: 340, height: 212)
     static let sideWidth = size.width * PadGesture.sideDepth, endHeight = size.height * PadGesture.endDepth
 
-    let settings: TrackpadSettings
+    let layout: PadLayout
     var levels: [PadSlide: Double] = [:]
     var sliding: PadEdge?
     var pressed: TrackpadController.PadButton?
-    var mediaText: String?
+    var text: String?
     var selected: PadEdge?
+    var middleSelected = false
 
     var body: some View {
         ZStack {
@@ -53,14 +54,22 @@ struct PadDrawing: View {
                            height: edge.isVertical ? inner.height : Self.endHeight)
                     .position(center(edge))
             }
-            if let sliding, let v = levels[settings[sliding].slide] {
+            if let sliding {
                 VStack(spacing: 4) {
-                    Image(systemName: settings[sliding].slide.symbol).font(.system(size: 20, weight: .medium))
-                    Text(settings[sliding].slide == .media ? mediaText ?? "" : "\(Int((v * 100).rounded()))%")
-                        .font(.system(size: 20, weight: .semibold)).monospacedDigit()
+                    Image(systemName: layout[sliding].slide.symbol).font(.system(size: 20, weight: .medium))
+                    Text(text ?? layout[sliding].slide.title).font(.system(size: 20, weight: .semibold)).monospacedDigit()
                 }
                 .transition(.opacity)
+            } else if let t = layout.middle.tool {
+                VStack(spacing: 5) {
+                    Image(systemName: t.symbol).font(.system(size: 20, weight: .medium))
+                    Text(t.title).font(.system(size: 11, weight: .medium))
+                }
+                .opacity(0.75)
+                .transition(.opacity)
             }
+            RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.accentColor, lineWidth: middleSelected ? 2 : 0)
+                .frame(width: Self.size.width - 2 * Self.sideWidth - 10, height: inner.height - 10)
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .animation(.easeOut(duration: 0.15), value: sliding)
@@ -80,7 +89,7 @@ struct PadDrawing: View {
     }
 
     @ViewBuilder private func zone(_ e: PadEdge) -> some View {
-        let c = settings[e]
+        let c = layout[e]
         switch c.kind {
         case .off: plate(e, on: false) { Color.clear }
         case .slide:
@@ -96,7 +105,7 @@ struct PadDrawing: View {
                         }
                         Image(systemName: c.slide.symbol).font(.system(size: 15, weight: .medium))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .opacity(!levels.isEmpty && level == nil ? 0.35 : 1)
+                            .opacity(!levels.isEmpty && level == nil && c.slide.stepSize == nil ? 0.35 : 1)
                     }
                 }
             }
@@ -130,19 +139,128 @@ struct TrackpadMapView: View {
     @ObservedObject var window: TrackpadMapWindow
 
     var body: some View {
-        PadDrawing(settings: pad.settings, levels: pad.levels, sliding: pad.sliding, pressed: pad.pressed, mediaText: pad.mediaText)
-            .overlay {
-                if let f = pad.finger {
-                    Circle().fill(.primary.opacity(0.35)).frame(width: 26, height: 26)
-                        .position(x: f.x * PadDrawing.size.width, y: (1 - f.y) * PadDrawing.size.height)
+        Group {
+            if pad.tool == .appWheel { AppWheelView(apps: pad.wheel, picked: pad.picked) } else { map }
+        }
+        .opacity(window.visible ? 1 : 0)
+        .scaleEffect(window.visible ? 1 : 0.96)
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .accessibilityHidden(true)
+    }
+
+    private var map: some View {
+        Group {
+            switch pad.tool {
+            case .windowPlacer: PlacerView(grid: pad.settings.grid, part: pad.placing)
+            case .timer: TimerDialView(level: pad.levels[.timer] ?? 0, text: pad.levelText(.timer) ?? "", max: pad.settings.timerMax)
+            default:
+                PadDrawing(layout: pad.layout, levels: pad.levels, sliding: pad.sliding, pressed: pad.pressed,
+                           text: pad.sliding.flatMap { pad.levelText(pad.layout[$0].slide) })
+                    .overlay {
+                        if let f = pad.finger {
+                            Circle().fill(.primary.opacity(0.35)).frame(width: 26, height: 26)
+                                .position(x: f.x * PadDrawing.size.width, y: (1 - f.y) * PadDrawing.size.height)
+                        }
+                    }
+            }
+        }
+        .frame(width: PadDrawing.size.width, height: PadDrawing.size.height)
+        .padding(8)
+        .mantleGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+    }
+}
+
+/// Open apps in a circle. The one the finger points at grows, and its name is in the middle.
+struct AppWheelView: View {
+    static let diameter: CGFloat = 340
+    let apps: [TrackpadController.WheelApp]
+    let picked: Int?
+
+    var body: some View {
+        let icon: CGFloat = apps.count > 9 ? 46 : 54
+        let radius = Self.diameter / 2 - 44
+        ZStack {
+            ForEach(Array(apps.enumerated()), id: \.element.id) { i, app in
+                let angle = 2 * Double.pi * Double(i) / Double(max(apps.count, 1))
+                let on = picked == i
+                Image(nsImage: app.icon).resizable().frame(width: icon, height: icon)
+                    .padding(7)
+                    .background(RoundedRectangle(cornerRadius: 17, style: .continuous).fill(.primary.opacity(on ? 0.22 : 0)))
+                    .scaleEffect(on ? 1.18 : 1)
+                    .opacity(picked == nil || on ? 1 : 0.75)
+                    .offset(x: sin(angle) * radius, y: -cos(angle) * radius)
+            }
+            VStack(spacing: 4) {
+                if apps.isEmpty {
+                    Text("No other apps are open")
+                } else if let picked, apps.indices.contains(picked) {
+                    Text(apps[picked].name).fontWeight(.semibold)
+                } else {
+                    Text("Slide to an app, then lift").foregroundStyle(.secondary)
                 }
             }
-            .padding(8)
-            .mantleGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .opacity(window.visible ? 1 : 0)
-            .scaleEffect(window.visible ? 1 : 0.96)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityHidden(true)
+            .font(.system(size: 14, weight: .medium)).multilineTextAlignment(.center).lineLimit(2)
+            .frame(width: 130)
+        }
+        .frame(width: Self.diameter, height: Self.diameter)
+        .mantleGlass(in: Circle())
+        .animation(.spring(response: 0.22, dampingFraction: 0.8), value: picked)
+    }
+}
+
+/// The trackpad as a small screen, with the place drawn so far.
+struct PlacerView: View {
+    let grid: PadGrid
+    let part: CGRect?
+
+    var body: some View {
+        GeometryReader { g in
+            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+            ZStack {
+                shape.fill(.primary.opacity(0.08))
+                if let c = grid.cells {
+                    Path { p in
+                        for i in 1..<c.columns { let x = g.size.width * CGFloat(i) / CGFloat(c.columns); p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: g.size.height)) }
+                        for i in 1..<c.rows { let y = g.size.height * CGFloat(i) / CGFloat(c.rows); p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: g.size.width, y: y)) }
+                    }
+                    .stroke(.primary.opacity(0.13), lineWidth: 1)
+                }
+                if let part {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.accentColor.opacity(0.55))
+                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.white.opacity(0.5), lineWidth: 1))
+                        .padding(2)
+                        .frame(width: part.width * g.size.width, height: part.height * g.size.height)
+                        .position(x: part.midX * g.size.width, y: (1 - part.midY) * g.size.height)
+                } else {
+                    Label("Draw where the window goes", systemImage: "macwindow").font(.system(size: 13, weight: .medium))
+                }
+            }
+            .clipShape(shape)
+            .animation(.easeOut(duration: 0.1), value: part)
+        }
+    }
+}
+
+struct TimerDialView: View {
+    let level: Double
+    let text: String
+    let max: Int
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "timer").font(.system(size: 22, weight: .medium))
+            Text(text).font(.system(size: 40, weight: .semibold)).monospacedDigit().contentTransition(.numericText())
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.primary.opacity(0.12))
+                    Capsule().fill(Color.accentColor).frame(width: Swift.max(8, g.size.width * level))
+                }
+            }
+            .frame(width: 250, height: 8)
+            Text("Slide sideways, then lift").font(.system(size: 12)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -152,12 +270,13 @@ final class TrackpadMapWindow: ObservableObject {
     @Published private(set) var visible = false
     private var window: NSPanel?
     private var hideTask: Task<Void, Never>?
-    private static let size = CGSize(width: PadDrawing.size.width + 56, height: PadDrawing.size.height + 56)
+    private static let size = CGSize(width: AppWheelView.diameter + 72, height: AppWheelView.diameter + 56)
 
     var frame: CGRect { window?.frame ?? .zero }
 
     func show() {
         hideTask?.cancel()
+        if visible { return }
         let w = window ?? make()
         window = w
         // Light or dark like the rest of Mantle (nil follows the Mac).
@@ -165,7 +284,7 @@ final class TrackpadMapWindow: ObservableObject {
         w.appearance = scheme.flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
         // The screen being used, a little above its bottom edge, where macOS put its own volume display.
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-        if let f = screen?.visibleFrame { w.setFrameOrigin(CGPoint(x: f.midX - Self.size.width / 2, y: f.minY + 60)) }
+        if let f = screen?.visibleFrame { w.setFrameOrigin(CGPoint(x: f.midX - Self.size.width / 2, y: f.minY + 50)) }
         w.orderFrontRegardless()
         withAnimation(.easeOut(duration: 0.18)) { visible = true }
     }

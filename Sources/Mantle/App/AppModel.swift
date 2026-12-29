@@ -256,6 +256,7 @@ final class AppModel: ObservableObject {
 
     func shutdown() {
         TrackpadController.shared.end()
+        PadPanelController.shared.close()
         keepAwake.stop()
         mixer.shutdown()
         if lastFanTargets != nil {

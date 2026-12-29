@@ -31,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NotchController.shared.allowWithoutNotch = args.contains("--notch-anywhere")
             NotchController.shared.start()
             PrivacyController.shared.start()
+            TimerTabController.shared.start()
             HoldToEdit.shared.install()
             #if DEBUG
             DebugHooks.installIfEnabled()

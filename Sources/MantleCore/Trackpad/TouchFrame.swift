@@ -20,11 +20,13 @@ public enum TouchFrame {
             let state = p.loadUnaligned(fromByteOffset: 20, as: Int32.self)
             let x = p.loadUnaligned(fromByteOffset: 32, as: Float.self)
             let y = p.loadUnaligned(fromByteOffset: 36, as: Float.self)
+            let force = p.loadUnaligned(fromByteOffset: 52, as: Float.self)
             guard f == frame, abs(t - timestamp) < 1, (0...7).contains(state),
                   x.isFinite, y.isFinite, (-0.2...1.2).contains(x), (-0.2...1.2).contains(y) else { return nil }
             // 3 = just touched, 4 = touching. The others hover, or are lifting off.
             if state == 3 || state == 4 {
-                out.append(PadContact(id: id, x: Double(min(max(x, 0), 1)), y: Double(min(max(y, 0), 1))))
+                out.append(PadContact(id: id, x: Double(min(max(x, 0), 1)), y: Double(min(max(y, 0), 1)),
+                                      force: force.isFinite ? Double(max(force, 0)) : 0))
             }
         }
         return out
