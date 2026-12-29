@@ -357,7 +357,7 @@ struct TimerPage: View {
                 Slider(value: $customMinutes.snapped(to: 1, in: 1...180), in: 1...180)
                 Button("Start") { model.startTimer(customMinutes * 60) }
                     .buttonStyle(PressStyle())
-                    .font(theme.font(0.9, weight: .semibold)).foregroundStyle(.white)
+                    .font(theme.font(0.9, weight: .semibold)).foregroundStyle(theme.textOnAccent)
                     .padding(.horizontal, 14).padding(.vertical, 6)
                     .background(Capsule().fill(theme.accentColor))
             }
@@ -382,14 +382,34 @@ struct TimerPage: View {
 
 // MARK: - Edit mode wiggle
 
-struct Wiggle: ViewModifier {
+/// How one control shakes while the home screen is edited, a little out of step with the others.
+struct Jiggle: Equatable {
     let seed: Int
-    var paused = false
-    @State private var on = false
+    /// Full-width controls turn less: the same angle would swing their ends too far.
+    var wide = false
+
+    var degrees: Double { wide ? 0.35 : 0.9 }
+    var animation: Animation {
+        .easeInOut(duration: 0.13 + Double(seed % 5) * 0.01).repeatForever(autoreverses: true).delay(Double(seed % 7) * 0.03)
+    }
+    static let settle = Animation.easeOut(duration: 0.15)
+}
+
+/// The iOS "jiggle" while arranging widgets. Liquid Glass tilts itself (see `LiquidTile`), so
+/// there this only sways the control, which is what shows on a circle.
+struct Wiggle: ViewModifier {
+    @Environment(\.liquidLook) private var liquid
+    let jiggle: Jiggle
+    let on: Bool
+    @State private var swung = false
+
     func body(content: Content) -> some View {
+        let side: Double = on ? (swung ? 1 : -1) : 0
         content
-            .rotationEffect(.degrees(paused ? 0 : (on ? 0.8 : -0.8)))
-            .animation(.easeInOut(duration: 0.13 + Double(abs(seed) % 5) * 0.01).repeatForever(autoreverses: true), value: on)
-            .onAppear { on = true }
+            .environment(\.jiggle, on && liquid ? jiggle : nil)
+            .rotationEffect(.degrees(liquid ? 0 : side * jiggle.degrees))
+            .offset(x: liquid ? side * 0.5 : 0, y: side * (jiggle.seed % 2 == 0 ? 0.4 : -0.4))
+            .animation(on ? jiggle.animation : Jiggle.settle, value: swung)
+            .onChange(of: on, initial: true) { _, on in swung = on }
     }
 }

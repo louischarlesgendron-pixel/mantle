@@ -122,14 +122,59 @@ final class NotchTests: XCTestCase {
         XCTAssertEqual(MaterialStyle.liquidGlass.rawValue, "liquidGlass")
     }
 
-    /// Frosted keeps the look Liquid Glass had before it was matched to Control Center.
-    func testFrostedKeepsTheOldLookBesideLiquidGlass() throws {
-        let frosted = try XCTUnwrap(Theme.presets.first { $0.name == "Frosted" })
-        XCTAssertEqual(frosted.material, .frosted)
-        XCTAssertEqual(frosted.panelCornerRadius, Theme.standard.panelCornerRadius)
-        XCTAssertEqual(frosted.cardCornerRadius, Theme.standard.cardCornerRadius)
-        XCTAssertTrue(MaterialStyle.frosted.isGlass && MaterialStyle.liquidGlass.isGlass)
-        XCTAssertFalse(MaterialStyle.ultraThin.isGlass)
+    // MARK: Liquid Glass and Frost
+
+    func testANewMacStartsWithLiquidGlass() {
+        XCTAssertEqual(AppSettings().panelStyle, .liquidGlass)
+        XCTAssertEqual(AppSettings.decode(AppSettings().encoded()).panelStyle, .liquidGlass)
+        XCTAssertEqual(PanelStyle.liquidGlass.title, "Liquid Glass")
+        XCTAssertEqual(PanelStyle.glassList.title, "Frost")
+        XCTAssertNil(Theme.preset(named: "Frosted"), "it's a panel style now, not a theme")
+    }
+
+    /// Everyone keeps the look they had before Liquid Glass became a panel style.
+    func testUpdatingKeepsTheLookYouHad() {
+        func style(_ json: String) -> PanelStyle { AppSettings.decode(Data(json.utf8)).panelStyle }
+        // 1.1.12 and earlier: "Liquid Glass" was the background of what is now Frost.
+        XCTAssertEqual(style(#"{"panelStyle":"glassList","themeName":"Standard"}"#), .glassList)
+        XCTAssertEqual(style(#"{"themeName":"Standard"}"#), .glassList)
+        for other in ["controlCenter", "island", "classic"] {
+            XCTAssertEqual(style(#"{"panelStyle":"\#(other)","themeName":"Standard","showIconNames":false}"#).rawValue, other)
+        }
+        // The first builds with the new look, where it was still a background.
+        XCTAssertEqual(style(#"{"panelStyle":"glassList","themeName":"Standard","showIconNames":true}"#), .liquidGlass)
+        XCTAssertEqual(style(#"{"panelStyle":"glassList","themeName":"Graphite","showIconNames":false}"#), .glassList)
+        let frosted = AppSettings.decode(Data(#"{"panelStyle":"glassList","themeName":"Frosted","showIconNames":false}"#.utf8))
+        XCTAssertEqual(frosted.panelStyle, .glassList)
+        XCTAssertEqual(frosted.theme.material, .liquidGlass)
+        XCTAssertEqual(frosted.themeName, Theme.standard.name)
+    }
+
+    func testUpdatingKeepsTheLookOfACustomTheme() throws {
+        func updated(material: String) throws -> AppSettings {
+            var s = AppSettings()
+            s.customTheme = .standard
+            s.customTheme?.name = "Custom"
+            s.themeName = "Custom"
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: s.encoded()) as? [String: Any])
+            json["knowsLiquidGlassStyle"] = nil
+            json["panelStyle"] = "glassList"
+            var theme = try XCTUnwrap(json["customTheme"] as? [String: Any])
+            theme["material"] = material
+            json["customTheme"] = theme
+            return AppSettings.decode(try JSONSerialization.data(withJSONObject: json))
+        }
+        XCTAssertEqual(try updated(material: "liquidGlass").panelStyle, .liquidGlass)
+        XCTAssertEqual(try updated(material: "frosted").panelStyle, .glassList)
+        XCTAssertEqual(try updated(material: "frosted").theme.material, .liquidGlass)
+        XCTAssertEqual(try updated(material: "ultraThin").panelStyle, .glassList)
+        XCTAssertEqual(try updated(material: "ultraThin").theme.material, .ultraThin)
+    }
+
+    func testChoosingFrostAfterUpdatingSticks() {
+        var s = AppSettings.decode(Data(#"{"panelStyle":"glassList","themeName":"Standard","showIconNames":true}"#.utf8))
+        s.panelStyle = .glassList
+        XCTAssertEqual(AppSettings.decode(s.encoded()).panelStyle, .glassList)
     }
 
     func testIconNamesAreOffUntilAskedForAndAreSaved() {
@@ -138,19 +183,5 @@ final class NotchTests: XCTestCase {
         var s = AppSettings()
         s.showIconNames = true
         XCTAssertTrue(AppSettings.decode(s.encoded()).showIconNames)
-    }
-
-    func testOnlyLiquidGlassOnSeparateControlsGetsTheControlCenterLook() {
-        var s = AppSettings()
-        s.customTheme = .standard; s.themeName = "Custom"
-        for (style, expected) in [(PanelStyle.glassList, true), (.controlCenter, true), (.island, false), (.classic, false)] {
-            s.panelStyle = style
-            XCTAssertEqual(s.wantsLiquidLook, expected, "\(style)")
-        }
-        s.panelStyle = .glassList
-        for m in MaterialStyle.allCases where m != .liquidGlass {
-            s.customTheme?.material = m
-            XCTAssertFalse(s.wantsLiquidLook, "\(m)")
-        }
     }
 }

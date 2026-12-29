@@ -4,6 +4,7 @@ import MantleCore
 import MantleSystem
 
 struct ClipboardPage: View {
+    @Environment(\.liquidLook) private var liquid
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
     @State private var query = ""
@@ -27,9 +28,8 @@ struct ClipboardPage: View {
                         .buttonStyle(.borderless).foregroundStyle(QuietText())
                 }
             }
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius * 0.7, style: .continuous)
-                .fill(Color.primary.opacity(0.06)))
+            .padding(liquid ? 11 : 8)
+            .pageTile(radius: theme.cardCornerRadius * 0.7, fill: Color.primary.opacity(0.06))
 
             let items = model.clipboard.filtered(query)
             if items.isEmpty {
@@ -39,7 +39,7 @@ struct ClipboardPage: View {
                         .frame(maxWidth: .infinity)
                 }
             } else {
-                LazyVStack(spacing: 4) {
+                LazyVStack(spacing: liquid ? 8 : 4) {
                     ForEach(items) { item in
                         ClipRow(item: item) { paste in
                             model.copyClip(item, paste: paste)
@@ -63,6 +63,7 @@ struct ClipboardPage: View {
 }
 
 private struct ClipRow: View {
+    @Environment(\.liquidLook) private var liquid
     @EnvironmentObject private var model: AppModel
     @Environment(\.theme) private var theme
     let item: ClipItem
@@ -95,9 +96,9 @@ private struct ClipRow: View {
                 .help(item.pinned ? "Unpin" : "Pin")
             }
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius * 0.7, style: .continuous)
-            .fill(hovering ? theme.accentColor.opacity(0.12) : Color.primary.opacity(0.04)))
+        .padding(liquid ? 12 : 8)
+        .pageTile(radius: theme.cardCornerRadius * 0.7,
+                  fill: hovering ? theme.accentColor.opacity(0.12) : Color.primary.opacity(0.04), hovered: hovering)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { choose(model.accessibilityGranted) }
@@ -205,15 +206,17 @@ final class ClipboardPanelController: NSObject, NSWindowDelegate {
     func show() {
         let model = AppModel.shared
         let theme = model.theme
+        let liquid = model.settings.showsLiquidLook
         let root = ClipboardPage(compactRows: true, onPick: { [weak self] in self?.close() })
             .padding(theme.padding)
             .frame(width: theme.panelWidth, height: 460)
-            .panelSurface(theme)
+            .modifier(LiquidEnvironment(on: liquid, insideGlass: true))
+            .panelSurface(theme, liquid: liquid)
             .environmentObject(model)
-            .environment(\.theme, theme)
-            .preferredColorScheme(theme.colorScheme)
+            .environment(\.theme, liquid ? theme.forGlassPage : theme)
+            .preferredColorScheme(liquid ? .dark : theme.colorScheme)
             .font(theme.font())
-            .tint(theme.accentColor)
+            .tint(liquid ? .white : theme.accentColor)
 
         let panel = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: theme.panelWidth, height: 460),
                             styleMask: [.nonactivatingPanel, .fullSizeContentView, .borderless],

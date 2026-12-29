@@ -10,11 +10,13 @@ import MantleCore
 //  - text is white in light and dark mode alike, and nothing casts a shadow;
 //  - a pressed control lights up and grows a touch, and stays lit while held;
 //  - everything fades in place, it doesn't fly in.
-// The look this replaced lives on as the "Frosted" background.
+// Every page follows the same rules. The look this replaced is a panel style of its own, "Frost".
 
 private struct LiquidLookKey: EnvironmentKey { static let defaultValue = false }
 private struct InsideGlassKey: EnvironmentKey { static let defaultValue = false }
 private struct GlassPressedKey: EnvironmentKey { static let defaultValue = false }
+private struct LiquidPageKey: EnvironmentKey { static let defaultValue = false }
+private struct JiggleKey: EnvironmentKey { static let defaultValue: Jiggle? = nil }
 
 extension EnvironmentValues {
     /// The Control Center look is on for this panel.
@@ -27,6 +29,16 @@ extension EnvironmentValues {
     var insideGlass: Bool {
         get { self[InsideGlassKey.self] }
         set { self[InsideGlassKey.self] = newValue }
+    }
+    /// Inside an open page of the Control Center look, whose glass holds small text.
+    var liquidPage: Bool {
+        get { self[LiquidPageKey.self] }
+        set { self[LiquidPageKey.self] = newValue }
+    }
+    /// The home screen is being edited: this piece of glass shakes.
+    var jiggle: Jiggle? {
+        get { self[JiggleKey.self] }
+        set { self[JiggleKey.self] = newValue }
     }
     /// The button this glass belongs to is held down.
     var glassPressed: Bool {
@@ -47,18 +59,31 @@ enum LiquidTuning {
     static let cell: CGFloat = 64
     static let gap: CGFloat = 12
     static let homeWidth: CGFloat = 4 * cell + 3 * gap
+    /// Corners of a page's cards and of the rows between them.
+    static let cardRadius: CGFloat = 26, rowRadius: CGFloat = 20
     /// Black under the clear glass. With the dim below, white reads as 189, mid grey as 111
     /// and black as 32; Control Center measures 189, 112 and 33.
     static let shade = 0.29
     /// The same with Increase Contrast on.
     static let shadeHighContrast = 0.6
-    /// How much the desktop behind the controls darkens and blurs, and over what distance it fades out.
-    static let dim = 0.09
-    /// With names under the icons, which sit on the desktop itself: dark enough that white
-    /// names read over a white window as well as Control Center's own text does.
-    static let dimBehindNames = 0.26
-    static let blur: CGFloat = 5
-    static let feather: CGFloat = 38
+    /// On a page, whose glass holds small text and long lists.
+    static let pageShade = 0.42
+    /// How much the desktop behind the controls darkens and blurs.
+    static let dim = 0.1
+    /// With text on the desktop itself (names under the icons, a page's title): dark enough that
+    /// white reads over a white window as well as Control Center's own text does.
+    static let dimBehindText = 0.26
+    static let blur: CGFloat = 1.4
+    static let blurBehindText: CGFloat = 2.4
+    /// How far past the controls the softening reaches. Control Center's fades over 150 points,
+    /// which is why you never see where it starts.
+    static let reach: CGFloat = 150
+    /// How much of the blur and the dim is left at a distance from the controls' edge (negative:
+    /// inside), measured on Control Center over fine stripes.
+    static let blurFade: [(distance: CGFloat, amount: CGFloat)] = [
+        (-40, 1), (-17, 0.9), (0, 0.66), (15, 0.36), (30, 0.21), (45, 0.13), (60, 0.09), (90, 0.05), (120, 0.02), (150, 0)]
+    static let dimFade: [(distance: CGFloat, amount: CGFloat)] = [
+        (-40, 1), (0, 0.82), (15, 0.73), (30, 0.61), (45, 0.49), (60, 0.37), (75, 0.26), (90, 0.18), (120, 0.06), (150, 0)]
     /// A pressed control: how much white it gains and how far each edge moves out.
     static let pressLight = 0.13
     static let pressGrow: CGFloat = 2
@@ -68,7 +93,7 @@ enum LiquidTuning {
     static let fadeIn = 0.26, fadeOut = 0.22
     static let settle: CGFloat = 3
 
-    /// Clear glass needs macOS 26; before that the setting draws the Frosted look.
+    /// Clear glass needs macOS 26; before that the style draws Frost.
     static var isSupported: Bool {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) { return true }
@@ -79,23 +104,53 @@ enum LiquidTuning {
 
 extension AppSettings {
     /// Whether to draw the Control Center look.
-    var showsLiquidLook: Bool { wantsLiquidLook && LiquidTuning.isSupported }
+    var showsLiquidLook: Bool { panelStyle == .liquidGlass && LiquidTuning.isSupported }
+}
+
+/// Tilts a shape inside its frame. Glass can't be turned with `rotationEffect`: the system draws
+/// it in the box around the turned control, so circles stretched into eggs while shaking.
+private struct TiltedShape<S: Shape>: Shape {
+    let shape: S
+    var degrees: Double
+    var animatableData: Double {
+        get { degrees }
+        set { degrees = newValue }
+    }
+    func path(in rect: CGRect) -> Path {
+        // A circle looks the same turned; and untouched shapes keep the system's exact corners.
+        if degrees == 0 || shape is Circle { return shape.path(in: rect) }
+        return shape.rotation(.degrees(degrees)).path(in: rect)
+    }
 }
 
 /// One control: clear glass over a dark shade. Lights up and grows while pressed.
 struct LiquidTile<S: Shape>: ViewModifier {
     @Environment(\.insideGlass) private var inside
     @Environment(\.glassPressed) private var pressed
+    @Environment(\.liquidPage) private var page
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.jiggle) private var jiggle
     @State private var pressedInside = false
-    let shape: S
-    var highlighted = false
+    @State private var swung = false
+    let base: S
+    let highlighted: Bool
+
+    init(shape: S, highlighted: Bool = false) {
+        base = shape
+        self.highlighted = highlighted
+    }
 
     func body(content: Content) -> some View {
-        let lit = pressed || pressedInside
+        let tilt = jiggle.map { swung ? $0.degrees : -$0.degrees } ?? 0
+        let shape = TiltedShape(shape: base, degrees: tilt)
+        // On a page a card holds many buttons: only the pressed one reacts, not the whole card.
+        let lit = pressed || (pressedInside && !page)
+        let shade = page ? LiquidTuning.pageShade : LiquidTuning.shade
         content
             .environment(\.insideGlass, true)
             .environment(\.glassPressed, false)
+            .environment(\.jiggle, nil)
+            .rotationEffect(.degrees(tilt))
             .onPreferenceChange(GlassPressKey.self) { pressedInside = $0 }
             .transformPreference(GlassPressKey.self) { $0 = false }
             .background {
@@ -103,7 +158,7 @@ struct LiquidTile<S: Shape>: ViewModifier {
                     if inside {
                         shape.fill(Color.white.opacity(0.1))
                     } else {
-                        shape.fill(Color.black.opacity(contrast == .increased ? LiquidTuning.shadeHighContrast : LiquidTuning.shade))
+                        shape.fill(Color.black.opacity(contrast == .increased ? LiquidTuning.shadeHighContrast : shade))
                         Color.clear.mantleClearGlass(in: shape)
                     }
                     shape.fill(Color.white).opacity(highlighted ? 0.96 : 0)
@@ -116,42 +171,123 @@ struct LiquidTile<S: Shape>: ViewModifier {
                               y: lit ? 1 + 2 * LiquidTuning.pressGrow / max(g.size.height, 1) : 1)
             }
             .animation(lit ? LiquidTuning.pressIn : LiquidTuning.pressOut, value: lit)
+            .animation(jiggle?.animation ?? Jiggle.settle, value: swung)
+            .onChange(of: jiggle, initial: true) { _, j in swung = j != nil }
     }
 }
 
-/// What lies behind the floating controls: the softened desktop on the home screen, or, for a
-/// page, one large piece of glass, like a Control Center module that has expanded. That one is
-/// regular glass, darker than the controls, because pages hold small text.
+/// What lies behind the floating controls and pages: the softened desktop.
 struct LiquidSurface: ViewModifier {
     let floating: Bool
-    let sheet: Bool
-    var names = false
+    /// Text sits on the desktop itself.
+    let text: Bool
+    /// The controls' width, and the empty space under the last one.
+    let width: CGFloat
+    let bottom: CGFloat
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if floating {
-            let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
-            content
-                .clipShape(SheetClip(on: sheet))
-                .background {
-                    if sheet {
-                        Color.clear.mantleGlass(in: shape, tint: .black.opacity(0.3)).transition(.opacity)
-                    } else {
-                        LiquidBackdrop(dim: names ? LiquidTuning.dimBehindNames : LiquidTuning.dim).padding(.vertical, -LiquidTuning.feather * 0.6).transition(.opacity)
-                    }
-                }
+            content.background {
+                LiquidBackdrop(dim: text ? LiquidTuning.dimBehindText : LiquidTuning.dim,
+                               blur: text ? LiquidTuning.blurBehindText : LiquidTuning.blur)
+                    .frame(width: width + 2 * LiquidTuning.reach)
+                    .padding(.top, -LiquidTuning.reach)
+                    .padding(.bottom, bottom - LiquidTuning.reach)
+            }
         } else {
             content
         }
     }
 }
 
-/// Keeps a page inside its sheet's rounded corners. Off, it reaches far past the controls, so
-/// they can grow when pressed (the clip itself stays, to keep the view's identity).
-private struct SheetClip: Shape {
+/// On an open page, cards fade as they scroll under the title and off the bottom.
+/// (Also while the home screen is edited. The rest of the time its rows fade on their own.)
+struct LiquidPageEdges: ViewModifier {
+    static let top: CGFloat = 10, bottom: CGFloat = 26
+    let floating: Bool
     let on: Bool
-    func path(in rect: CGRect) -> Path {
-        on ? RoundedRectangle(cornerRadius: 34, style: .continuous).path(in: rect) : Path(rect.insetBy(dx: -200, dy: -200))
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if floating {
+            // Always there, only out of the way when off: adding or removing it would rebuild
+            // everything inside.
+            content.mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.top)
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Self.bottom)
+                }
+                .padding(.horizontal, -40)
+                .padding(.vertical, on ? 0 : -200)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// A row, field or box standing on its own on a page: glass in the Control Center look, a flat
+/// fill in the others.
+private struct PageTile<S: Shape>: ViewModifier {
+    @Environment(\.liquidLook) private var liquid
+    let shape: S
+    let fill: Color
+    let hovered: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if liquid {
+            content
+                .background(shape.fill(Color.white.opacity(hovered ? 0.12 : 0)).animation(.easeOut(duration: 0.15), value: hovered))
+                .modifier(LiquidTile(shape: shape))
+        } else {
+            content.background(shape.fill(fill))
+        }
+    }
+}
+
+/// A full-width button standing on its own on a page: glass in the Control Center look, the
+/// system's button in the others.
+struct PageButton: View {
+    @Environment(\.liquidLook) private var liquid
+    let title: String
+    let symbol: String
+    let action: () -> Void
+
+    var body: some View {
+        if liquid {
+            Button(action: action) {
+                Label(title, systemImage: symbol).fontWeight(.semibold)
+                    .frame(maxWidth: .infinity).padding(.vertical, 11)
+                    .pageTile(Capsule(), fill: .clear)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(PressStyle())
+        } else {
+            Button(action: action) { Label(title, systemImage: symbol).frame(maxWidth: .infinity) }
+                .controlSize(.large)
+        }
+    }
+}
+
+private struct RoundedPageTile: ViewModifier {
+    @Environment(\.liquidLook) private var liquid
+    let radius: CGFloat
+    let fill: Color
+    let hovered: Bool
+    func body(content: Content) -> some View {
+        content.pageTile(RoundedRectangle(cornerRadius: liquid ? LiquidTuning.rowRadius : radius, style: .continuous), fill: fill, hovered: hovered)
+    }
+}
+
+extension View {
+    func pageTile<S: Shape>(_ shape: S, fill: Color, hovered: Bool = false) -> some View {
+        modifier(PageTile(shape: shape, fill: fill, hovered: hovered))
+    }
+    func pageTile(radius: CGFloat, fill: Color, hovered: Bool = false) -> some View {
+        modifier(RoundedPageTile(radius: radius, fill: fill, hovered: hovered))
     }
 }
 
@@ -234,20 +370,15 @@ extension View {
 
 // MARK: - The desktop behind the controls
 
-/// Blurs and dims the desktop behind the controls, fading out at every edge.
+/// Blurs and dims the desktop behind the controls. The view reaches `LiquidTuning.reach` past
+/// them on every side, and both effects fade out over that distance the way Control Center's do.
 struct LiquidBackdrop: View {
     var dim = LiquidTuning.dim
+    var blur = LiquidTuning.blur
     var body: some View {
-        ZStack {
-            BackdropBlur(radius: LiquidTuning.blur, feather: LiquidTuning.feather)
-            Rectangle().fill(Color.black.opacity(dim))
-                .mask {
-                    Rectangle().padding(LiquidTuning.feather * 0.75)
-                        .blur(radius: LiquidTuning.feather * 0.4)
-                }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        SoftDesktop(dim: dim, blur: blur)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -255,61 +386,80 @@ struct LiquidBackdrop: View {
 /// one (every NSVisualEffectView material adds its own color, which is what made the old panel
 /// look like a sheet), so this uses the layer those materials are built on. If a future macOS
 /// drops it, the class lookup fails and only the dimming is left: nothing breaks.
-private struct BackdropBlur: NSViewRepresentable {
-    let radius: CGFloat
-    let feather: CGFloat
+private struct SoftDesktop: NSViewRepresentable {
+    let dim: Double
+    let blur: CGFloat
 
-    func makeNSView(context: Context) -> BlurView { BlurView(radius: radius, feather: feather) }
-    func updateNSView(_ view: BlurView, context: Context) {}
+    func makeNSView(context: Context) -> SoftView { SoftView() }
+    func updateNSView(_ view: SoftView, context: Context) {
+        view.shade.opacity = Float(dim)
+        view.radius = blur
+    }
 
-    final class BlurView: NSView {
-        private let radius: CGFloat, feather: CGFloat
+    final class SoftView: NSView {
+        private let blur: CALayer = (NSClassFromString("CABackdropLayer") as? CALayer.Type)?.init() ?? CALayer()
+        fileprivate let shade = CALayer()
         private var maskSize = CGSize.zero
+        fileprivate var radius = LiquidTuning.blur {
+            didSet { if radius != oldValue { maskSize = .zero; needsLayout = true } }
+        }
 
-        init(radius: CGFloat, feather: CGFloat) {
-            self.radius = radius
-            self.feather = feather
+        init() {
             super.init(frame: .zero)
             wantsLayer = true
+            if NSClassFromString("CABackdropLayer") != nil { blur.setValue(true, forKey: "windowServerAware") }
+            layer?.addSublayer(blur)
+            layer?.addSublayer(shade)
         }
         required init?(coder: NSCoder) { fatalError() }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        override func makeBackingLayer() -> CALayer {
-            guard let type = NSClassFromString("CABackdropLayer") as? CALayer.Type else { return CALayer() }
-            let layer = type.init()
-            layer.setValue(true, forKey: "windowServerAware")
-            return layer
-        }
-
         override func layout() {
             super.layout()
-            guard bounds.width > 1, bounds.height > 1, bounds.size != maskSize else { return }
-            maskSize = bounds.size
+            let size = bounds.size
+            guard size.width > 1, size.height > 1, size != maskSize else { return }
+            maskSize = size
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            blur.frame = bounds
+            shade.frame = bounds
+            shade.contents = Self.fade(size: size, LiquidTuning.dimFade)
             let make = NSSelectorFromString("filterWithType:")
-            guard let type = NSClassFromString("CAFilter") as? NSObject.Type, type.responds(to: make),
-                  let filter = type.perform(make, with: "variableBlur")?.takeUnretainedValue() as? NSObject,
-                  let mask = Self.mask(size: bounds.size, feather: feather) else { return }
-            filter.setValue(radius, forKey: "inputRadius")
-            filter.setValue(mask, forKey: "inputMaskImage")
-            filter.setValue(true, forKey: "inputNormalizeEdges")
-            layer?.filters = [filter]
+            if let type = NSClassFromString("CAFilter") as? NSObject.Type, type.responds(to: make),
+               let filter = type.perform(make, with: "variableBlur")?.takeUnretainedValue() as? NSObject,
+               let mask = Self.fade(size: size, LiquidTuning.blurFade) {
+                filter.setValue(radius, forKey: "inputRadius")
+                filter.setValue(mask, forKey: "inputMaskImage")
+                filter.setValue(true, forKey: "inputNormalizeEdges")
+                blur.filters = [filter]
+            }
+            CATransaction.commit()
         }
 
-        /// Opaque in the middle, clear at the edges: more alpha, more blur.
-        private static func mask(size: CGSize, feather: CGFloat) -> CGImage? {
-            let scale: CGFloat = 0.25
-            let w = max(2, Int(size.width * scale)), h = max(2, Int(size.height * scale))
-            var px = [UInt8](repeating: 0, count: w * h * 4)
-            func ramp(_ d: CGFloat) -> CGFloat {
-                let t = min(1, max(0, d / (feather * scale)))
-                return t * t * (3 - 2 * t)
+        /// Black whose opacity follows `fade` with the distance to the controls' edge. Drawn at
+        /// a quarter of the size: it is smooth, and this runs again when the panel's size changes.
+        private static func fade(size: CGSize, _ fade: [(distance: CGFloat, amount: CGFloat)]) -> CGImage? {
+            let step: CGFloat = 4, corner: CGFloat = 32
+            let w = max(2, Int(size.width / step)), h = max(2, Int(size.height / step))
+            // The amounts at every whole point, so the loop only looks them up.
+            let first = Int(fade.first!.distance), last = Int(fade.last!.distance)
+            var table = [UInt8]()
+            var i = 0
+            for d in first...last {
+                while i + 2 < fade.count, CGFloat(d) > fade[i + 1].distance { i += 1 }
+                let a = fade[i], b = fade[i + 1]
+                table.append(UInt8(255 * (a.amount + (b.amount - a.amount) * (CGFloat(d) - a.distance) / (b.distance - a.distance))))
             }
+            let halfW = max(corner, size.width / 2 - LiquidTuning.reach), halfH = max(corner, size.height / 2 - LiquidTuning.reach)
+            var px = [UInt8](repeating: 0, count: w * h * 4)
             for y in 0..<h {
-                let vertical = ramp(CGFloat(min(y, h - 1 - y)))
+                let qy = abs((CGFloat(y) + 0.5) * size.height / CGFloat(h) - size.height / 2) - halfH + corner
                 for x in 0..<w {
-                    px[(y * w + x) * 4 + 3] = UInt8(255 * vertical * ramp(CGFloat(min(x, w - 1 - x))))
+                    let qx = abs((CGFloat(x) + 0.5) * size.width / CGFloat(w) - size.width / 2) - halfW + corner
+                    let ox = max(qx, 0), oy = max(qy, 0)
+                    let distance = (ox * ox + oy * oy).squareRoot() + min(max(qx, qy), 0) - corner
+                    px[(y * w + x) * 4 + 3] = table[min(max(Int(distance.rounded()), first), last) - first]
                 }
             }
             guard let data = CGDataProvider(data: Data(px) as CFData) else { return nil }

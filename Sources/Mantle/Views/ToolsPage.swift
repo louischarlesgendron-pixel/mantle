@@ -142,7 +142,7 @@ struct ScratchpadPage: View {
                         }
                         .font(theme.font(0.85))
                         .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(Capsule().fill(selected ? theme.accentColor.opacity(0.18) : Color.primary.opacity(0.06)))
+                        .pageTile(Capsule(), fill: selected ? theme.accentColor.opacity(0.18) : Color.primary.opacity(0.06), hovered: selected)
                         .onTapGesture { model.mutateScratchpad { $0.select(tab.id) } }
                     }
                     Button {
@@ -160,8 +160,7 @@ struct ScratchpadPage: View {
             .scrollContentBackground(.hidden)
             .padding(8)
             .frame(minHeight: 280)
-            .background(RoundedRectangle(cornerRadius: theme.cardCornerRadius, style: .continuous)
-                .fill(theme.cardFill?.color ?? Color.primary.opacity(0.05)))
+            .pageTile(radius: theme.cardCornerRadius, fill: theme.cardFill?.color ?? Color.primary.opacity(0.05))
             HStack {
                 Text("Saved automatically").font(theme.font(0.78)).foregroundStyle(QuietText())
                 Spacer()

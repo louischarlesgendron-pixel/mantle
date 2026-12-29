@@ -159,7 +159,9 @@ fan key on your Mac.
 
 ## Make it look like yours
 
-Open **Settings > Appearance**. Pick a preset (Standard, Frosted, Glass, Graphite, Midnight, Paper,
+Open **Settings > Appearance** and pick a panel style: **Liquid Glass** (clear controls floating over
+your desktop, like Apple's Control Center), **Frost** (one frosted panel), **Control Center**,
+**Island** or **Classic List**. Then pick a preset (Standard, Glass, Graphite, Midnight, Paper,
 Terminal) and change anything: accent, tint and its strength, light or dark, background material,
 font (system, rounded, serif, monospaced), text size, panel and card corner radius, spacing,
 padding, panel width, card borders, compact mode. The preview updates live.

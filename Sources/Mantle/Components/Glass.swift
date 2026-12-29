@@ -50,9 +50,12 @@ extension View {
 
     /// Panel surface for the current theme: Liquid Glass, or the theme's material.
     @ViewBuilder
-    func panelSurface(_ theme: Theme) -> some View {
+    func panelSurface(_ theme: Theme, liquid: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: theme.panelCornerRadius, style: .continuous)
-        if theme.material.isGlass {
+        if liquid {
+            // The menu bar window's own background: dark enough for white text.
+            self.mantleGlass(in: shape, tint: .black.opacity(0.3))
+        } else if theme.material == .liquidGlass {
             self.mantleGlass(in: shape, tint: theme.tint.map { $0.color.opacity(max(theme.tintOpacity, 0.08)) })
         } else {
             self.background(PanelBackground()).clipShape(shape)
