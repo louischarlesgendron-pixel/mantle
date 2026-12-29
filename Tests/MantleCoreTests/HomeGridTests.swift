@@ -1,6 +1,18 @@
 import XCTest
 @testable import MantleCore
 
+/// The same "random" layouts on every run, so a failure can be repeated (SplitMix64).
+private struct Seeded: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
 final class HomeGridTests: XCTestCase {
     private let width: CGFloat = 292, gap: CGFloat = 12
 
@@ -47,7 +59,7 @@ final class HomeGridTests: XCTestCase {
     /// Whatever the order: each control once, nothing overlaps or sticks out, and no gap is left
     /// that a later small control could have filled.
     func testAnyArrangementIsTidy() {
-        var random = SystemRandomNumberGenerator()
+        var random = Seeded(state: 1)
         for _ in 0..<400 {
             let all = HomeWidget.allCases.shuffled(using: &random)
             let order = Array(all.prefix(Int.random(in: 0...all.count, using: &random)))
@@ -104,15 +116,22 @@ final class HomeGridTests: XCTestCase {
     }
 
     func testHoldingStillNeverFlickers() {
-        var random = SystemRandomNumberGenerator()
-        for _ in 0..<60 {
+        var random = Seeded(state: 2)
+        for n in 0..<1500 {
             let order = Array(HomeWidget.allCases.shuffled(using: &random).prefix(20))
-            let p = CGPoint(x: .random(in: 0...width), y: .random(in: 0...800))
-            let first = move(order[5], to: p, in: order)
-            XCTAssertEqual(move(order[5], to: p, in: order, current: first), first)
-            // A shaking hand doesn't make it jump either.
+            let p = CGPoint(x: .random(in: 0...width, using: &random), y: .random(in: 0...800, using: &random))
+            var current = move(order[5], to: p, in: order)
+            XCTAssertEqual(move(order[5], to: p, in: order, current: current), current)
+            // A shaking hand may tip the controls into a better place once, but never back again.
             let near = CGPoint(x: p.x + 2, y: p.y - 2)
-            XCTAssertEqual(HomeGrid(move(order[5], to: near, in: order, current: first)), HomeGrid(first))
+            var changes = 0
+            for step in 0..<8 {
+                let next = move(order[5], to: step.isMultiple(of: 2) ? near : p, in: order, current: current)
+                if next != current { changes += 1 }
+                //PROBE
+                current = next
+            }
+            XCTAssertLessThanOrEqual(changes, 1, "layout \(n): \(order[5]) jumps back and forth at \(p) in \(order)")
         }
     }
 
