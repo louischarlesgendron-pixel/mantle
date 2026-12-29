@@ -37,7 +37,9 @@ struct ToolsPage: View {
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                     ForEach(KeepAwakeDuration.allCases) { d in
-                        Button(d.title) { model.startKeepAwake(d) }
+                        // The full name doesn't fit a third of the page.
+                        Button(d == .indefinite ? "No limit" : d.title) { model.startKeepAwake(d) }
+                            .help(d.title)
                             .buttonStyle(.bordered)
                             .frame(maxWidth: .infinity)
                     }

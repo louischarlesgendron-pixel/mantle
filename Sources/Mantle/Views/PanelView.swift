@@ -62,7 +62,7 @@ struct PanelView: View {
                 .frame(maxHeight: inNotch ? (floating && contentHeight > 0 ? contentHeight : .infinity) : nil)
             }
         }
-        .frame(width: theme.panelWidth)
+        .frame(width: liquid ? theme.controlsWidth + 2 * theme.padding : theme.panelWidth)
         .modifier(LiquidSurface(floating: floating && !isPreview, text: page != nil || model.settings.showIconNames,
                                 width: theme.controlsWidth, bottom: theme.padding))
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { liquidHeight = $0; reportExtent() }
